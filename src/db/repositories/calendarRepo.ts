@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeCommand } from "../../services/tauri/invoke";
 import { getDb } from "../client";
 import type {
   CalendarEvent,
@@ -11,7 +11,7 @@ export async function getCalendarEvents(
   endDate: string
 ): Promise<CalendarEvent[]> {
   await getDb();
-  return invoke<CalendarEvent[]>("get_calendar_events", {
+  return invokeCommand<CalendarEvent[]>("get_calendar_events", {
     startDate,
     endDate,
   });
@@ -21,24 +21,24 @@ export async function upsertCalendarEvent(
   event: CalendarEventInput
 ): Promise<void> {
   await getDb();
-  await invoke("upsert_calendar_event", { event });
+  await invokeCommand("upsert_calendar_event", { event });
 }
 
 export async function bulkCreateCalendarEvents(
   events: CalendarEventInput[]
 ): Promise<void> {
   await getDb();
-  await invoke("bulk_create_calendar_events", { events });
+  await invokeCommand("bulk_create_calendar_events", { events });
 }
 
 export async function toggleCalendarEvent(id: string): Promise<void> {
   await getDb();
-  await invoke("toggle_calendar_event", { id });
+  await invokeCommand("toggle_calendar_event", { id });
 }
 
 export async function deleteCalendarEvent(id: string): Promise<void> {
   await getDb();
-  await invoke("delete_calendar_event", { id });
+  await invokeCommand("delete_calendar_event", { id });
 }
 
 export async function getCalendarQuizOptions(): Promise<CalendarQuizOption[]> {

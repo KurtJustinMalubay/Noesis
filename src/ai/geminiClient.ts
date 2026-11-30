@@ -1,4 +1,5 @@
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, isTauri } from "@tauri-apps/api/core";
+import { localAiRequest, localAiStream } from "../services/tauri/aiIpc.ts";
 import {
   GEMINI_MODEL_OPTIONS,
   getOpenAiApiKey,
@@ -169,12 +170,6 @@ interface ProviderConfig {
   apiKey?: string;
 }
 
-interface LocalProxyResponse {
-  status: number;
-  status_text: string;
-  body: string;
-}
-
 function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) {
@@ -203,11 +198,11 @@ async function requestEndpoint(
   new Headers(init.headers).forEach((value, name) => {
     headers[name] = value;
   });
-  const result = await abortable(invoke<LocalProxyResponse>("local_ai_request", {
+  const result = await abortable(localAiRequest({
     url: endpoint,
-    method: init.method ?? "GET",
+    method: (init.method === "POST" ? "POST" : "GET"),
     headers,
-    body: typeof init.body === "string" ? init.body : null,
+    body: typeof init.body === "string" ? init.body : undefined,
   }), init.signal ?? undefined);
   if (init.signal?.aborted) {
     throw new DOMException("The request was aborted.", "AbortError");
@@ -230,7 +225,7 @@ async function requestNativeStream(
   new Headers(init.headers).forEach((value, name) => {
     headers[name] = value;
   });
-  const result = await abortable(invoke<LocalProxyResponse>("local_ai_stream", {
+  const result = await abortable(localAiStream({
     url: endpoint,
     headers,
     body: typeof init.body === "string" ? init.body : "",

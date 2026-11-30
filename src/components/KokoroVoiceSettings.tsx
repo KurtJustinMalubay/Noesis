@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Download, Trash2, Volume2, VolumeX } from "lucide-react";
 import {
@@ -7,22 +7,16 @@ import {
   type KokoroVoiceId,
   type UserPreferences,
 } from "../ai/keyStore";
+import {
+  deleteKokoroModels,
+  downloadKokoroModel,
+  getKokoroModelStatus,
+  speakWithKokoro,
+  warmupKokoroVoice,
+  type KokoroDownloadProgressPayload,
+  type KokoroStatus,
+} from "../services/tauri/kokoroIpc";
 import { speakText, stopSpeaking } from "../utils/speech";
-
-interface KokoroStatus {
-  modelReady: boolean;
-  downloadedVoices: string[];
-  modelSizeBytes: number;
-  dataDir: string;
-}
-
-interface DownloadProgressPayload {
-  stage: string;
-  downloadedBytes: number;
-  totalBytes: number | null;
-  percent: number;
-  voice: string;
-}
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 MB";
@@ -44,18 +38,16 @@ export function KokoroVoiceSettings({
   const [status, setStatus] = useState<KokoroStatus | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] =
-    useState<DownloadProgressPayload | null>(null);
+    useState<KokoroDownloadProgressPayload | null>(null);
   const [isTestingVoice, setIsTestingVoice] = useState(false);
 
   const refreshStatus = async () => {
     if (!isTauri()) return;
     try {
-      const next = await invoke<KokoroStatus>("kokoro_model_status");
+      const next = await getKokoroModelStatus();
       setStatus(next);
       if (next.modelReady) {
-        void invoke("kokoro_warmup", { voice: preferences.kokoroVoice }).catch(
-          () => {}
-        );
+        void warmupKokoroVoice(preferences.kokoroVoice).catch(() => {});
       }
     } catch {
       setStatus(null);
@@ -67,7 +59,7 @@ export function KokoroVoiceSettings({
     void refreshStatus();
 
     let unlisten: (() => void) | undefined;
-    void listen<DownloadProgressPayload>(
+    void listen<KokoroDownloadProgressPayload>(
       "kokoro://download-progress",
       (event) => {
         setDownloadProgress(event.payload);
@@ -95,9 +87,7 @@ export function KokoroVoiceSettings({
     setIsDownloading(true);
     setDownloadProgress(null);
     try {
-      const nextStatus = await invoke<KokoroStatus>("kokoro_download_model", {
-        voice: preferences.kokoroVoice,
-      });
+      const nextStatus = await downloadKokoroModel(preferences.kokoroVoice);
       setStatus(nextStatus);
       onToast("Kokoro neural voice is ready.");
     } catch (err) {
@@ -113,7 +103,7 @@ export function KokoroVoiceSettings({
   const handleDeleteModels = async () => {
     if (!isTauri()) return;
     try {
-      await invoke("kokoro_delete_models");
+      await deleteKokoroModels();
       await refreshStatus();
       onToast("Removed downloaded Kokoro voice files.");
     } catch (err) {
@@ -138,7 +128,7 @@ export function KokoroVoiceSettings({
       status.downloadedVoices.includes(preferences.kokoroVoice)
     ) {
       setIsTestingVoice(true);
-      void invoke("kokoro_speak", {
+      void speakWithKokoro({
         text: sample,
         voice: preferences.kokoroVoice,
         speed: preferences.kokoroSpeed,

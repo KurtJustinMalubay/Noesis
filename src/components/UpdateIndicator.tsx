@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { Download, LoaderCircle, RefreshCw } from "lucide-react";
+import { isMicrosoftStoreInstall as checkMicrosoftStoreInstall } from "../services/tauri/appIpc";
 
 interface UpdateIndicatorProps {
   onToast: (message: string) => void;
@@ -55,7 +56,7 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
   useEffect(() => {
     let active = true;
     if (!isTauri()) return;
-    void invoke<boolean>("is_microsoft_store_install")
+    void checkMicrosoftStoreInstall()
       .then((isStoreInstall) => {
         if (active) setIsMicrosoftStoreInstall(isStoreInstall);
       })

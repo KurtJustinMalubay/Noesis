@@ -8,8 +8,8 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { toggleMiniAgendaWindow } from "../services/tauri/calendarIpc";
 import {
   CalendarDays,
   Check,
@@ -486,7 +486,7 @@ export default function StudyCalendarView({
 
   const pinMiniAgenda = async () => {
     try {
-      await invoke("toggle_mini_agenda_window");
+      await toggleMiniAgendaWindow();
     } catch (error) {
       onToast(`Could not open the mini agenda: ${String(error)}`);
     }

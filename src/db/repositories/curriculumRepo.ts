@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeCommand } from "../../services/tauri/invoke";
 import type { GraphEdge, GraphNode, Workspace } from "../../types/domain";
 import { getDb } from "../client";
 import { serializeDbWrite } from "../writeQueue";
@@ -10,7 +10,7 @@ export async function saveGeneratedWorkspace(
 ): Promise<void> {
   await getDb();
   await serializeDbWrite(() =>
-    invoke("save_generated_workspace", { workspace, nodes, edges })
+    invokeCommand("save_generated_workspace", { workspace, nodes, edges })
   );
 }
 
@@ -19,6 +19,6 @@ export async function deleteGeneratedWorkspace(
 ): Promise<void> {
   await getDb();
   await serializeDbWrite(() =>
-    invoke("delete_generated_workspace", { workspaceId })
+    invokeCommand("delete_generated_workspace", { workspaceId })
   );
 }

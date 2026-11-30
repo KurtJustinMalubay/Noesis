@@ -1,8 +1,9 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { loadUserPreferences } from "../ai/keyStore";
 import { usePluginStore } from "../plugins/pluginStore";
 import { KOKORO_TTS_PLUGIN_ID } from "../plugins/registry";
+import { speakWithKokoro, stopKokoroSpeech } from "../services/tauri/kokoroIpc";
 
 let speechGeneration = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -221,7 +222,7 @@ export function stopSpeaking(): void {
     window.speechSynthesis.cancel();
   }
   if (isTauri()) {
-    void invoke("kokoro_stop").catch(() => {
+    void stopKokoroSpeech().catch(() => {
       // Ignore if backend command is unavailable
     });
   }
@@ -360,7 +361,7 @@ export function speakWithAppVoice(
       }
       if (speechGeneration !== myGen) return;
 
-      await invoke("kokoro_speak", {
+      await speakWithKokoro({
         text: cleaned,
         voice: prefs.kokoroVoice,
         speed: prefs.kokoroSpeed,

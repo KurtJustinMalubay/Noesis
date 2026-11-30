@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeCommand } from "../../services/tauri/invoke";
 import { getDb } from "../client";
 import { buildMultiRowInsert, executeBatch } from "../batch";
 import { serializeDbWrite } from "../writeQueue";
@@ -370,7 +370,7 @@ export async function restoreWorkspaceGraphSnapshot(
 ): Promise<void> {
   await getDb();
   await serializeDbWrite(() =>
-    invoke("restore_workspace_graph_snapshot", {
+    invokeCommand("restore_workspace_graph_snapshot", {
       workspaceId,
       targetNodes,
       targetEdges,
