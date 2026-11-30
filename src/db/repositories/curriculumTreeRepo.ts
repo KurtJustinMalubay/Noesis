@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeCommand } from "../../services/tauri/invoke";
 import { getDb } from "../client";
 import { serializeDbWrite } from "../writeQueue";
 import type {
@@ -58,7 +58,7 @@ export async function createCurriculumTree(
 ): Promise<void> {
   await getDb();
   await serializeDbWrite(() =>
-    invoke("create_curriculum_tree", { tree, nodes, edges })
+    invokeCommand("create_curriculum_tree", { tree, nodes, edges })
   );
 }
 
@@ -119,7 +119,7 @@ export async function deleteCurriculumTreeAndLinkedWorkspaces(
 ): Promise<string[]> {
   await getDb();
   return serializeDbWrite(() =>
-    invoke<string[]>("delete_curriculum_tree_and_linked_workspaces", {
+    invokeCommand<string[]>("delete_curriculum_tree_and_linked_workspaces", {
       treeId,
     })
   );
@@ -225,7 +225,7 @@ export async function restoreCurriculumTreeGraph(
 ): Promise<void> {
   await getDb();
   await serializeDbWrite(() =>
-    invoke("restore_curriculum_tree_graph", {
+    invokeCommand("restore_curriculum_tree_graph", {
       treeId,
       nodes,
       edges,
