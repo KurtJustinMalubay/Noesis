@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, FolderKanban, GitBranch, Shapes } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  GitBranch,
+  Plus,
+  Shapes,
+  X,
+} from "lucide-react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type {
   ExcalidrawInitialDataState,
@@ -32,6 +39,7 @@ interface ExcalidrawWorkspaceProps {
   sidebarPortalTarget: HTMLElement | null;
   sidebarCollapsed: boolean;
   createBoardRequest: number;
+  onCreateBoardRequestHandled?: (requestId: number) => void;
   boardSearchQuery: string;
   onSelectNode: (nodeId: string | null) => Promise<void>;
   onToast: (message: string) => void;
@@ -81,8 +89,9 @@ export function ExcalidrawWorkspace({
   sidebarPortalTarget,
   sidebarCollapsed,
   createBoardRequest,
+  onCreateBoardRequestHandled,
   boardSearchQuery,
-  onSelectNode,
+  onSelectNode: _onSelectNode,
   onToast,
 }: ExcalidrawWorkspaceProps) {
   const [boards, setBoards] = useState<PluginBoard[]>([]);
@@ -242,17 +251,20 @@ export function ExcalidrawWorkspace({
     []
   );
 
-  const createBoard = async (node: GraphNode | null) => {
+  const createBoard = async (node: GraphNode | null, customTitle?: string) => {
     savePendingScene();
     const now = Date.now();
     const boardId = crypto.randomUUID();
+    const resolvedTitle =
+      customTitle?.trim() ||
+      (node ? `${node.title} board` : "Untitled board");
     try {
       await createPluginBoard({
         id: boardId,
         workspace_id: workspaceId,
         plugin_id: EXCALIDRAW_PLUGIN_ID,
         node_id: node?.id ?? null,
-        title: node ? `${node.title} board` : "Workspace board",
+        title: resolvedTitle,
         scene_json: EMPTY_SCENE,
         created_at: now,
       });
@@ -287,8 +299,11 @@ export function ExcalidrawWorkspace({
     }
 
     handledCreateBoardRequestRef.current = createBoardRequest;
-    void createBoard(selectedNode);
-  }, [boardsLoaded, createBoardRequest, selectedNode?.id]);
+    setNewBoardNodeId(selectedNode?.id ?? nodes[0]?.id ?? "");
+    setNewBoardTitle("");
+    setIsNewBoardModalOpen(true);
+    onCreateBoardRequestHandled?.(createBoardRequest);
+  }, [boardsLoaded, createBoardRequest, selectedNode?.id, nodes, onCreateBoardRequestHandled]);
 
   const handleSceneChange = (
     boardId: string,
@@ -315,8 +330,38 @@ export function ExcalidrawWorkspace({
   };
 
   const nodeBoards = boards.filter((board) => board.node_id !== null);
-  const workspaceBoards = boards.filter((board) => board.node_id === null);
   const normalizedBoardSearch = boardSearchQuery.trim().toLocaleLowerCase();
+  const [isNewBoardModalOpen, setIsNewBoardModalOpen] = useState(false);
+  const [newBoardNodeId, setNewBoardNodeId] = useState<string>(
+    selectedNode?.id ?? nodes[0]?.id ?? ""
+  );
+  const [newBoardTitle, setNewBoardTitle] = useState("");
+  const [isCreatingBoard, setIsCreatingBoard] = useState(false);
+
+  useEffect(() => {
+    if (!isNewBoardModalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isCreatingBoard) {
+        setIsNewBoardModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isNewBoardModalOpen, isCreatingBoard]);
+
+  const handleConfirmNewBoard = async () => {
+    if (isCreatingBoard) return;
+    const chosenNode =
+      nodes.find((node) => node.id === newBoardNodeId) ?? null;
+    setIsCreatingBoard(true);
+    try {
+      await createBoard(chosenNode, newBoardTitle);
+      setIsNewBoardModalOpen(false);
+    } finally {
+      setIsCreatingBoard(false);
+    }
+  };
+
   const matchesBoardSearch = (board: PluginBoard) =>
     sidebarCollapsed ||
     normalizedBoardSearch.length === 0 ||
@@ -324,32 +369,6 @@ export function ExcalidrawWorkspace({
       .toLocaleLowerCase()
       .includes(normalizedBoardSearch);
   const visibleNodeBoards = nodeBoards.filter(matchesBoardSearch);
-  const visibleWorkspaceBoards = workspaceBoards.filter(matchesBoardSearch);
-  const conceptSelector = (
-    <select
-      id="excalidraw-concept-selector"
-      value={selectedNode?.id ?? ""}
-      onChange={(event) =>
-        void onSelectNode(event.target.value || null).catch((error) =>
-          onToast(`Could not select concept: ${errorMessage(error)}`)
-        )
-      }
-      aria-label="Current concept"
-      title="Current concept"
-      className={
-        sidebarCollapsed
-          ? "absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          : "mt-1.5 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1.5 text-[10px] font-normal normal-case tracking-normal text-[var(--color-ink)]"
-      }
-    >
-      <option value="">Workspace boards</option>
-      {nodes.map((node) => (
-        <option key={node.id} value={node.id}>
-          {node.title}
-        </option>
-      ))}
-    </select>
-  );
 
   return (
     <>
@@ -357,34 +376,8 @@ export function ExcalidrawWorkspace({
         createPortal(
           <aside className="flex h-full w-full min-w-0 shrink-0 flex-col overflow-hidden bg-[var(--color-sidebar)]">
             <div
-              className={`border-b border-[var(--color-border)] ${
-                sidebarCollapsed
-                  ? "flex justify-center p-1"
-                  : "px-3 py-2"
-              }`}
-            >
-              {sidebarCollapsed ? (
-                <div
-                  className="relative grid h-10 w-10 place-items-center rounded-lg text-[var(--color-muted)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)]"
-                  title="Current concept"
-                >
-                  <GitBranch className="h-4 w-4" aria-hidden="true" />
-                  {conceptSelector}
-                </div>
-              ) : (
-                <label
-                  htmlFor="excalidraw-concept-selector"
-                  className="block text-[9px] font-semibold uppercase tracking-wider text-[var(--color-muted)]"
-                >
-                  Current concept
-                  {conceptSelector}
-                </label>
-              )}
-            </div>
-
-            <div
               className={`min-h-0 flex-1 overflow-y-auto ${
-                sidebarCollapsed ? "space-y-2 p-1" : "space-y-4 p-3"
+                sidebarCollapsed ? "space-y-2 py-1" : "space-y-2"
               }`}
             >
           {loadError &&
@@ -405,42 +398,24 @@ export function ExcalidrawWorkspace({
                 Could not load boards: {loadError}
               </p>
             ))}
-          {!sidebarCollapsed && boardsLoaded && !loadError && boards.length === 0 && (
-            <p className="px-1 text-[10px] leading-4 text-[var(--color-muted)]">
-              Create a board to start capturing visual ideas.
+          {!sidebarCollapsed && boardsLoaded && !loadError && nodeBoards.length === 0 && (
+            <p className="px-2.5 text-[11px] leading-5 text-[var(--color-muted)]">
+              Press + New board to create a concept board.
             </p>
           )}
           {!sidebarCollapsed &&
             boardsLoaded &&
             !loadError &&
-            boards.length > 0 &&
-            visibleWorkspaceBoards.length + visibleNodeBoards.length === 0 && (
-              <p className="px-2 py-3 text-[10px] text-[var(--color-muted)]">
+            nodeBoards.length > 0 &&
+            visibleNodeBoards.length === 0 && (
+              <p className="px-2.5 py-3 text-[11px] text-[var(--color-muted)]">
               No boards match "{boardSearchQuery.trim()}".
               </p>
             )}
-          {visibleWorkspaceBoards.length > 0 && (
-            <section>
-              {!sidebarCollapsed && (
-                <h3 className="mb-1 px-2 text-[9px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-                  Workspace boards
-                </h3>
-              )}
-              {visibleWorkspaceBoards.map((board) => (
-                <BoardButton
-                  key={board.id}
-                  board={board}
-                  active={board.id === activeBoardId}
-                  collapsed={sidebarCollapsed}
-                  onSelect={() => activateBoard(board)}
-                />
-              ))}
-            </section>
-          )}
           {visibleNodeBoards.length > 0 && (
             <section>
               {!sidebarCollapsed && (
-                <h3 className="mb-1 px-2 text-[9px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                <h3 className="mb-1 px-2.5 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
                   Concept boards
                 </h3>
               )}
@@ -495,12 +470,127 @@ export function ExcalidrawWorkspace({
               <Shapes className="h-8 w-8 text-[var(--color-muted)]" />
               <p className="mt-3 text-sm font-semibold">Your visual workspace</p>
               <p className="mt-1 max-w-xs text-[11px] leading-5 text-[var(--color-muted)]">
-                Boards can belong to this workspace or follow an individual concept.
+                Create a board for any concept to sketch diagrams and visual notes.
               </p>
             </div>
           )}
         </div>
       </div>
+
+      {isNewBoardModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#253641]/25 p-4 backdrop-blur-[3px]"
+          onClick={() => {
+            if (!isCreatingBoard) setIsNewBoardModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-excalidraw-board-title"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)]"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Plus className="h-4 w-4 text-[var(--color-accent)]" />
+                <span id="new-excalidraw-board-title">New board</span>
+              </div>
+              <button
+                type="button"
+                disabled={isCreatingBoard}
+                onClick={() => setIsNewBoardModalOpen(false)}
+                aria-label="Close new board dialog"
+                className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-40"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <p className="text-[11px] font-semibold text-[var(--color-ink)]">
+                  Concept
+                </p>
+                {nodes.length === 0 ? (
+                  <p className="mt-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]">
+                    No concepts in this workspace yet.
+                  </p>
+                ) : (
+                  <div
+                    role="listbox"
+                    aria-label="Select concept for new board"
+                    className="mt-1.5 max-h-48 space-y-0.5 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] p-1"
+                  >
+                    {nodes.map((node) => {
+                      const active = newBoardNodeId === node.id;
+                      return (
+                        <button
+                          key={node.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => setNewBoardNodeId(node.id)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                            active
+                              ? "bg-[var(--color-selected)] font-semibold text-[var(--color-ink)]"
+                              : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+                            <span className="truncate">{node.title}</span>
+                          </span>
+                          {active && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <label className="block text-[11px] font-semibold text-[var(--color-ink)]">
+                Board name{" "}
+                <span className="font-normal text-[var(--color-muted)]">
+                  (optional)
+                </span>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={newBoardTitle}
+                  onChange={(event) => setNewBoardTitle(event.target.value)}
+                  placeholder={(() => {
+                    const selected = nodes.find((n) => n.id === newBoardNodeId);
+                    return selected ? `${selected.title} board` : "Untitled board";
+                  })()}
+                  className="mt-1.5 w-full select-text rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] px-3 py-2 text-xs font-normal text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
+                />
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isCreatingBoard}
+                onClick={() => setIsNewBoardModalOpen(false)}
+                className="rounded-lg px-3.5 py-2 text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isCreatingBoard}
+                onClick={() => void handleConfirmNewBoard()}
+                className="rounded-lg bg-[var(--color-accent-button)] px-4 py-2 text-xs font-semibold text-white transition hover:brightness-95 disabled:opacity-50"
+              >
+                {isCreatingBoard ? "Creating…" : "Create board"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -518,7 +608,7 @@ function BoardButton({
   onSelect: () => void;
   subtitle?: string;
 }) {
-  const Icon = board.node_id ? GitBranch : FolderKanban;
+  const Icon = GitBranch;
   return (
     <button
       type="button"
@@ -532,8 +622,8 @@ function BoardButton({
           : "w-full gap-2 px-2.5 py-2"
       } ${
         active
-          ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-          : "text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
+          ? "bg-[var(--color-selected)] text-[var(--color-ink)]"
+          : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
       }`}
     >
       <Icon

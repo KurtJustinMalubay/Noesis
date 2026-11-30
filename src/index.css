@@ -156,6 +156,13 @@ button:disabled {
   outline-offset: 3px;
 }
 
+/* Sidebar search input — focus ring is provided by the wrapper div */
+input.outline-none:focus,
+input.outline-none:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 @layer components {
   .prose {
     max-width: 68ch;
@@ -1165,13 +1172,13 @@ button:disabled {
   }
 
   [data-theme]
-    button:not([class*="text-white"]):not(:disabled):not([aria-pressed="true"]):hover {
+    button:not([class*="text-white"]):not([data-sidebar-new]):not(:disabled):not([aria-pressed="true"]):hover {
     color: var(--color-ink) !important;
     background-color: var(--color-hover) !important;
   }
 
   [data-theme]
-    button:not([class*="text-white"]):not(:disabled):not([aria-pressed="true"]):hover
+    button:not([class*="text-white"]):not([data-sidebar-new]):not(:disabled):not([aria-pressed="true"]):hover
     * {
     color: var(--color-ink) !important;
   }

@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { closeMiniAgendaWindow } from "./services/tauri/calendarIpc";
 import { exit } from "@tauri-apps/plugin-process";
 import { getDb } from "./db/client";
 import { useNoesisStore } from "./store/useNoesisStore";
@@ -69,9 +70,11 @@ import { CurriculumTreeDagView as CurriculumTreeView } from "./components/Curric
 import {
   archiveCurriculumTree,
   deleteCurriculumTree,
+  getCurriculumTreeProgressSummaries,
   linkCurriculumTreeWorkspace,
   renameCurriculumTree,
   restoreCurriculumTree,
+  type CurriculumTreeProgressSummary,
 } from "./db/repositories/curriculumTreeRepo";
 import { getCalendarEvents } from "./db/repositories/calendarRepo";
 import { toLocalIsoDate, addIsoDays } from "./calendar/dateUtils";
@@ -243,6 +246,9 @@ function MainApp() {
   const [archivedCurriculumTrees, setArchivedCurriculumTrees] = useState<
     CurriculumTree[]
   >([]);
+  const [curriculumTreeProgress, setCurriculumTreeProgress] = useState<
+    Record<string, CurriculumTreeProgressSummary>
+  >({});
   const [selectedCurriculumTreeId, setSelectedCurriculumTreeId] = useState<
     string | null
   >(null);
@@ -321,6 +327,23 @@ function MainApp() {
   useEffect(() => {
     void refreshRecentTutorThreads();
   }, [refreshRecentTutorThreads, store.isTutorOpen, mainView]);
+
+  useEffect(() => {
+    if (!dbReady) return;
+    let cancelled = false;
+    void getCurriculumTreeProgressSummaries()
+      .then((summaries) => {
+        if (!cancelled) {
+          setCurriculumTreeProgress(summaries);
+        }
+      })
+      .catch(() => {
+        // Sidebar progress summary is non-critical; ignore transient errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dbReady, curriculumTrees, store.workspaceProgress, mainView]);
   const promptForNativeNotifications = useCallback(() => {
     if (
       !isTauri() ||
@@ -435,7 +458,7 @@ function MainApp() {
 
   useEffect(() => {
     if (!isTauri() || studyCalendarEnabled) return;
-    void invoke("close_mini_agenda_window").catch((error: unknown) =>
+    void closeMiniAgendaWindow().catch((error: unknown) =>
       store.showToast(
         `Unable to close the Mini Agenda: ${
           error instanceof Error ? error.message : String(error)
@@ -1298,6 +1321,7 @@ function MainApp() {
               excalidrawEnabled={excalidrawEnabled}
               curriculumTrees={curriculumTrees}
               archivedCurriculumTrees={archivedCurriculumTrees}
+              curriculumTreeProgress={curriculumTreeProgress}
               selectedCurriculumTreeId={selectedCurriculumTreeId}
               onSelectCurriculumTree={setSelectedCurriculumTreeId}
               onRenameCurriculumTree={async (id, title) => {
@@ -1403,6 +1427,7 @@ function MainApp() {
               onEditProfile={() => store.setActiveModal("profile")}
               profileName={store.preferences.profileName}
               profileFocus={store.preferences.profileFocus}
+              profileAvatar={store.preferences.profileAvatar}
               onToast={(message) => store.showToast(message)}
             />
 
@@ -1593,6 +1618,11 @@ function MainApp() {
                             sidebarPortalTarget={excalidrawSidebarTarget}
                             sidebarCollapsed={sidebarCollapsed}
                             createBoardRequest={excalidrawCreateBoardRequest}
+                            onCreateBoardRequestHandled={(requestId) =>
+                              setExcalidrawCreateBoardRequest((current) =>
+                                current === requestId ? 0 : current
+                              )
+                            }
                             boardSearchQuery={excalidrawBoardSearchQuery}
                             onSelectNode={(nodeId) => store.selectNode(nodeId)}
                             onToast={store.showToast}

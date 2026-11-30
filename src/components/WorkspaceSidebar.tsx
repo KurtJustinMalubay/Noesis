@@ -3,10 +3,12 @@ import {
   Archive,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   Database,
   FolderKanban,
   GitBranch,
+  GraduationCap,
   LayoutDashboard,
   LoaderCircle,
   MessageSquare,
@@ -34,6 +36,7 @@ import type {
   WorkspaceDeletionSummary,
   WorkspaceProgressSummary,
 } from "../db/repositories/workspaceRepo";
+import type { CurriculumTreeProgressSummary } from "../db/repositories/curriculumTreeRepo";
 import type { TutorThread } from "../db/repositories/tutorRepo";
 
 interface WorkspaceSidebarProps {
@@ -73,6 +76,7 @@ interface WorkspaceSidebarProps {
   excalidrawEnabled: boolean;
   curriculumTrees: CurriculumTree[];
   archivedCurriculumTrees: CurriculumTree[];
+  curriculumTreeProgress: Record<string, CurriculumTreeProgressSummary>;
   selectedCurriculumTreeId: string | null;
   onSelectCurriculumTree: (id: string) => void;
   onRenameCurriculumTree: (id: string, title: string) => Promise<void>;
@@ -90,10 +94,12 @@ interface WorkspaceSidebarProps {
   onEditProfile: () => void;
   profileName: string;
   profileFocus: string;
+  profileAvatar: string;
   onToast: (message: string) => void;
 }
 
 const RECENT_PAGE_SIZE = 10;
+const RECENT_COMPACT_COUNT = 5;
 
 export function WorkspaceSidebar({
   collapsed,
@@ -130,6 +136,7 @@ export function WorkspaceSidebar({
   excalidrawEnabled,
   curriculumTrees,
   archivedCurriculumTrees,
+  curriculumTreeProgress,
   selectedCurriculumTreeId,
   onSelectCurriculumTree,
   onRenameCurriculumTree,
@@ -147,6 +154,7 @@ export function WorkspaceSidebar({
   onEditProfile,
   profileName,
   profileFocus,
+  profileAvatar,
   onToast,
 }: WorkspaceSidebarProps) {
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
@@ -154,6 +162,8 @@ export function WorkspaceSidebar({
   );
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [visibleRecentLimit, setVisibleRecentLimit] = useState(RECENT_PAGE_SIZE);
+  const [isRecentCollapsed, setIsRecentCollapsed] = useState(false);
+  const [isRecentExpanded, setIsRecentExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const [curriculumQuery, setCurriculumQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -609,11 +619,9 @@ export function WorkspaceSidebar({
             collapsed ? "mx-2" : "mx-3"
           }`}
         />
-        {!isDashboardActive && (
+        {!isDashboardActive && !collapsed && (
           <div
-            className={`mb-1 flex h-8 items-center text-[var(--color-muted)] ${
-              collapsed ? "justify-center px-2" : "mx-2 justify-between gap-2 px-2.5"
-            }`}
+            className="mx-2 mb-1 flex h-7 items-center gap-2 px-2.5 text-[var(--color-muted)]"
             title={
               isCurriculumActive
                 ? "Curriculum maps"
@@ -622,35 +630,42 @@ export function WorkspaceSidebar({
                   : "Workspaces"
             }
           >
-            {!collapsed && (
-              <div className="flex min-w-0 items-center gap-2">
-                {isCurriculumActive ? (
-                  <GitBranch className="h-3.5 w-3.5 shrink-0" />
-                ) : isExcalidrawActive ? (
-                  <ExcalidrawIcon className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <FolderKanban className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span className="truncate font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em]">
-                  {isCurriculumActive
-                    ? "Curriculum maps"
-                    : isExcalidrawActive
-                      ? "Boards"
-                      : "Workspaces"}
-                </span>
-              </div>
+            {isCurriculumActive ? (
+              <GitBranch className="h-3.5 w-3.5 shrink-0" />
+            ) : isExcalidrawActive ? (
+              <ExcalidrawIcon className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <FolderKanban className="h-3.5 w-3.5 shrink-0" />
             )}
-            <button
-              type="button"
-              data-guide={
+            <span className="truncate font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em]">
+              {isCurriculumActive
+                ? "Curriculum maps"
+                : isExcalidrawActive
+                  ? "Boards"
+                  : "Workspaces"}
+            </span>
+          </div>
+        )}
+
+        {!isDashboardActive && (
+          <div className="space-y-0.5 px-2 pb-1.5">
+            <SidebarAction
+              collapsed={collapsed}
+              icon={Plus}
+              label={
+                isCurriculumActive
+                  ? "New map"
+                  : isExcalidrawActive
+                    ? "New board"
+                    : "New workspace"
+              }
+              guide={
                 isCurriculumActive
                   ? "new-map"
                   : isExcalidrawActive
                     ? undefined
                     : "new-dag"
               }
-              data-sidebar-new
-              data-collapsed={collapsed}
               onClick={
                 isCurriculumActive
                   ? onNewCurriculumMap
@@ -658,34 +673,7 @@ export function WorkspaceSidebar({
                     ? onNewExcalidrawBoard
                     : onNewWorkspace
               }
-              title={
-                isCurriculumActive
-                  ? "New curriculum map"
-                  : isExcalidrawActive
-                    ? "Create a board for the selected concept, or a workspace board"
-                    : "New workspace"
-              }
-              aria-label={
-                isCurriculumActive
-                  ? "New curriculum map"
-                  : isExcalidrawActive
-                    ? "New board"
-                    : "New workspace"
-              }
-              className={`inline-flex shrink-0 items-center justify-center rounded-lg text-[10.5px] font-semibold transition-colors duration-150 ${
-                collapsed
-                  ? "h-8 w-8 bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] shadow-sm hover:brightness-95"
-                  : "h-6 gap-1 border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-[var(--color-ink)] hover:border-[var(--color-accent)]/40 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
-              }`}
-            >
-              <Plus className="h-3 w-3 shrink-0" strokeWidth={2.4} />
-              {!collapsed && <span>New</span>}
-            </button>
-          </div>
-        )}
-
-        {!isDashboardActive && (
-          <div className="space-y-0.5 px-2 pb-1.5">
+            />
             <SidebarAction
               collapsed={collapsed}
               icon={Database}
@@ -702,12 +690,22 @@ export function WorkspaceSidebar({
                 onClick={onReview}
               />
             )}
+            {!isLockedView && isExcalidrawActive && hasExcalidrawLesson && (
+              <SidebarAction
+                collapsed={collapsed}
+                icon={GraduationCap}
+                label="Lesson"
+                active={isExcalidrawLessonOpen}
+                ariaPressed={isExcalidrawLessonOpen}
+                onClick={onToggleExcalidrawLesson}
+              />
+            )}
           </div>
         )}
 
         {isSearchOpen && !collapsed && (
           <div className="px-3 pt-3">
-            <div className="flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[var(--color-muted)] transition focus-within:border-[var(--color-accent)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)]">
+            <div className="flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[var(--color-muted)] outline-none transition focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_2px_var(--color-accent-soft)]">
               <Search className="h-3.5 w-3.5 shrink-0" />
               <input
                 ref={searchInputRef}
@@ -765,55 +763,88 @@ export function WorkspaceSidebar({
         {isDashboardActive ? (
           <>
             {!collapsed && (
-              <p className="shrink-0 px-2.5 pb-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                Recent
-              </p>
-            )}
-            <div
-              className="min-h-0 flex-1 overflow-y-auto"
-              onScroll={(event) =>
-                handleRecentScroll(event, filteredRecentTutorThreads.length)
-              }
-            >
-            {filteredRecentTutorThreads
-              .slice(0, visibleRecentLimit)
-              .map((thread) => (
-                <button
-                  key={thread.id}
-                  type="button"
-                  onClick={() => onSelectTutorThread(thread)}
-                  title={thread.title}
-                  className={`group flex h-8 w-full items-center rounded-lg text-left text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
-                    collapsed ? "mb-0.5 justify-center px-0" : "gap-2.5 px-2.5"
+              <button
+                type="button"
+                onClick={() => setIsRecentCollapsed((prev) => !prev)}
+                aria-expanded={!isRecentCollapsed}
+                className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              >
+                <span>Recent</span>
+                <ChevronDown
+                  className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                    isRecentCollapsed ? "-rotate-90" : ""
                   }`}
-                >
-                  <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {!collapsed && (
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--color-ink)]">
-                      {thread.title}
-                    </span>
-                  )}
-                </button>
-              ))}
-            {!collapsed && filteredRecentTutorThreads.length === 0 && (
-                <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
-                  {recentTutorThreads.length
-                    ? "No recent chats match"
-                    : "Start a new chat with the tutor."}
-                </p>
-              )}
-            </div>
+                />
+              </button>
+            )}
+            {(!isRecentCollapsed || collapsed) && (
+              <div
+                className="min-h-0 flex-1 overflow-y-auto"
+                onScroll={(event) =>
+                  handleRecentScroll(event, filteredRecentTutorThreads.length)
+                }
+              >
+              {filteredRecentTutorThreads
+                .slice(
+                  0,
+                  isRecentExpanded || debouncedQuery.trim()
+                    ? visibleRecentLimit
+                    : RECENT_COMPACT_COUNT
+                )
+                .map((thread) => (
+                  <button
+                    key={thread.id}
+                    type="button"
+                    onClick={() => onSelectTutorThread(thread)}
+                    title={thread.title}
+                    className={`group flex h-8 w-full items-center rounded-lg text-left text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                      collapsed ? "mb-0.5 justify-center px-0" : "gap-2.5 px-2.5"
+                    }`}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {!collapsed && (
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--color-ink)]">
+                        {thread.title}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              {!collapsed &&
+                !debouncedQuery.trim() &&
+                filteredRecentTutorThreads.length > RECENT_COMPACT_COUNT && (
+                  <button
+                    type="button"
+                    onClick={() => setIsRecentExpanded((prev) => !prev)}
+                    className="mt-0.5 flex h-7 w-full items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                  >
+                    <ChevronDown
+                      className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                        isRecentExpanded ? "rotate-180" : ""
+                      }`}
+                    />
+                    <span>{isRecentExpanded ? "Show less" : "Show more"}</span>
+                  </button>
+                )}
+              {!collapsed && filteredRecentTutorThreads.length === 0 && (
+                  <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
+                    {recentTutorThreads.length
+                      ? "No recent chats match"
+                      : "Start a new chat with the tutor."}
+                  </p>
+                )}
+              </div>
+            )}
           </>
         ) : isExcalidrawActive ? (
           <div
             ref={onExcalidrawSidebarSlotChange}
-            className="min-h-0 flex-1 overflow-hidden"
+            className="min-h-0 flex-1 overflow-visible"
           />
         ) : isCurriculumActive ? (
           <>
             {!collapsed && (
-              <div className="mb-2 shrink-0 px-2">
-                <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+              <div className="mb-1 shrink-0 px-2.5 py-1">
+                <p className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
                   {showArchivedCurriculumTrees ? "Archive" : "Curriculum maps"}
                 </p>
               </div>
@@ -891,9 +922,44 @@ export function WorkspaceSidebar({
                         }`}
                       >
                         <GitBranch className="h-4 w-4 shrink-0" />
-                        {!collapsed && (
-                          <span className="truncate">{tree.title}</span>
-                        )}
+                        {!collapsed && (() => {
+                          const summary = curriculumTreeProgress[tree.id];
+                          const linked = summary?.linkedSubjectCount ?? 0;
+                          const total = summary?.totalSubjectCount ?? 0;
+                          const nodeCount = summary?.nodeCount ?? 0;
+                          const masteredCount = summary?.masteredCount ?? 0;
+                          const progress =
+                            nodeCount > 0 ? masteredCount / nodeCount : 0;
+                          return (
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">{tree.title}</span>
+                              {total > 0 && (
+                                <span className="mt-0.5 block truncate text-[10px] text-[var(--color-muted)]">
+                                  {linked === 0
+                                    ? `${total} subject${total !== 1 ? "s" : ""}`
+                                    : `${linked} of ${total} linked`}
+                                </span>
+                              )}
+                              {nodeCount > 0 && (
+                                <span
+                                  role="progressbar"
+                                  aria-label={`${tree.title} mastery progress`}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={Math.round(progress * 100)}
+                                  className="mt-1.5 block h-1 overflow-hidden rounded-full bg-[var(--color-border)]"
+                                >
+                                  <span
+                                    className="block h-full rounded-full bg-[var(--color-success)] transition-[width] duration-300 ease-[var(--ease-spring)]"
+                                    style={{
+                                      width: `${Math.round(progress * 100)}%`,
+                                    }}
+                                  />
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
                       </button>
                       {!collapsed && (
                         <span
@@ -1105,17 +1171,35 @@ export function WorkspaceSidebar({
               </div>
             )}
             {!collapsed && (
-              <p className="shrink-0 px-2.5 pb-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                Recent
-              </p>
+              <button
+                type="button"
+                onClick={() => setIsRecentCollapsed((prev) => !prev)}
+                aria-expanded={!isRecentCollapsed}
+                className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              >
+                <span>Recent</span>
+                <ChevronDown
+                  className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                    isRecentCollapsed ? "-rotate-90" : ""
+                  }`}
+                />
+              </button>
             )}
-            <div
-              className="min-h-0 flex-1 overflow-y-auto"
-              onScroll={(event) =>
-                handleRecentScroll(event, filteredWorkspaces.length)
-              }
-            >
-            {filteredWorkspaces.slice(0, visibleRecentLimit).map((workspace) => {
+            {(!isRecentCollapsed || collapsed) && (
+              <div
+                className="min-h-0 flex-1 overflow-y-auto"
+                onScroll={(event) =>
+                  handleRecentScroll(event, filteredWorkspaces.length)
+                }
+              >
+              {filteredWorkspaces
+                .slice(
+                  0,
+                  isRecentExpanded || debouncedQuery.trim()
+                    ? visibleRecentLimit
+                    : RECENT_COMPACT_COUNT
+                )
+                .map((workspace) => {
               const active =
                 !isDashboardActive &&
                 !isCurriculumActive &&
@@ -1260,34 +1344,33 @@ export function WorkspaceSidebar({
                 </div>
               );
             })}
+            {!collapsed &&
+              !debouncedQuery.trim() &&
+              filteredWorkspaces.length > RECENT_COMPACT_COUNT && (
+                <button
+                  type="button"
+                  onClick={() => setIsRecentExpanded((prev) => !prev)}
+                  className="mt-0.5 flex h-7 w-full items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                >
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                      isRecentExpanded ? "rotate-180" : ""
+                    }`}
+                  />
+                  <span>{isRecentExpanded ? "Show less" : "Show more"}</span>
+                </button>
+              )}
             {!collapsed && filteredWorkspaces.length === 0 && (
               <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
                 {workspaces.length ? "No matches" : "No workspaces yet"}
               </p>
             )}
             </div>
+            )}
           </>
         )}
       </div>
         </>
-      )}
-
-      {!isLockedView && isExcalidrawActive && hasExcalidrawLesson && (
-        <nav
-          aria-label="Library tools"
-          className={`shrink-0 space-y-0.5 border-t border-[var(--color-border)] py-2 ${
-            collapsed ? "px-2" : "px-3"
-          }`}
-        >
-          <SidebarAction
-            collapsed={collapsed}
-            icon={BookOpen}
-            label="Lesson"
-            active={isExcalidrawLessonOpen}
-            ariaPressed={isExcalidrawLessonOpen}
-            onClick={onToggleExcalidrawLesson}
-          />
-        </nav>
       )}
 
       <div
@@ -1309,9 +1392,17 @@ export function WorkspaceSidebar({
               : "h-10 flex-1 gap-2.5 px-2.5"
           }`}
         >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[10px] font-semibold text-[var(--color-accent)]">
-            {profileName.trim().charAt(0).toUpperCase() || (
-              <UserRound className="h-3.5 w-3.5" />
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent-soft)] text-[10px] font-semibold text-[var(--color-accent)]">
+            {profileAvatar ? (
+              <img
+                src={profileAvatar}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              profileName.trim().charAt(0).toUpperCase() || (
+                <UserRound className="h-3.5 w-3.5" />
+              )
             )}
           </span>
           {!collapsed && (
@@ -1460,7 +1551,7 @@ function SidebarAction({
         danger
           ? "text-rose-700 hover:bg-rose-50"
           : active
-            ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+            ? "bg-[var(--color-selected)] text-[var(--color-accent)] font-semibold shadow-[inset_2px_0_0_var(--color-accent)]"
             : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
       } ${collapsed ? "justify-center" : "gap-2.5 px-2.5"}`}
     >

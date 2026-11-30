@@ -270,6 +270,7 @@ export interface UserPreferences {
   reduceMotion: boolean;
   profileName: string;
   profileFocus: string;
+  profileAvatar: string;
   profilePromptSeen: boolean;
   kokoroVoice: KokoroVoiceId;
   kokoroSpeed: number;
@@ -295,6 +296,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   reduceMotion: false,
   profileName: "",
   profileFocus: "",
+  profileAvatar: "",
   profilePromptSeen: false,
   kokoroVoice: "af_heart",
   kokoroSpeed: 1,
@@ -580,6 +582,12 @@ export function loadUserPreferences(): UserPreferences {
         typeof parsed.profileFocus === "string"
           ? parsed.profileFocus.slice(0, 120)
           : DEFAULT_PREFERENCES.profileFocus,
+      profileAvatar:
+        typeof parsed.profileAvatar === "string" &&
+        parsed.profileAvatar.startsWith("data:image/") &&
+        parsed.profileAvatar.length <= 200_000
+          ? parsed.profileAvatar
+          : DEFAULT_PREFERENCES.profileAvatar,
       profilePromptSeen:
         typeof parsed.profilePromptSeen === "boolean"
           ? parsed.profilePromptSeen

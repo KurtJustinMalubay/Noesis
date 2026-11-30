@@ -318,3 +318,59 @@ export async function disconnectCurriculumTreeNodes(
 }
 
 export { canReach } from "../../utils/curriculumDag";
+
+export interface CurriculumTreeProgressSummary {
+  /** Total non-archived nodes across all linked workspaces in this tree */
+  nodeCount: number;
+  /** Nodes with status = 'mastered' */
+  masteredCount: number;
+  /** How many curriculum subjects have a linked (non-archived) workspace */
+  linkedSubjectCount: number;
+  /** Total curriculum subjects in this tree */
+  totalSubjectCount: number;
+}
+
+export async function getCurriculumTreeProgressSummaries(): Promise<
+  Record<string, CurriculumTreeProgressSummary>
+> {
+  const db = await getDb();
+  const rows = await db.select<
+    Array<{
+      tree_id: string;
+      linked_subject_count: number;
+      total_subject_count: number;
+      node_count: number;
+      mastered_count: number;
+    }>
+  >(
+    `SELECT
+       ctn.tree_id,
+       COUNT(DISTINCT ctn.id) AS total_subject_count,
+       COUNT(DISTINCT CASE
+         WHEN w.id IS NOT NULL THEN ctn.id
+       END) AS linked_subject_count,
+       COALESCE(SUM(CASE WHEN n.id IS NOT NULL THEN 1 ELSE 0 END), 0)
+         AS node_count,
+       COALESCE(SUM(CASE WHEN n.status = 'mastered' THEN 1 ELSE 0 END), 0)
+         AS mastered_count
+     FROM curriculum_tree_nodes ctn
+     LEFT JOIN workspaces w
+       ON w.id = ctn.workspace_id AND w.archived_at IS NULL
+     LEFT JOIN nodes n
+       ON n.workspace_id = w.id AND n.archived_at IS NULL
+     WHERE ctn.tree_id IN (
+       SELECT id FROM curriculum_trees WHERE archived_at IS NULL
+     )
+     GROUP BY ctn.tree_id`
+  );
+  const summaries: Record<string, CurriculumTreeProgressSummary> = {};
+  for (const row of rows) {
+    summaries[row.tree_id] = {
+      nodeCount: Number(row.node_count),
+      masteredCount: Number(row.mastered_count),
+      linkedSubjectCount: Number(row.linked_subject_count),
+      totalSubjectCount: Number(row.total_subject_count),
+    };
+  }
+  return summaries;
+}
