@@ -204,6 +204,16 @@ export function DagCanvas({
   const nodeDragRef = useRef<NodeDragState | null>(null);
   const connectionRef = useRef<ConnectionDragState | null>(null);
   const suppressClickNodeId = useRef<string | null>(null);
+  const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const pinchRef = useRef<{
+    distance: number;
+    midX: number;
+    midY: number;
+    scale: number;
+    pan: { x: number; y: number };
+  } | null>(null);
   const { nodeWidth, nodeHeight, verticalGap } = DEFAULT_LAYOUT_CONFIG;
   useEffect(() => {
     const container = containerRef.current;
@@ -566,6 +576,35 @@ export function DagCanvas({
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch") {
+      activeTouchPointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      if (activeTouchPointersRef.current.size === 2) {
+        const points = Array.from(activeTouchPointersRef.current.values());
+        const rect = containerRef.current?.getBoundingClientRect();
+        const midX = (points[0].x + points[1].x) / 2 - (rect?.left ?? 0);
+        const midY = (points[0].y + points[1].y) / 2 - (rect?.top ?? 0);
+        const distance = Math.max(
+          1,
+          Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+        );
+        nodeDragRef.current = null;
+        pointerDownClientRef.current = null;
+        stopCameraAnimation();
+        setIsDragging(false);
+        pinchRef.current = {
+          distance,
+          midX,
+          midY,
+          scale: scaleRef.current,
+          pan: { ...panRef.current },
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     if (e.button !== 0) return;
     const target = e.target;
     if (
@@ -592,6 +631,43 @@ export function DagCanvas({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (
+      e.pointerType === "touch" &&
+      activeTouchPointersRef.current.has(e.pointerId)
+    ) {
+      activeTouchPointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+    }
+    const pinch = pinchRef.current;
+    if (pinch && activeTouchPointersRef.current.size >= 2) {
+      const points = Array.from(activeTouchPointersRef.current.values());
+      const rect = containerRef.current?.getBoundingClientRect();
+      const midX = (points[0].x + points[1].x) / 2 - (rect?.left ?? 0);
+      const midY = (points[0].y + points[1].y) / 2 - (rect?.top ?? 0);
+      const distance = Math.max(
+        1,
+        Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+      );
+      const nextScale = Math.min(
+        1.6,
+        Math.max(0.35, Number((pinch.scale * (distance / pinch.distance)).toFixed(3)))
+      );
+      const ratio = nextScale / pinch.scale;
+      const nextPan = {
+        x: midX - (pinch.midX - pinch.pan.x) * ratio,
+        y: midY - (pinch.midY - pinch.pan.y) * ratio,
+      };
+      panRef.current = nextPan;
+      scaleRef.current = nextScale;
+      if (graphTrackRef.current) {
+        graphTrackRef.current.style.transform =
+          `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextScale})`;
+      }
+      updateDotGridCamera(nextPan, nextScale);
+      return;
+    }
     if (!isDragging) return;
     const nextPan = {
       x: e.clientX - dragOrigin.current.x,
@@ -606,16 +682,37 @@ export function DagCanvas({
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch") {
+      activeTouchPointersRef.current.delete(e.pointerId);
+      if (pinchRef.current && activeTouchPointersRef.current.size < 2) {
+        pinchRef.current = null;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        setPan(panRef.current);
+        setScale(scaleRef.current);
+        if (activeTouchPointersRef.current.size === 1) {
+          const [remaining] = Array.from(activeTouchPointersRef.current.values());
+          dragOrigin.current = {
+            x: remaining.x - panRef.current.x,
+            y: remaining.y - panRef.current.y,
+          };
+          setIsDragging(true);
+        }
+        return;
+      }
+    }
     if (!isDragging) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     const down = pointerDownClientRef.current;
     pointerDownClientRef.current = null;
+    const tapThreshold = e.pointerType === "mouse" ? 5 : 10;
     if (
       down?.isBackground &&
       e.button === 0 &&
-      Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5
+      Math.hypot(e.clientX - down.x, e.clientY - down.y) < tapThreshold
     ) {
       setSelectedEdge(null);
       onDeselectNode?.();
@@ -632,15 +729,26 @@ export function DagCanvas({
       return;
     }
     e.preventDefault();
-    animateCamera(120);
+    if (!e.ctrlKey && Math.abs(e.deltaX) > 2) {
+      stopCameraAnimation();
+      const nextPan = {
+        x: panRef.current.x - e.deltaX,
+        y: panRef.current.y - e.deltaY,
+      };
+      panRef.current = nextPan;
+      setPan(nextPan);
+      updateDotGridCamera(nextPan, scaleRef.current);
+      return;
+    }
+    animateCamera(e.ctrlKey ? 0 : 120);
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
+    const rawScale = e.ctrlKey
+      ? scaleRef.current * Math.exp(-e.deltaY * 0.008)
+      : scaleRef.current + (e.deltaY < 0 ? 0.08 : -0.08);
     const nextScale = Math.min(
       1.6,
-      Math.max(
-        0.35,
-        Number((scaleRef.current + (e.deltaY < 0 ? 0.08 : -0.08)).toFixed(2))
-      )
+      Math.max(0.35, Number(rawScale.toFixed(3)))
     );
     const ratio = nextScale / scaleRef.current;
     const cursorX = e.clientX - rect.left;
@@ -797,10 +905,14 @@ export function DagCanvas({
     if (!drag || drag.nodeId !== nodeId || drag.pointerId !== e.pointerId) return;
     const deltaX = (e.clientX - drag.startClientX) / scaleRef.current;
     const deltaY = (e.clientY - drag.startClientY) / scaleRef.current;
+    const dragThreshold =
+      e.pointerType === "mouse"
+        ? NODE_DRAG_THRESHOLD
+        : Math.max(NODE_DRAG_THRESHOLD, 8);
     if (
       !drag.dragging &&
       Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) <
-        NODE_DRAG_THRESHOLD
+        dragThreshold
     ) {
       return;
     }
@@ -1150,7 +1262,7 @@ export function DagCanvas({
       onWheel={handleWheel}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleCanvasKeyDown}
-      className={`relative h-full w-full overflow-hidden bg-[var(--color-canvas)] select-none outline-none ${
+      className={`relative h-full w-full touch-none overflow-hidden bg-[var(--color-canvas)] select-none outline-none ${
         isDragging ? "cursor-grabbing" : "cursor-grab"
       }`}
     >
@@ -1547,7 +1659,7 @@ export function DagCanvas({
                 className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border text-left shadow-[0_3px_10px_rgba(35,51,60,0.07)] transition-[transform,opacity] duration-150 ease-[var(--ease-snap)] ${stateStyle} ${
                   layoutMode === "free"
                     ? "cursor-move active:cursor-grabbing"
-                    : isLocked
+                    : isLocked && nodeKind !== "subject"
                       ? "cursor-not-allowed"
                       : "cursor-pointer hover:-translate-y-0.5"
                 } ${
@@ -1646,7 +1758,9 @@ export function DagCanvas({
                   e.stopPropagation();
                   openMenu(node.id);
                 }}
-                className="pointer-events-auto absolute right-1 top-1 z-30 rounded-md bg-white/80 p-1 text-slate-500 opacity-0 shadow-sm transition hover:bg-white hover:text-slate-800 focus:opacity-100 group-hover:opacity-100"
+                className={`touch-reveal pointer-events-auto absolute right-1 top-1 z-30 rounded-md bg-white/80 p-1 text-slate-500 shadow-sm transition hover:bg-white hover:text-slate-800 focus:opacity-100 group-hover:opacity-100 ${
+                  isSelected ? "opacity-100" : "opacity-0"
+                }`}
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
@@ -1676,7 +1790,7 @@ export function DagCanvas({
                 onPointerMove={handleOutputPointerMove}
                 onPointerUp={handleOutputPointerUp}
                 onPointerCancel={handleOutputPointerCancel}
-                className={`pointer-events-auto absolute -bottom-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition hover:scale-150 ${
+                className={`touch-none pointer-events-auto absolute -bottom-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition hover:scale-150 ${
                   isMastered
                     ? "bg-[var(--color-success)]"
                     : isInProgress
@@ -2205,7 +2319,7 @@ export function DagCanvas({
         <button
           type="button"
           onClick={() => setIsToolbarExpanded((expanded) => !expanded)}
-          className="flex min-h-9 min-w-9 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-[#f2f1ed] focus-visible:outline"
+          className="group/canvas-toolbar flex min-h-9 min-w-9 items-center justify-center rounded-lg text-slate-600 motion-safe:transition-colors motion-safe:duration-150 hover:bg-[#f2f1ed] focus-visible:outline motion-reduce:transition-none"
           aria-expanded={isToolbarExpanded}
           aria-label={
             isToolbarExpanded ? "Collapse canvas toolbar" : "Expand canvas toolbar"

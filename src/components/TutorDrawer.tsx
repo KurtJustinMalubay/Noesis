@@ -14,15 +14,23 @@ import {
   CalendarDays,
   Check,
   ChevronLeft,
+  Database,
+  Expand,
+  FolderPlus,
+  GitBranch,
+  GraduationCap,
   History,
+  Layers,
   LoaderCircle,
   Mic,
   MicOff,
   MoreHorizontal,
+  PanelRightClose,
   Pencil,
   Plus,
   Settings2,
   Send,
+  Shrink,
   Square,
   Trash2,
   Volume2,
@@ -40,7 +48,6 @@ import {
 } from "../ai/curriculumService";
 import { generateCalendarStudyPlan } from "../ai/calendarPlanService";
 import { AnimatedPresence } from "./AnimatedPresence";
-import { DrawerChevronIcon } from "./DrawerChevronIcon";
 import {
   clearTutorThreadMessages,
   countTutorThreadMessages,
@@ -66,6 +73,20 @@ import { parseStudyPlanResponse } from "../calendar/studyPlan";
 import type { CalendarEventInput } from "../calendar/types";
 import { bulkCreateCalendarEvents } from "../db/repositories/calendarRepo";
 
+export type TutorSlashAction =
+  | "new_workspace"
+  | "new_curriculum"
+  | "start_quiz"
+  | "open_flashcards"
+  | "open_vault";
+
+export interface TutorCommandRequest {
+  requestId: number;
+  action: "new_chat" | "open_thread" | "set_expanded";
+  threadId?: string;
+  expanded?: boolean;
+}
+
 interface TutorDrawerProps {
   isOpen: boolean;
   activeLesson: GraphNode | null;
@@ -74,11 +95,16 @@ interface TutorDrawerProps {
   userProfile?: { name?: string; focus?: string } | null;
   workspaceId: string | null;
   studyCalendarEnabled?: boolean;
+  flashcardsEnabled?: boolean;
   calendarWorkspaces?: {
     id: string;
     title: string;
     unmasteredCount: number;
   }[];
+  commandRequest?: TutorCommandRequest | null;
+  onCommandHandled?: (requestId: number) => void;
+  onThreadsUpdated?: () => void;
+  onSlashAction?: (action: TutorSlashAction, arg?: string) => void;
   onPanelReady: () => void;
   onClose: () => void;
   onToast: (message: string | null) => void;
@@ -298,6 +324,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
   message,
   isActiveStream,
   isSpeaking,
+  isExpanded = false,
   studyCalendarEnabled,
   studyPlanWorkspaceIds,
   isAddingStudyPlan,
@@ -308,6 +335,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
   message: TutorMessage;
   isActiveStream: boolean;
   isSpeaking: boolean;
+  isExpanded?: boolean;
   studyCalendarEnabled: boolean;
   studyPlanWorkspaceIds: readonly string[];
   isAddingStudyPlan: boolean;
@@ -325,21 +353,31 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
     studyCalendarEnabled && message.role === "assistant"
       ? readStudyPlanPreview(message.content, studyPlanWorkspaceIds)
       : null;
-  return (
-    <div
-      className={`mb-3 min-w-0 max-w-full rounded-xl p-3 text-xs break-words [overflow-wrap:anywhere] ${
-        message.role === "user"
+  const isUser = message.role === "user";
+  const bubbleClass = isExpanded
+    ? isUser
+      ? "mb-5 ml-auto w-fit max-w-[78%] min-w-0 rounded-2xl bg-[var(--color-accent-soft)] px-4 py-3 text-sm text-[var(--color-ink)] break-words [overflow-wrap:anywhere]"
+      : "mb-6 flex min-w-0 max-w-full items-start gap-3.5 text-sm text-[var(--color-ink)] break-words [overflow-wrap:anywhere]"
+    : `mb-3 min-w-0 max-w-full rounded-xl p-3 text-xs break-words [overflow-wrap:anywhere] ${
+        isUser
           ? "ml-6 bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
           : "mr-4 border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_2px_8px_rgba(35,51,60,0.04)]"
-      }`}
-    >
+      }`;
+  return (
+    <div className={bubbleClass}>
+      {isExpanded && !isUser && (
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+          <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
       {message.attached_lesson_title && (
         <p className="mb-2 flex items-center gap-1 border-b border-[var(--color-border)] pb-1.5 text-[9px] font-semibold text-[var(--color-accent)]">
           <BookOpen className="h-3 w-3" />
           {message.attached_lesson_title}
         </p>
       )}
-      <div className="prose lesson-prose prose-xs max-w-none break-words [overflow-wrap:anywhere] select-text">
+      <div className={`prose lesson-prose max-w-none break-words [overflow-wrap:anywhere] select-text ${isExpanded ? "prose-sm" : "prose-xs"}`}>
         {message.content ? (
           <RichContent>{visibleTutorContent(message.content)}</RichContent>
         ) : message.role === "assistant" && isActiveStream ? (
@@ -490,6 +528,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 });
@@ -502,13 +541,19 @@ export function TutorDrawer({
   userProfile,
   workspaceId,
   studyCalendarEnabled = false,
+  flashcardsEnabled = true,
   calendarWorkspaces = [],
+  commandRequest,
+  onCommandHandled,
+  onThreadsUpdated,
+  onSlashAction,
   onPanelReady,
   onClose,
   onToast,
 }: TutorDrawerProps) {
   const [isRendered, setIsRendered] = useState(isOpen);
   const [isVisible, setIsVisible] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [input, setInput] = useState("");
   const [threads, setThreads] = useState<TutorThread[]>([]);
   const [deleteConfirmation, setDeleteConfirmation] =
@@ -548,10 +593,12 @@ export function TutorDrawer({
   const popoverContainerRef = useRef<HTMLDivElement>(null);
   const activeThreadIdRef = useRef<string | null>(null);
   const skipLoadThreadRef = useRef<string | null>(null);
+  const skipAutoSelectThreadRef = useRef(false);
   const threadLoadGenerationRef = useRef(0);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const enterFramesRef = useRef<number[]>([]);
   const enterFallbackRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
@@ -580,10 +627,85 @@ export function TutorDrawer({
   const isSending = Boolean(
     activeThreadId && sendingThreadId === activeThreadId
   );
-  const isPlanAutocompleteOpen =
-    studyCalendarEnabled &&
-    /^\/[a-z]*$/i.test(input.trim()) &&
-    "/plan".startsWith(input.trim().toLowerCase());
+  const [slashMenuIndex, setSlashMenuIndex] = useState(0);
+  const slashCommands = [
+    ...(onSlashAction
+      ? [
+          {
+            command: "/workspace",
+            takesArg: true,
+            description: "Create a new workspace (optional topic)",
+            icon: FolderPlus,
+          },
+          {
+            command: "/curriculum",
+            takesArg: false,
+            description: "Create a new curriculum map",
+            icon: GitBranch,
+          },
+        ]
+      : []),
+    ...(studyCalendarEnabled
+      ? [
+          {
+            command: "/plan",
+            takesArg: true,
+            description: "Create a study calendar plan",
+            icon: CalendarDays,
+          },
+        ]
+      : []),
+    ...(onSlashAction
+      ? [
+          {
+            command: "/quiz",
+            takesArg: false,
+            description: "Open or generate a quiz for the active lesson",
+            icon: GraduationCap,
+          },
+          ...(flashcardsEnabled
+            ? [
+                {
+                  command: "/flashcards",
+                  takesArg: false,
+                  description: "Open the flashcard review queue",
+                  icon: Layers,
+                },
+              ]
+            : []),
+          {
+            command: "/vault",
+            takesArg: false,
+            description: "Open the Document Vault",
+            icon: Database,
+          },
+        ]
+      : []),
+    {
+      command: "/clear",
+      takesArg: false,
+      description: "Clear the current tutor chat",
+      icon: Trash2,
+    },
+  ];
+  const slashTokenMatch = input.trimStart().match(/^\/[a-z]*$/i);
+  const filteredSlashCommands = slashTokenMatch
+    ? slashCommands.filter((item) =>
+        item.command.startsWith(slashTokenMatch[0].toLowerCase())
+      )
+    : [];
+  const isSlashAutocompleteOpen = filteredSlashCommands.length > 0;
+  const clampedSlashMenuIndex = Math.min(
+    slashMenuIndex,
+    Math.max(0, filteredSlashCommands.length - 1)
+  );
+
+  useEffect(() => {
+    if (!isSlashAutocompleteOpen) return;
+    slashItemRefs.current[clampedSlashMenuIndex]?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [isSlashAutocompleteOpen, clampedSlashMenuIndex]);
 
   const updateChatSettings = (settings: TutorChatSettings) => {
     setChatSettings(settings);
@@ -847,6 +969,9 @@ export function TutorDrawer({
         if (!active) return;
         setThreads(loadedThreads);
         const currentId = activeThreadIdRef.current;
+        if (!currentId && skipAutoSelectThreadRef.current) {
+          return;
+        }
         const currentThread = loadedThreads.find(
           (thread) => thread.id === currentId
         );
@@ -945,7 +1070,8 @@ export function TutorDrawer({
   const refreshThreads = useCallback(async () => {
     const loadedThreads = await listTutorThreads(workspaceId);
     setThreads(loadedThreads);
-  }, [workspaceId]);
+    onThreadsUpdated?.();
+  }, [workspaceId, onThreadsUpdated]);
 
   const loadOlderMessages = useCallback(async () => {
     const threadId = activeThreadIdRef.current;
@@ -1018,6 +1144,44 @@ export function TutorDrawer({
   const handleSend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const prompt = input.trim();
+    if (!prompt) return;
+
+    const workspaceMatch = prompt.match(/^\/workspace(?:\s+([\s\S]*))?$/i);
+    if (workspaceMatch && onSlashAction) {
+      setInput("");
+      onSlashAction("new_workspace", workspaceMatch[1]?.trim() || undefined);
+      return;
+    }
+    if (/^\/curriculum$/i.test(prompt) && onSlashAction) {
+      setInput("");
+      onSlashAction("new_curriculum");
+      return;
+    }
+    if (/^\/quiz$/i.test(prompt) && onSlashAction) {
+      setInput("");
+      onSlashAction("start_quiz");
+      return;
+    }
+    if (/^\/flashcards$/i.test(prompt) && onSlashAction && flashcardsEnabled) {
+      setInput("");
+      onSlashAction("open_flashcards");
+      return;
+    }
+    if (/^\/vault$/i.test(prompt) && onSlashAction) {
+      setInput("");
+      onSlashAction("open_vault");
+      return;
+    }
+    if (/^\/clear$/i.test(prompt)) {
+      setInput("");
+      if (activeThreadIdRef.current) {
+        void requestChatHistoryClear();
+      } else {
+        createNewChat();
+      }
+      return;
+    }
+
     const studyPlanMatch = studyCalendarEnabled
       ? prompt.match(/^\/plan(?:\s+([\s\S]*))?$/i)
       : null;
@@ -1060,6 +1224,7 @@ export function TutorDrawer({
         };
         threadId = thread.id;
         skipLoadThreadRef.current = thread.id;
+        skipAutoSelectThreadRef.current = false;
         setCurrentThread(thread.id);
         setThreads((current) => [createdThread, ...current]);
       } else {
@@ -1259,25 +1424,41 @@ export function TutorDrawer({
     }
   };
 
-  const createNewChat = async () => {
+  const createNewChat = () => {
     stopGeneration();
-    try {
-      const thread = await createTutorThread(workspaceId);
-      skipLoadThreadRef.current = thread.id;
-      setCurrentThread(thread.id);
-      setAttachedLesson(null);
-      setPayloadMetrics(null);
-      setMessages([]);
-      setHasMoreMessages(false);
-      setNextCursor(null);
-      setThreads((current) => [thread, ...current]);
-      setIsHistoryOpen(false);
-    } catch (error) {
-      onToast(`Unable to create tutor chat: ${errorMessage(error)}`);
-    }
+    skipAutoSelectThreadRef.current = true;
+    setCurrentThread(null);
+    setAttachedLesson(null);
+    setPayloadMetrics(null);
+    setMessages([]);
+    setHasMoreMessages(false);
+    setNextCursor(null);
+    setIsHistoryOpen(false);
   };
 
+  const createNewChatRef = useRef(createNewChat);
+  createNewChatRef.current = createNewChat;
+
+  useEffect(() => {
+    if (!commandRequest) return;
+    if (typeof commandRequest.expanded === "boolean") {
+      setIsExpanded(commandRequest.expanded);
+    }
+    if (commandRequest.action === "new_chat") {
+      createNewChatRef.current();
+    } else if (commandRequest.action === "open_thread" && commandRequest.threadId) {
+      stopGeneration();
+      skipAutoSelectThreadRef.current = false;
+      setCurrentThread(commandRequest.threadId);
+      setPayloadMetrics(null);
+      setIsHistoryOpen(false);
+      setRenamingThreadId(null);
+    }
+    onCommandHandled?.(commandRequest.requestId);
+  }, [commandRequest, onCommandHandled]);
+
   const selectThread = (thread: TutorThread) => {
+    skipAutoSelectThreadRef.current = false;
     if (thread.id === activeThreadIdRef.current) {
       setIsHistoryOpen(false);
       return;
@@ -1298,6 +1479,7 @@ export function TutorDrawer({
       (candidate) => candidate.id !== thread.id
     );
     setThreads(remainingThreads);
+    onThreadsUpdated?.();
     if (isActive) {
       const nextThread = remainingThreads[0] ?? null;
       setCurrentThread(nextThread?.id ?? null);
@@ -1455,9 +1637,12 @@ export function TutorDrawer({
       aria-hidden={!isOpen}
       inert={!isOpen}
       className={`tutor-drawer-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] shadow-[-12px_0_30px_rgba(35,51,60,0.12)] ${
+        isExpanded ? "tutor-drawer-panel-expanded" : ""
+      } ${
         isVisible ? "tutor-drawer-panel-visible" : ""
       }`}
     >
+      {/* Header */}
       <div
         ref={popoverContainerRef}
         className="relative flex min-w-0 items-center gap-3 border-b border-[var(--color-border)] px-3 py-3"
@@ -1484,11 +1669,25 @@ export function TutorDrawer({
           <button
             type="button"
             onClick={() => void createNewChat()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+            className="grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             aria-label="New chat"
             title="New chat"
           >
             <Plus className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsExpanded((e) => !e)}
+            className="grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            aria-label={isExpanded ? "Collapse tutor panel" : "Expand tutor panel"}
+            aria-pressed={isExpanded}
+            title={isExpanded ? "Collapse" : "Expand"}
+          >
+            {isExpanded ? (
+              <Shrink className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Expand className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
@@ -1515,10 +1714,7 @@ export function TutorDrawer({
             aria-label="Close tutor panel"
             title="Collapse tutor"
           >
-            <DrawerChevronIcon
-              direction="right"
-              className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-0.5"
-            />
+            <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" aria-hidden="true" />
           </button>
         </div>
 
@@ -1787,8 +1983,11 @@ export function TutorDrawer({
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-panel-subtle)] p-4 select-text"
+        className={`min-h-0 flex-1 overflow-y-auto bg-[var(--color-panel-subtle)] select-text ${
+          isExpanded ? "px-4 py-6" : "p-4"
+        }`}
       >
+        <div className={isExpanded ? "mx-auto max-w-3xl" : undefined}>
         <div ref={topSentinelRef} className="h-px" />
         {isLoadingOlder && (
           <div
@@ -1803,18 +2002,39 @@ export function TutorDrawer({
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
           </div>
         ) : messages.length === 0 ? (
-          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-xs leading-5 text-[var(--color-muted)]">
-            <p className="font-medium text-[var(--color-ink)]">
+          <div
+            className={
+              isExpanded
+                ? "mx-auto my-12 max-w-xl text-center text-sm leading-6 text-[var(--color-muted)]"
+                : "rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-xs leading-5 text-[var(--color-muted)]"
+            }
+          >
+            {isExpanded && (
+              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <Bot className="h-6 w-6" aria-hidden="true" />
+              </div>
+            )}
+            <p
+              className={
+                isExpanded
+                  ? "font-serif text-2xl font-semibold tracking-tight text-[var(--color-ink)]"
+                  : "font-medium text-[var(--color-ink)]"
+              }
+            >
               {chatSettings.interactionStyle === "tutor"
                 ? "What would you like to learn?"
                 : "What can I help you with?"}
             </p>
-            <p className="mt-1.5">
+            <p className={isExpanded ? "mt-2 text-sm" : "mt-1.5"}>
               {chatSettings.interactionStyle === "tutor"
                 ? "Ask about a concept or your notes. Switch to AI assistant in settings for direct answers."
                 : "Ask anything, or attach a lesson to include it as context."}
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div
+              className={`mt-4 flex flex-wrap gap-2 ${
+                isExpanded ? "mt-6 justify-center" : ""
+              }`}
+            >
               {[
                 "Explain a concept step by step",
                 "Help me make a study plan",
@@ -1826,7 +2046,11 @@ export function TutorDrawer({
                     setInput(prompt);
                     composerRef.current?.focus();
                   }}
-                  className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] font-medium text-[var(--color-accent)] transition hover:bg-[var(--color-accent-soft)]"
+                  className={`rounded-full border border-[var(--color-border)] px-3 py-2 font-medium text-[var(--color-accent)] transition hover:bg-[var(--color-accent-soft)] ${
+                    isExpanded
+                      ? "bg-[var(--color-panel)] px-4 py-2 text-xs shadow-sm"
+                      : "bg-[var(--color-panel-subtle)] text-[11px]"
+                  }`}
                 >
                   {prompt}
                 </button>
@@ -1838,6 +2062,7 @@ export function TutorDrawer({
             <TutorMessageBubble
               key={message.id}
               message={message}
+              isExpanded={isExpanded}
               isActiveStream={
                 isSending && index === messages.length - 1
               }
@@ -1856,9 +2081,23 @@ export function TutorDrawer({
           ))
         )}
         <div />
+        </div>{/* end centering wrapper */}
       </div>
 
-      <div className="border-t border-[var(--color-border)] bg-[var(--color-panel)] p-3">
+      <div
+        className={
+          isExpanded
+            ? "bg-[var(--color-panel-subtle)] px-4 pb-5 pt-2"
+            : "border-t border-[var(--color-border)] bg-[var(--color-panel)] p-3"
+        }
+      >
+        <div
+          className={
+            isExpanded
+              ? "mx-auto max-w-3xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 shadow-[0_6px_24px_rgba(35,51,60,0.06)]"
+              : undefined
+          }
+        >
         <div className="mb-2 flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -1903,22 +2142,52 @@ export function TutorDrawer({
             </span>
           )}
         </div>
-        {isPlanAutocompleteOpen && (
-          <div className="mb-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-sm">
-            <button
-              type="button"
-              onClick={() => {
-                setInput("/plan ");
-                composerRef.current?.focus();
-              }}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[11px] text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
-            >
-              <CalendarDays className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-              <span className="font-semibold">/plan</span>
-              <span className="text-[var(--color-muted)]">
-                Create a study calendar plan
-              </span>
-            </button>
+        {isSlashAutocompleteOpen && (
+          <div
+            role="listbox"
+            aria-label="Tutor slash commands"
+            className="mb-2 max-h-52 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-md"
+          >
+            {filteredSlashCommands.map((item, index) => {
+              const Icon = item.icon;
+              const isHighlighted = index === clampedSlashMenuIndex;
+              return (
+                <button
+                  key={item.command}
+                  ref={(el) => {
+                    slashItemRefs.current[index] = el;
+                  }}
+                  type="button"
+                  role="option"
+                  aria-selected={isHighlighted}
+                  onMouseEnter={() => setSlashMenuIndex(index)}
+                  onClick={() => {
+                    if (item.takesArg) {
+                      setInput(`${item.command} `);
+                      composerRef.current?.focus();
+                    } else {
+                      setInput(item.command);
+                      window.requestAnimationFrame(() =>
+                        composerRef.current?.form?.requestSubmit()
+                      );
+                    }
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[11px] text-[var(--color-ink)] transition ${
+                    isHighlighted
+                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                      : "hover:bg-[var(--color-hover)]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
+                  <span className="shrink-0 font-mono font-semibold">
+                    {item.command}
+                  </span>
+                  <span className="truncate text-[var(--color-muted)]">
+                    {item.description}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
         <form onSubmit={(event) => void handleSend(event)} className="flex items-end gap-2">
@@ -1926,17 +2195,46 @@ export function TutorDrawer({
             ref={composerRef}
             rows={1}
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setSlashMenuIndex(0);
+            }}
             onKeyDown={(event) => {
               if (
-                isPlanAutocompleteOpen &&
-                (event.key === "ArrowDown" || event.key === "Enter") &&
+                isSlashAutocompleteOpen &&
                 !event.shiftKey &&
                 !event.nativeEvent.isComposing
               ) {
-                event.preventDefault();
-                setInput("/plan ");
-                return;
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setSlashMenuIndex(
+                    (clampedSlashMenuIndex + 1) % filteredSlashCommands.length
+                  );
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setSlashMenuIndex(
+                    (clampedSlashMenuIndex - 1 + filteredSlashCommands.length) %
+                      filteredSlashCommands.length
+                  );
+                  return;
+                }
+                if (event.key === "Tab" || event.key === "Enter") {
+                  const chosen = filteredSlashCommands[clampedSlashMenuIndex];
+                  if (chosen) {
+                    event.preventDefault();
+                    if (chosen.takesArg) {
+                      setInput(`${chosen.command} `);
+                    } else {
+                      setInput(chosen.command);
+                      window.requestAnimationFrame(() =>
+                        composerRef.current?.form?.requestSubmit()
+                      );
+                    }
+                    return;
+                  }
+                }
               }
               if (
                 event.key === "Enter" &&
@@ -2008,6 +2306,7 @@ export function TutorDrawer({
             ~{payloadMetrics.totalTokens} tok · {payloadMetrics.savedPercent}% saved
           </div>
         )}
+        </div>
       </div>
       {isOpen && deleteConfirmation && (
         <ConfirmDeleteModal

@@ -7,9 +7,12 @@ import {
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  ArrowUpRight,
   FileUp,
   GitBranch,
   LoaderCircle,
+  Plus,
+  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import type {
@@ -44,11 +47,13 @@ import type { WorkspaceProgressSummary } from "../db/repositories/workspaceRepo"
 import { computeSugiyamaLayout } from "../engine/sugiyamaLayout";
 import { validateAndLayerDag } from "../engine/dagTopology";
 import type { UserPreferences } from "../ai/keyStore";
-import { summarizeCurriculumProgress } from "../utils/curriculumProgress";
 import { DagCanvas } from "./DagCanvas";
+import { FloatingProgressHeader } from "./FloatingProgressHeader";
+import { summarizeCurriculumProgress } from "../utils/curriculumProgress";
 
 interface CurriculumTreeDagViewProps {
   workspaces: Workspace[];
+  archivedWorkspaces: Workspace[];
   workspaceProgress: Record<string, WorkspaceProgressSummary>;
   workspaceDeletionRevision: number;
   trees: CurriculumTree[];
@@ -62,8 +67,8 @@ interface CurriculumTreeDagViewProps {
   showDots: boolean;
   edgeRouting: UserPreferences["edgeRouting"];
   nodeDensity: UserPreferences["nodeDensity"];
-  onProgressChange: (progress: WorkspaceProgressSummary) => void;
   onSelectWorkspace: (workspaceId: string) => Promise<void>;
+  onRestoreWorkspace: (workspaceId: string) => Promise<void>;
   onDeletedWorkspaces: (workspaceIds: string[]) => Promise<void>;
   onCreateWorkspaceForNode: (node: CurriculumTreeNode) => void;
   onToast: (message: string) => void;
@@ -89,8 +94,41 @@ function copySnapshot(
   };
 }
 
+function normalizeSubjectTitle(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function findArchivedWorkspaceMatch(
+  curriculumNode: CurriculumTreeNode | undefined,
+  archivedWorkspaces: Workspace[]
+): Workspace | undefined {
+  if (!curriculumNode) return undefined;
+  if (curriculumNode.workspace_id) {
+    const byId = archivedWorkspaces.find(
+      (item) => item.id === curriculumNode.workspace_id
+    );
+    if (byId) return byId;
+  }
+  const target = normalizeSubjectTitle(curriculumNode.title);
+  if (!target) return undefined;
+  return (
+    archivedWorkspaces.find(
+      (item) => normalizeSubjectTitle(item.title) === target
+    ) ??
+    archivedWorkspaces.find((item) => {
+      const candidate = normalizeSubjectTitle(item.title);
+      return (
+        candidate.length >= 4 &&
+        target.length >= 4 &&
+        (candidate.includes(target) || target.includes(candidate))
+      );
+    })
+  );
+}
+
 export function CurriculumTreeDagView({
   workspaces,
+  archivedWorkspaces,
   workspaceProgress,
   workspaceDeletionRevision,
   trees,
@@ -104,8 +142,8 @@ export function CurriculumTreeDagView({
   showDots,
   edgeRouting,
   nodeDensity,
-  onProgressChange,
   onSelectWorkspace,
+  onRestoreWorkspace,
   onCreateWorkspaceForNode,
   onToast,
 }: CurriculumTreeDagViewProps) {
@@ -120,6 +158,9 @@ export function CurriculumTreeDagView({
   const [sourceDocument, setSourceDocument] =
     useState<CurriculumSourceDocument | null>(null);
   const [workspaceToLink, setWorkspaceToLink] = useState("");
+  const [restoringWorkspaceId, setRestoringWorkspaceId] = useState<string | null>(
+    null
+  );
   const [undoStack, setUndoStack] = useState<CurriculumGraphSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<CurriculumGraphSnapshot[]>([]);
 
@@ -169,28 +210,45 @@ export function CurriculumTreeDagView({
         (prerequisiteCounts.get(edge.target_id) ?? 0) + 1
       );
     }
-    const baseNodes = nodes.map((node) => ({
-      id: node.id,
-      workspace_id: selectedTree.id,
-      title: node.title,
-      summary_hint: node.summary_hint,
-      status: "unlocked" as const,
-      mastery_score: 0,
-      in_degree_unmastered: 0,
-      layer_index: layered.layerByNode.get(node.id) ?? node.layer_index,
-      pos_x: node.pos_x,
-      pos_y: node.pos_y,
-      is_hydrated: node.workspace_id ? 1 : 0,
-      lesson_markdown: null,
-      mermaid_diagram: null,
-      source_citations: null,
-      updated_at: selectedTree.updated_at,
-      archived_at: null,
-    }));
+    const baseNodes = nodes.map((node) => {
+      const linkedSummary = node.workspace_id
+        ? workspaceProgress[node.workspace_id]
+        : undefined;
+      const prereqCount = prerequisiteCounts.get(node.id) ?? 0;
+      const derivedStatus: GraphNode["status"] =
+        linkedSummary &&
+        linkedSummary.nodeCount > 0 &&
+        linkedSummary.masteredCount >= linkedSummary.nodeCount
+          ? "mastered"
+          : node.workspace_id || prereqCount === 0
+            ? "in_progress"
+            : "locked";
+      return {
+        id: node.id,
+        workspace_id: selectedTree.id,
+        title: node.title,
+        summary_hint: node.summary_hint,
+        status: derivedStatus,
+        mastery_score:
+          linkedSummary && linkedSummary.nodeCount > 0
+            ? linkedSummary.masteredCount / linkedSummary.nodeCount
+            : 0,
+        in_degree_unmastered: 0,
+        layer_index: layered.layerByNode.get(node.id) ?? node.layer_index,
+        pos_x: node.pos_x,
+        pos_y: node.pos_y,
+        is_hydrated: node.workspace_id ? 1 : 0,
+        lesson_markdown: null,
+        mermaid_diagram: null,
+        source_citations: null,
+        updated_at: selectedTree.updated_at,
+        archived_at: null,
+      };
+    });
     return selectedTree.layout_mode === "auto"
       ? computeSugiyamaLayout(baseNodes, graphEdges)
       : baseNodes;
-  }, [edges, graphEdges, nodes, selectedTree]);
+  }, [edges, graphEdges, nodes, selectedTree, workspaceProgress]);
 
   const refreshGraph = async (treeId: string) => {
     const graph = await getCurriculumTreeGraph(treeId);
@@ -221,10 +279,6 @@ export function CurriculumTreeDagView({
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    onProgressChange(mapProgress);
-  }, [mapProgress, onProgressChange]);
 
   useEffect(() => {
     let active = true;
@@ -671,6 +725,12 @@ export function CurriculumTreeDagView({
             </div>
           ) : (
             <div className="relative min-h-0 flex-1 overflow-hidden">
+              <FloatingProgressHeader
+                title={selectedTree.title}
+                masteredCount={mapProgress.masteredCount}
+                totalCount={mapProgress.nodeCount}
+                label="Curriculum"
+              />
               <DagCanvas
                     nodeKind="subject"
                     showArchiveControls={false}
@@ -682,82 +742,196 @@ export function CurriculumTreeDagView({
                     edges={graphEdges}
                     layoutMode={selectedTree.layout_mode}
                     selectedNodeId={selectedNodeId}
-                    renderSelectedNodeActions={(node) => (
-                      <div className="flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-center gap-2">
-                        <span className="max-w-40 truncate px-2 text-[11px] font-semibold text-[var(--color-ink)]">
-                          {node.title}
-                        </span>
-                        {node.workspace_id ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void onSelectWorkspace(node.workspace_id!).catch(
-                                (cause: unknown) =>
-                                  onToast(
-                                    cause instanceof Error
-                                      ? cause.message
-                                      : String(cause)
-                                  )
-                              )
-                            }
-                            className="rounded-lg bg-[var(--color-accent-button)] px-3 py-2 text-[10px] font-semibold text-[var(--color-accent-foreground)]"
-                          >
-                            Open workspace
-                          </button>
-                        ) : (
-                          <>
-                            <form
-                              onSubmit={(event) =>
-                                void linkSelectedWorkspace(event)
-                              }
-                              className="flex items-center gap-2"
+                    renderSelectedNodeActions={(node) => {
+                      const curriculumNode = nodes.find(
+                        (item) => item.id === node.id
+                      );
+                      const activeWorkspace = curriculumNode?.workspace_id
+                        ? workspaces.find(
+                            (item) => item.id === curriculumNode.workspace_id
+                          )
+                        : undefined;
+                      const archivedWorkspace = !activeWorkspace
+                        ? findArchivedWorkspaceMatch(
+                            curriculumNode,
+                            archivedWorkspaces
+                          )
+                        : undefined;
+
+                      return (
+                        <div className="flex w-[264px] max-w-[calc(100vw-2.5rem)] flex-col gap-2.5 p-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="min-w-0 truncate text-xs font-semibold text-[var(--color-ink)]">
+                              {node.title}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.06em] ${
+                                activeWorkspace
+                                  ? "bg-[color-mix(in_srgb,var(--color-success)_14%,var(--color-panel))] text-[var(--color-success)]"
+                                  : archivedWorkspace
+                                    ? "bg-[color-mix(in_srgb,var(--color-warning)_14%,var(--color-panel))] text-[var(--color-warning)]"
+                                    : "bg-[var(--color-panel-subtle)] text-[var(--color-muted)]"
+                              }`}
                             >
-                              <select
-                                value={workspaceToLink}
-                                onChange={(event) =>
-                                  setWorkspaceToLink(event.target.value)
-                                }
-                                aria-label="Workspace to link to this subject"
-                                className="max-w-44 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-2 text-[10px]"
-                              >
-                                <option value="">
-                                  Link existing workspace…
-                                </option>
-                                {linkableWorkspaces.map((workspace) => (
-                                  <option
-                                    key={workspace.id}
-                                    value={workspace.id}
-                                  >
-                                    {workspace.title}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="submit"
-                                disabled={isSaving || !workspaceToLink}
-                                className="rounded-lg border border-[var(--color-border)] px-2.5 py-2 text-[10px] font-semibold disabled:opacity-40"
-                              >
-                                Link
-                              </button>
-                            </form>
+                              {activeWorkspace
+                                ? "Linked"
+                                : archivedWorkspace
+                                  ? "Archived"
+                                  : "Unlinked"}
+                            </span>
+                          </div>
+
+                          {activeWorkspace ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                const curriculumNode = nodes.find(
-                                  (item) => item.id === node.id
-                                );
-                                if (curriculumNode) {
-                                  onCreateWorkspaceForNode(curriculumNode);
-                                }
-                              }}
-                              className="rounded-lg bg-[var(--color-accent-button)] px-3 py-2 text-[10px] font-semibold text-[var(--color-accent-foreground)]"
+                              onClick={() =>
+                                void onSelectWorkspace(activeWorkspace.id).catch(
+                                  (cause: unknown) =>
+                                    onToast(
+                                      cause instanceof Error
+                                        ? cause.message
+                                        : String(cause)
+                                    )
+                                )
+                              }
+                              className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95"
                             >
-                              Create workspace
+                              Open workspace
+                              <ArrowUpRight className="h-3.5 w-3.5" />
                             </button>
-                          </>
-                        )}
-                      </div>
-                    )}
+                          ) : archivedWorkspace ? (
+                            <div className="flex flex-col gap-2">
+                              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-2">
+                                <p className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)]">
+                                  Archived workspace found
+                                </p>
+                                <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--color-ink)]">
+                                  {archivedWorkspace.title}
+                                </p>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    restoringWorkspaceId ===
+                                    archivedWorkspace.id
+                                  }
+                                  onClick={() => {
+                                    setRestoringWorkspaceId(
+                                      archivedWorkspace.id
+                                    );
+                                    void (async () => {
+                                      await onRestoreWorkspace(
+                                        archivedWorkspace.id
+                                      );
+                                      if (
+                                        selectedTree &&
+                                        curriculumNode &&
+                                        !curriculumNode.workspace_id
+                                      ) {
+                                        await mutateGraph(() =>
+                                          linkCurriculumTreeWorkspace(
+                                            selectedTree.id,
+                                            curriculumNode.id,
+                                            archivedWorkspace.id
+                                          )
+                                        );
+                                      }
+                                      onToast(
+                                        `Restored "${archivedWorkspace.title}".`
+                                      );
+                                    })()
+                                      .catch((cause: unknown) =>
+                                        onToast(
+                                          cause instanceof Error
+                                            ? cause.message
+                                            : String(cause)
+                                        )
+                                      )
+                                      .finally(() => {
+                                        setRestoringWorkspaceId((current) =>
+                                          current === archivedWorkspace.id
+                                            ? null
+                                            : current
+                                        );
+                                      });
+                                  }}
+                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-2.5 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95 disabled:opacity-50"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  {restoringWorkspaceId === archivedWorkspace.id
+                                    ? "Restoring…"
+                                    : "Restore"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (curriculumNode) {
+                                      onCreateWorkspaceForNode(curriculumNode);
+                                    }
+                                  }}
+                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)]"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  Create new
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (curriculumNode) {
+                                    onCreateWorkspaceForNode(curriculumNode);
+                                  }
+                                }}
+                                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                Create workspace
+                              </button>
+                              {linkableWorkspaces.length > 0 && (
+                                <form
+                                  onSubmit={(event) =>
+                                    void linkSelectedWorkspace(event)
+                                  }
+                                  className="flex items-center gap-1.5"
+                                >
+                                  <select
+                                    value={workspaceToLink}
+                                    onChange={(event) =>
+                                      setWorkspaceToLink(event.target.value)
+                                    }
+                                    aria-label="Workspace to link to this subject"
+                                    className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 text-[10px] text-[var(--color-ink)] outline-none focus:border-[var(--color-border-strong)]"
+                                  >
+                                    <option value="">
+                                      Link existing workspace…
+                                    </option>
+                                    {linkableWorkspaces.map((workspace) => (
+                                      <option
+                                        key={workspace.id}
+                                        value={workspace.id}
+                                      >
+                                        {workspace.title}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="submit"
+                                    disabled={isSaving || !workspaceToLink}
+                                    className="h-8 shrink-0 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[10px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)] disabled:opacity-40"
+                                  >
+                                    Link
+                                  </button>
+                                </form>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }}
                     showDots={showDots}
                     edgeRouting={edgeRouting}
                     nodeDensity={nodeDensity}
@@ -766,10 +940,6 @@ export function CurriculumTreeDagView({
                     canRedo={redoStack.length > 0 && !isSaving}
                     onSelectNode={(nodeId) => {
                       setSelectedNodeId(nodeId);
-                      const clicked = nodes.find((node) => node.id === nodeId);
-                      if (clicked && !clicked.workspace_id) {
-                        onCreateWorkspaceForNode(clicked);
-                      }
                     }}
                     onDeselectNode={() => setSelectedNodeId(null)}
                     onSetLayoutMode={setLayoutMode}

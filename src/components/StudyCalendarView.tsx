@@ -11,13 +11,13 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  ArrowRight,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Info,
   Link2,
   LoaderCircle,
   Pencil,
@@ -91,6 +91,13 @@ function eventToneStyle(type: CalendarEventType): CSSProperties {
     color,
     borderColor: `color-mix(in srgb, ${color} 24%, var(--color-border))`,
     backgroundColor: `color-mix(in srgb, ${color} 10%, var(--color-panel))`,
+  };
+}
+
+function eventFillStyle(type: CalendarEventType): CSSProperties {
+  const color = EVENT_DOT_COLORS[type];
+  return {
+    backgroundColor: `color-mix(in srgb, ${color} 14%, var(--color-panel))`,
   };
 }
 
@@ -170,9 +177,19 @@ export default function StudyCalendarView({
   const [quickPopover, setQuickPopover] = useState<
     "type" | "time" | "workspace" | "quiz" | null
   >(null);
+  const [isQuickAddFocused, setIsQuickAddFocused] = useState(false);
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
   const calendarGridRef = useRef<HTMLDivElement>(null);
 
-  const gridDays = useMemo(() => getMonthGridDays(month), [month]);
+  const allGridDays = useMemo(() => getMonthGridDays(month), [month]);
+  const gridDays = useMemo(() => {
+    const sixthRowStart = allGridDays[35];
+    if (sixthRowStart && sixthRowStart.getMonth() !== month.getMonth()) {
+      return allGridDays.slice(0, 35);
+    }
+    return allGridDays;
+  }, [allGridDays, month]);
+  const calendarRowCount = gridDays.length === 35 ? 5 : 6;
   const gridStart = toLocalIsoDate(gridDays[0]);
   const gridEnd = toLocalIsoDate(gridDays[gridDays.length - 1]);
   const today = toLocalIsoDate(new Date());
@@ -535,18 +552,10 @@ export default function StudyCalendarView({
   return (
     <main className="h-full min-h-0 flex-1 overflow-y-auto bg-[var(--color-canvas)] px-4 py-4 text-[var(--color-ink)] sm:px-7 lg:px-9">
       <div className="mx-auto flex min-h-full max-w-[1500px] flex-col">
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--color-muted)]">
-              Plan your learning
-            </p>
-            <h1 className="font-serif text-3xl font-semibold tracking-[-0.035em] text-[var(--color-ink)] sm:text-[2rem]">
-              Study calendar
-            </h1>
-            <p className="mt-1 text-xs text-[var(--color-muted)]">
-              A little structure makes room for deeper work.
-            </p>
-          </div>
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-serif text-xl font-semibold tracking-tight text-[var(--color-ink)] sm:text-2xl">
+            Study calendar
+          </h1>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -568,26 +577,48 @@ export default function StudyCalendarView({
           </div>
         </header>
 
-        <div className="grid flex-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(310px,1fr)]">
-          <section className="flex h-full min-w-0 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 sm:p-4">
+        <div className="grid flex-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
+          <div className="flex h-full min-w-0 flex-col gap-4">
+          <section className="flex min-w-0 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 sm:p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-serif text-xl font-semibold text-[var(--color-ink)]">
                 {formatMonth(month)}
               </h2>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-                  {CALENDAR_EVENT_TYPES.map((type) => (
-                    <span
-                      key={type}
-                      className="inline-flex items-center gap-1 text-[9px] font-medium text-[var(--color-muted)]"
+                <div
+                  className="relative"
+                  onMouseEnter={() => setIsLegendOpen(true)}
+                  onMouseLeave={() => setIsLegendOpen(false)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsLegendOpen((open) => !open)}
+                    aria-label="Event category legend"
+                    aria-expanded={isLegendOpen}
+                    title="Event legend"
+                    className="grid h-8 w-8 place-items-center rounded-md border border-[var(--color-border)] text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                  >
+                    <Info size={14} />
+                  </button>
+                  {isLegendOpen && (
+                    <div
+                      role="tooltip"
+                      className="absolute right-0 top-full z-30 mt-1.5 w-40 space-y-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-2.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
                     >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: EVENT_DOT_COLORS[type] }}
-                      />
-                      {EVENT_LABELS[type]}
-                    </span>
-                  ))}
+                      {CALENDAR_EVENT_TYPES.map((type) => (
+                        <div
+                          key={type}
+                          className="flex items-center gap-2 text-[11px] font-medium text-[var(--color-ink)]"
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: EVENT_DOT_COLORS[type] }}
+                          />
+                          <span>{EVENT_LABELS[type]}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -637,9 +668,11 @@ export default function StudyCalendarView({
               role="group"
               aria-label={formatMonth(month)}
               onKeyDown={handleCalendarGridKeyDown}
-              className="grid flex-1 grid-cols-7 grid-rows-6"
+              className={`grid grid-cols-7 ${
+                calendarRowCount === 5 ? "grid-rows-5" : "grid-rows-6"
+              }`}
             >
-              {gridDays.map((date) => {
+              {gridDays.map((date, dayIndex) => {
                 const isoDate = toLocalIsoDate(date);
                 const dateEvents = eventsByDate.get(isoDate) ?? [];
                 const examEvent = dateEvents.find(
@@ -648,6 +681,7 @@ export default function StudyCalendarView({
                 const inMonth = date.getMonth() === month.getMonth();
                 const isSelected = isoDate === selectedDate;
                 const isToday = isoDate === today;
+                const isLastRow = dayIndex >= (calendarRowCount - 1) * 7;
                 return (
                   <button
                     key={isoDate}
@@ -657,62 +691,222 @@ export default function StudyCalendarView({
                     onDoubleClick={() => startAdd(isoDate)}
                     aria-label={`${formatLongDate(isoDate)}${dateEvents.length ? `, ${dateEvents.length} events` : ""}`}
                     aria-pressed={isSelected}
-                    className={`group relative flex min-h-[96px] min-w-0 flex-col items-center border-b border-r border-[var(--color-border)] px-1 pb-1.5 pt-1.5 text-left transition-colors duration-150 sm:items-start sm:px-1.5 ${
+                    className={`group relative flex min-h-[48px] min-w-0 flex-col items-center border-r border-[var(--color-border)] px-1 pb-1 pt-1 text-left transition-colors duration-150 [&:nth-child(7n)]:border-r-0 sm:items-start sm:px-1.5 ${
+                      isLastRow
+                        ? ""
+                        : "border-b border-[var(--color-border)]"
+                    } ${
                       isSelected
-                        ? "bg-[var(--color-selected)]"
-                        : "hover:bg-[var(--color-hover)]"
-                    } ${!inMonth ? "text-[var(--color-muted)] opacity-65" : "text-[var(--color-ink)]"}`}
+                        ? "bg-[var(--color-selected)]/45"
+                        : "hover:bg-[var(--color-hover)]/70"
+                    } ${!inMonth ? "text-[var(--color-muted)] opacity-50" : "text-[var(--color-ink)]"}`}
                   >
                     <span
-                      className={`grid h-7 min-w-7 place-items-center rounded-full px-1 text-[11px] font-semibold ${
+                      className={`grid h-6 min-w-6 place-items-center rounded-full px-1 text-[11px] font-semibold ${
                         isToday
-                          ? "border border-[var(--color-success)] bg-[var(--color-success)] text-[var(--color-accent-foreground)]"
+                          ? "bg-[var(--color-success)] text-[var(--color-accent-foreground)]"
                           : isSelected
-                            ? "border border-[var(--color-border-strong)] text-[var(--color-ink)]"
+                            ? "ring-1 ring-[var(--color-border-strong)] text-[var(--color-ink)]"
                             : ""
                       }`}
                     >
                       {date.getDate()}
                     </span>
                     <span className="mt-1 flex w-full flex-col gap-0.5">
-                      {dateEvents.slice(0, 3).map((event) => (
+                      {dateEvents.slice(0, 2).map((event) => (
                         <span
                           key={event.id}
                           title={event.title}
-                          className="flex min-w-0 items-center gap-1 rounded border px-1 py-[1px]"
-                          style={eventToneStyle(event.eventType)}
+                          className="flex min-w-0 items-center gap-1 rounded px-1 py-[1px] text-[var(--color-ink)]"
+                          style={eventFillStyle(event.eventType)}
                         >
                           <span
                             className="h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{ backgroundColor: EVENT_DOT_COLORS[event.eventType] }}
                           />
-                          <span className="hidden min-w-0 truncate text-[8px] leading-3 lg:block">
+                          <span className="hidden min-w-0 truncate text-[9px] font-medium leading-3 lg:block">
                             {event.title}
                           </span>
                         </span>
                       ))}
-                      {dateEvents.length > 3 && (
-                        <span className="truncate pl-2.5 text-[8px] font-medium leading-3 text-[var(--color-muted)]">
-                          +{dateEvents.length - 3} more
+                      {dateEvents.length > 2 && (
+                        <span className="truncate pl-1.5 text-[9px] font-medium leading-3 text-[var(--color-muted)]">
+                          +{dateEvents.length - 2} more
                         </span>
                       )}
                     </span>
-                    {examEvent ? (
-                      <span className="absolute right-1 top-1 hidden rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-accent)_10%,var(--color-panel))] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-accent)] sm:block">
+                    {examEvent && (
+                      <span className="absolute right-1 top-1 hidden rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,var(--color-panel))] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-accent)] sm:block">
                         {examCountdown(examEvent.dueDate, today)}
                       </span>
-                    ) : dateEvents.length > 0 ? (
-                      <span className="absolute right-1 top-1 hidden rounded-full bg-[var(--color-panel-subtle)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-muted)] sm:block">
-                        {dateEvents.length}
-                      </span>
-                    ) : null}
+                    )}
                   </button>
                 );
               })}
             </div>
           </section>
 
-          <aside className="flex h-full min-w-0 flex-col gap-4">
+            {activeWorkspaces.length > 0 && (
+              <section className="flex-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
+                    Active workspaces
+                  </p>
+                  <button
+                    type="button"
+                    aria-pressed={!workspaceFilterId}
+                    onClick={() => setWorkspaceFilterId(null)}
+                    className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold transition-colors duration-150 ${
+                      workspaceFilterId
+                        ? "border-[var(--color-border)] bg-[var(--color-panel-subtle)] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                        : "border-[var(--color-border-strong)] bg-[var(--color-selected)] text-[var(--color-ink)]"
+                    }`}
+                  >
+                    All
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeWorkspaces.map((workspace) => {
+                    const isActive = workspaceFilterId === workspace.id;
+                    return (
+                      <div
+                        key={workspace.id}
+                        className={`group flex max-w-full items-center rounded-full border transition-colors duration-150 ${
+                          isActive
+                            ? "border-[var(--color-border-strong)] bg-[var(--color-selected)]"
+                            : "border-[var(--color-border)] bg-[var(--color-panel-subtle)] hover:bg-[var(--color-hover)]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() =>
+                            setWorkspaceFilterId((current) =>
+                              current === workspace.id ? null : workspace.id
+                            )
+                          }
+                          className="inline-flex min-w-0 items-center gap-1.5 py-1 pl-2.5 pr-1 text-[10px] font-medium text-[var(--color-ink)]"
+                          title={`Filter calendar by ${workspace.title}`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: workspaceColors.get(workspace.id),
+                            }}
+                          />
+                          <span className="max-w-[180px] truncate">
+                            {workspace.title}
+                          </span>
+                          <span className="shrink-0 text-[9px] text-[var(--color-muted)]">
+                            {workspace.unmasteredCount}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Quick schedule for ${workspace.title}`}
+                          title={`Quick schedule for ${workspace.title}`}
+                          onClick={() => startAdd(selectedDate, workspace.id)}
+                          className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-panel)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {upcomingExams.length > 0 && (
+              <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
+                    Coming up
+                  </p>
+                  <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[9px] font-semibold text-[var(--color-muted)]">
+                    {upcomingExams.length} {upcomingExams.length === 1 ? "exam" : "exams"}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {upcomingExams.map((exam) => (
+                    <div
+                      key={exam.id}
+                      className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-[var(--color-hover)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => selectDate(parseLocalIsoDate(exam.dueDate))}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <span className="block truncate text-xs font-semibold text-[var(--color-ink)]">
+                          {exam.title}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] text-[var(--color-muted)]">
+                          {exam.workspaceTitle ?? "General"} ·{" "}
+                          {parseLocalIsoDate(exam.dueDate).toLocaleDateString(
+                            undefined,
+                            { month: "short", day: "numeric" }
+                          )}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
+                          className="rounded-full border px-2 py-0.5 text-[9px] font-semibold"
+                          style={eventToneStyle("exam")}
+                        >
+                          {examCountdown(exam.dueDate, today)}
+                        </span>
+                        {exam.workspaceId &&
+                          (() => {
+                            const workspace = activeWorkspaces.find(
+                              (item) => item.id === exam.workspaceId
+                            );
+                            if (!workspace) return null;
+                            const daysRemaining = differenceInIsoDays(
+                              today,
+                              exam.dueDate
+                            );
+                            const conceptsPerDay =
+                              daysRemaining > 0
+                                ? Math.ceil(
+                                    workspace.unmasteredCount / daysRemaining
+                                  )
+                                : 0;
+                            const isDisabled =
+                              daysRemaining <= 0 ||
+                              conceptsPerDay <= 0 ||
+                              pacingExamId === exam.id;
+                            return (
+                              <button
+                                type="button"
+                                disabled={isDisabled}
+                                onClick={() =>
+                                  void createExamPacingPlan(exam, workspace)
+                                }
+                                className="rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[9px] font-semibold text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                                title={
+                                  daysRemaining <= 0
+                                    ? "No days remain before this exam"
+                                    : conceptsPerDay <= 0
+                                      ? "No unmastered concepts to pace"
+                                      : `${conceptsPerDay} concepts per day`
+                                }
+                              >
+                                {pacingExamId === exam.id
+                                  ? "Creating targets…"
+                                  : "Generate Daily Study Targets"}
+                              </button>
+                            );
+                          })()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+
+          <aside className="flex h-full min-w-0 flex-col gap-4 lg:sticky lg:top-0">
             <section className="flex min-h-0 flex-1 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 sm:p-4">
               <div className="mb-3 flex items-start justify-between gap-2">
                 <div>
@@ -738,22 +932,32 @@ export default function StudyCalendarView({
                   </p>
                 </div>
               ) : (
-                <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+                <div className="min-h-0 flex-1 divide-y divide-[var(--color-border)] overflow-y-auto overflow-x-hidden pr-0.5">
                   {selectedEvents.map((event) => {
                     const isEditing = editingEventId === event.id;
                     const linkedWorkspace =
                       activeWorkspaces.find(
                         (workspace) => workspace.id === event.workspaceId
                       ) ?? null;
+                    const rowAction =
+                      !isEditing && event.quizId && event.workspaceId
+                        ? () => onStartQuiz(event.workspaceId!, event.quizId!)
+                        : !isEditing && linkedWorkspace
+                          ? () => onOpenWorkspace(linkedWorkspace.id)
+                          : undefined;
                     return (
                       <article
                         key={event.id}
-                        className={`group rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-2.5 transition-colors duration-150 ${
-                          event.isCompleted ? "opacity-65" : "hover:bg-[var(--color-hover)]"
-                        }`}
+                        onClick={rowAction}
+                        className={`group min-w-0 rounded-md px-1.5 py-2.5 transition-colors duration-150 ${
+                          rowAction ? "cursor-pointer hover:bg-[var(--color-hover)]/70" : ""
+                        } ${event.isCompleted ? "opacity-60" : ""}`}
                       >
                         {isEditing ? (
-                          <div className="space-y-2">
+                          <div
+                            className="space-y-2"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <input
                               autoFocus
                               value={draftTitle}
@@ -788,131 +992,126 @@ export default function StudyCalendarView({
                             </div>
                           </div>
                         ) : (
-                          <>
-                            <div className="flex items-start gap-2.5">
-                              <button
-                                type="button"
-                                onClick={() => void toggleEvent(event)}
-                                aria-label={
-                                  event.isCompleted
-                                    ? "Mark as not completed"
-                                    : "Mark as completed"
-                                }
-                                className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
-                                  event.isCompleted
-                                    ? "border-[var(--color-success)] bg-[var(--color-success)] text-[var(--color-accent-foreground)]"
-                                    : "border-[var(--color-border-strong)] text-transparent hover:border-[var(--color-success)]"
+                          <div className="flex items-start gap-2.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void toggleEvent(event);
+                              }}
+                              aria-label={
+                                event.isCompleted
+                                  ? "Mark as not completed"
+                                  : "Mark as completed"
+                              }
+                              className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
+                                event.isCompleted
+                                  ? "border-[var(--color-success)] bg-[var(--color-success)] text-[var(--color-accent-foreground)]"
+                                  : "border-[var(--color-border-strong)] text-transparent hover:border-[var(--color-success)]"
+                              }`}
+                            >
+                              {event.isCompleted && <Check size={11} />}
+                            </button>
+                            <span
+                              className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor: EVENT_DOT_COLORS[event.eventType],
+                              }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)]">
+                                  {EVENT_LABELS[event.eventType]}
+                                </span>
+                                {event.eventType === "exam" && (
+                                  <span className="text-[9px] font-semibold text-[var(--color-accent)]">
+                                    · {examCountdown(event.dueDate, today)}
+                                  </span>
+                                )}
+                              </div>
+                              <h3
+                                className={`mt-1 break-words text-[13px] font-semibold leading-snug text-[var(--color-ink)] ${
+                                  event.isCompleted ? "line-through" : ""
                                 }`}
                               >
-                                {event.isCompleted && <Check size={11} />}
-                              </button>
-                              <span
-                                className="mt-1 h-2 w-2 shrink-0 rounded-full"
-                                style={{
-                                  backgroundColor: EVENT_DOT_COLORS[event.eventType],
-                                }}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span
-                                    className="rounded border px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em]"
-                                    style={eventToneStyle(event.eventType)}
-                                  >
-                                    {EVENT_LABELS[event.eventType]}
-                                  </span>
-                                  {event.eventType === "exam" && (
-                                    <span className="rounded border border-[var(--color-border)] bg-[var(--color-panel)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-muted)]">
-                                      {examCountdown(event.dueDate, today)}
+                                {event.title}
+                              </h3>
+                              {(event.dueTime || event.workspaceTitle || event.quizTitle) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--color-muted)]">
+                                  {event.dueTime && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock3 size={11} />
+                                      {formatTime(event.dueTime)}
+                                    </span>
+                                  )}
+                                  {event.workspaceTitle && (
+                                    <span className="truncate">
+                                      {event.workspaceTitle}
+                                    </span>
+                                  )}
+                                  {event.quizTitle && (
+                                    <span className="inline-flex items-center gap-1 truncate">
+                                      <Link2 size={11} />
+                                      <span className="truncate">
+                                        {event.quizTitle}
+                                      </span>
                                     </span>
                                   )}
                                 </div>
-                                <h3
-                                  className={`mt-1.5 break-words text-[13px] font-semibold leading-snug text-[var(--color-ink)] ${
-                                    event.isCompleted ? "line-through" : ""
-                                  }`}
-                                >
-                                  {event.title}
-                                </h3>
-                                {event.dueTime && (
-                                  <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[var(--color-panel)] px-1.5 py-0.5 text-[10px] text-[var(--color-muted)]">
-                                    <Clock3 size={11} />
-                                    {formatTime(event.dueTime)}
-                                  </p>
-                                )}
-                                {(event.workspaceTitle || event.quizTitle) && (
-                                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                                    {event.workspaceTitle && (
-                                      <span className="inline-flex max-w-full items-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[9px] text-[var(--color-muted)]">
-                                        <span className="truncate">
-                                          {event.workspaceTitle}
-                                        </span>
-                                      </span>
-                                    )}
-                                    {event.quizTitle && (
-                                      <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[9px] text-[var(--color-muted)]">
-                                          <Link2 size={11} />
-                                          <span className="truncate">
-                                            {event.quizTitle}
-                                          </span>
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex shrink-0 items-center gap-0.5 opacity-100 sm:opacity-0 sm:transition-opacity sm:duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                                <button
-                                  type="button"
-                                  onClick={() => beginEdit(event)}
-                                  aria-label="Edit event"
-                                  className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-                                >
-                                  <Pencil size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void removeEvent(event)}
-                                  aria-label="Delete event"
-                                  className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-accent)]"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
+                              )}
                             </div>
-                            {(event.quizId || linkedWorkspace) && (
-                              <div className="mt-2 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-2 pl-[31px]">
-                                {linkedWorkspace && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenWorkspace(linkedWorkspace.id)}
-                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-success)] hover:text-[var(--color-ink)]"
-                                  >
-                                    Open <ArrowRight size={12} />
-                                  </button>
-                                )}
-                                {event.quizId && event.workspaceId && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onStartQuiz(event.workspaceId!, event.quizId!)
-                                    }
-                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-accent)] hover:text-[var(--color-ink)]"
-                                  >
-                                    Start Quiz <ArrowRight size={12} />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </>
+                            <div
+                              className="flex shrink-0 items-center gap-0.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => beginEdit(event)}
+                                aria-label="Edit event"
+                                className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void removeEvent(event)}
+                                aria-label="Delete event"
+                                className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-accent)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                              {rowAction && (
+                                <ChevronRight
+                                  size={14}
+                                  className="ml-0.5 text-[var(--color-muted)] opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </div>
+                          </div>
                         )}
                       </article>
                     );
                   })}
                 </div>
               )}
-              <div className="relative mt-3 border-t border-[var(--color-border)] pt-3">
+              <div
+                className="relative mt-3 border-t border-[var(--color-border)] pt-3"
+                onFocusCapture={() => setIsQuickAddFocused(true)}
+                onBlurCapture={(event) => {
+                  const nextFocused = event.relatedTarget as Node | null;
+                  if (
+                    nextFocused &&
+                    event.currentTarget.contains(nextFocused)
+                  ) {
+                    return;
+                  }
+                  setIsQuickAddFocused(false);
+                }}
+              >
                 <form
                   onSubmit={(event) => void saveNewEvent(event)}
-                  className="flex min-w-0 items-center gap-2"
+                  className="flex min-w-0 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-1 focus-within:border-[var(--color-accent)]"
                 >
                   <input
                     value={formTitle}
@@ -920,23 +1119,31 @@ export default function StudyCalendarView({
                     maxLength={160}
                     placeholder="Add a task, study block, or deadline..."
                     aria-label="Quick-add event title"
-                    className="h-9 min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
+                    className="h-7 min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
                   />
                   <button
                     type="submit"
                     disabled={isSaving || !formTitle.trim()}
                     aria-label="Add calendar event"
                     title="Add event (Enter)"
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] transition-colors duration-150 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] transition-colors duration-150 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {isSaving ? (
-                      <LoaderCircle size={14} className="animate-spin" />
+                      <LoaderCircle size={13} className="animate-spin" />
                     ) : (
-                      <Plus size={15} />
+                      <Plus size={14} />
                     )}
                   </button>
                 </form>
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <div
+                  className={`flex flex-wrap gap-1.5 transition-all duration-200 ${
+                    isQuickAddFocused ||
+                    formTitle.trim().length > 0 ||
+                    quickPopover !== null
+                      ? "mt-2 max-h-24 opacity-100"
+                      : "pointer-events-none max-h-0 overflow-hidden opacity-0"
+                  }`}
+                >
                   <div className="relative">
                     <button
                       type="button"
@@ -1145,160 +1352,6 @@ export default function StudyCalendarView({
               </div>
             </section>
 
-            {upcomingExams.length > 0 && (
-              <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5">
-                <div className="mb-3 flex items-center justify-between">
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
-                    Coming up
-                  </p>
-                  <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[9px] font-semibold text-[var(--color-muted)]">
-                    {upcomingExams.length} {upcomingExams.length === 1 ? "exam" : "exams"}
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {upcomingExams.map((exam) => (
-                    <div
-                      key={exam.id}
-                      className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => selectDate(parseLocalIsoDate(exam.dueDate))}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                          <span className="block truncate text-xs font-semibold text-[var(--color-ink)]">
-                          {exam.title}
-                        </span>
-                          <span className="mt-0.5 block text-[10px] text-[var(--color-muted)]">
-                          {formatLongDate(exam.dueDate)}
-                        </span>
-                      </button>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span
-                            className="rounded-md border px-2 py-1 text-[9px] font-semibold"
-                            style={eventToneStyle("exam")}
-                          >
-                          {examCountdown(exam.dueDate, today)}
-                        </span>
-                        {exam.workspaceId &&
-                          (() => {
-                            const workspace = activeWorkspaces.find(
-                              (active) => active.id === exam.workspaceId
-                            );
-                            if (!workspace) return null;
-                            const daysRemaining = differenceInIsoDays(
-                              today,
-                              exam.dueDate
-                            );
-                            const conceptsPerDay =
-                              daysRemaining > 0
-                                ? Math.ceil(
-                                    workspace.unmasteredCount / daysRemaining
-                                  )
-                                : 0;
-                            const isDisabled =
-                              daysRemaining <= 0 ||
-                              conceptsPerDay <= 0 ||
-                              pacingExamId === exam.id;
-                            return (
-                              <button
-                                type="button"
-                                disabled={isDisabled}
-                                onClick={() =>
-                                  void createExamPacingPlan(exam, workspace)
-                                }
-                                className="rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[9px] font-semibold text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-                                title={
-                                  daysRemaining <= 0
-                                    ? "No days remain before this exam"
-                                    : conceptsPerDay <= 0
-                                      ? "No unmastered concepts to pace"
-                                      : `${conceptsPerDay} concepts per day`
-                                }
-                              >
-                                {pacingExamId === exam.id
-                                  ? "Creating targets…"
-                                  : "Generate Daily Study Targets"}
-                              </button>
-                            );
-                          })()}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {activeWorkspaces.length > 0 && (
-              <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
-                    Active workspaces
-                  </p>
-                  <button
-                    type="button"
-                    aria-pressed={!workspaceFilterId}
-                    onClick={() => setWorkspaceFilterId(null)}
-                    className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold transition-colors duration-150 ${
-                      workspaceFilterId
-                        ? "border-[var(--color-border)] bg-[var(--color-panel-subtle)] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-                        : "border-[var(--color-border-strong)] bg-[var(--color-selected)] text-[var(--color-ink)]"
-                    }`}
-                  >
-                    All
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeWorkspaces.map((workspace) => {
-                    const isActive = workspaceFilterId === workspace.id;
-                    return (
-                      <div
-                        key={workspace.id}
-                        className={`group flex max-w-full items-center rounded-full border transition-colors duration-150 ${
-                          isActive
-                            ? "border-[var(--color-border-strong)] bg-[var(--color-selected)]"
-                            : "border-[var(--color-border)] bg-[var(--color-panel-subtle)] hover:bg-[var(--color-hover)]"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() =>
-                            setWorkspaceFilterId((current) =>
-                              current === workspace.id ? null : workspace.id
-                            )
-                          }
-                          className="inline-flex min-w-0 items-center gap-1.5 py-1 pl-2.5 pr-1 text-[10px] font-medium text-[var(--color-ink)]"
-                          title={`Filter calendar by ${workspace.title}`}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: workspaceColors.get(workspace.id),
-                            }}
-                          />
-                          <span className="max-w-[150px] truncate">
-                            {workspace.title}
-                          </span>
-                          <span className="shrink-0 text-[9px] text-[var(--color-muted)]">
-                            {workspace.unmasteredCount}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Quick schedule for ${workspace.title}`}
-                          title={`Quick schedule for ${workspace.title}`}
-                          onClick={() => startAdd(selectedDate, workspace.id)}
-                          className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-panel)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                        >
-                          <Plus size={12} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
           </aside>
         </div>
       </div>

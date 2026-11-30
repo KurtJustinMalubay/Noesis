@@ -15,7 +15,6 @@ import {
   Network,
   RotateCcw,
   Shapes,
-  User,
 } from "lucide-react";
 import type { DashboardSnapshot } from "../db/repositories/dashboardRepo";
 import {
@@ -54,8 +53,6 @@ interface DashboardViewProps {
   flashcardsEnabled: boolean;
   excalidrawEnabled: boolean;
   profileName?: string;
-  profileFocus?: string;
-  onEditProfile: () => void;
   onOpenWorkspace: (workspaceId: string) => void;
   onOpenWorkspaceView: (
     workspaceId: string,
@@ -190,8 +187,6 @@ export function DashboardView({
   flashcardsEnabled,
   excalidrawEnabled,
   profileName,
-  profileFocus,
-  onEditProfile,
   onOpenWorkspace,
   onOpenWorkspaceView,
   onOpenConcept,
@@ -322,18 +317,6 @@ export function DashboardView({
                   ? `${getGreeting()}, ${profileName.trim()}`
                   : getGreeting()}
               </h2>
-              <button
-                type="button"
-                onClick={onEditProfile}
-                title={profileName?.trim() ? "Edit your profile" : "Set up your profile"}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-              >
-                <User className="h-3 w-3" />
-                <span className="max-w-[180px] truncate">
-                  {profileFocus?.trim() ||
-                    (profileName?.trim() ? "Edit profile" : "Set up profile")}
-                </span>
-              </button>
             </div>
             <p className="mt-1 text-xs text-[var(--color-muted)]">
               {totals.workspaceCount > 0 || totals.curriculumCount > 0

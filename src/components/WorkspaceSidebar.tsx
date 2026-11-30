@@ -1,32 +1,40 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type UIEvent } from "react";
 import {
   Archive,
   BookOpen,
+  CalendarDays,
   ChevronLeft,
-  CircleHelp,
   Database,
   FolderKanban,
   GitBranch,
-  Layers,
+  LayoutDashboard,
   LoaderCircle,
-  LogOut,
+  MessageSquare,
+  Moon,
+  Network,
+  PanelLeftClose,
   Pencil,
   Plus,
   RotateCcw,
   Search,
-  Shapes,
   Settings,
+  SquarePen,
+  Sun,
   Trash2,
+  UserRound,
+  X,
+  type LucideIcon,
 } from "lucide-react";
+import { ExcalidrawIcon } from "./ui/ExcalidrawIcon";
 import type { CurriculumTree, GraphNode, Workspace } from "../types/domain";
 import noesisLogo from "../assets/noesis-plain.png";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
-import { DrawerChevronIcon } from "./DrawerChevronIcon";
 import type {
   WorkspaceDeletionSummary,
   WorkspaceProgressSummary,
 } from "../db/repositories/workspaceRepo";
+import type { TutorThread } from "../db/repositories/tutorRepo";
 
 interface WorkspaceSidebarProps {
   collapsed: boolean;
@@ -44,9 +52,8 @@ interface WorkspaceSidebarProps {
   workspaceProgress: Record<string, WorkspaceProgressSummary>;
   activeWorkspaceId: string | null;
   nodes: GraphNode[];
-  dueCount: number;
-  flashcardsEnabled: boolean;
   documentCount: number;
+  openArchiveRequest: number;
   onToggle: () => void;
   onSelect: (id: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
@@ -54,8 +61,16 @@ interface WorkspaceSidebarProps {
   onPermanentlyDelete: (id: string) => Promise<void>;
   onGetDeleteSummary: (id: string) => Promise<WorkspaceDeletionSummary>;
   onNewWorkspace: () => void;
+  onReview: () => void;
+  flashcardsEnabled: boolean;
   isDashboardActive: boolean;
   isCurriculumActive: boolean;
+  currentView: "dashboard" | "graph" | "excalidraw" | "curriculum" | "calendar";
+  onNavigate: (
+    view: "dashboard" | "graph" | "excalidraw" | "curriculum" | "calendar"
+  ) => void;
+  studyCalendarEnabled: boolean;
+  excalidrawEnabled: boolean;
   curriculumTrees: CurriculumTree[];
   archivedCurriculumTrees: CurriculumTree[];
   selectedCurriculumTreeId: string | null;
@@ -65,13 +80,20 @@ interface WorkspaceSidebarProps {
   onRestoreCurriculumTree: (id: string) => Promise<void>;
   onDeleteArchivedCurriculumTree: (id: string) => Promise<void>;
   onNewCurriculumMap: () => void;
+  onNewChat: () => void;
+  appearanceMode: "light" | "dark";
+  onToggleAppearanceMode: () => void;
+  recentTutorThreads: TutorThread[];
+  onSelectTutorThread: (thread: TutorThread) => void;
   onVault: () => void;
-  onReview: () => void;
-  onGuide: () => void;
   onSettings: () => void;
-  onRequestExit: () => void;
+  onEditProfile: () => void;
+  profileName: string;
+  profileFocus: string;
   onToast: (message: string) => void;
 }
+
+const RECENT_PAGE_SIZE = 10;
 
 export function WorkspaceSidebar({
   collapsed,
@@ -89,9 +111,8 @@ export function WorkspaceSidebar({
   workspaceProgress,
   activeWorkspaceId,
   nodes,
-  dueCount,
-  flashcardsEnabled,
   documentCount,
+  openArchiveRequest,
   onToggle,
   onSelect,
   onArchive,
@@ -99,8 +120,14 @@ export function WorkspaceSidebar({
   onPermanentlyDelete,
   onGetDeleteSummary,
   onNewWorkspace,
+  onReview,
+  flashcardsEnabled,
   isDashboardActive,
   isCurriculumActive,
+  currentView,
+  onNavigate,
+  studyCalendarEnabled,
+  excalidrawEnabled,
   curriculumTrees,
   archivedCurriculumTrees,
   selectedCurriculumTreeId,
@@ -110,18 +137,26 @@ export function WorkspaceSidebar({
   onRestoreCurriculumTree,
   onDeleteArchivedCurriculumTree,
   onNewCurriculumMap,
+  onNewChat,
+  appearanceMode,
+  onToggleAppearanceMode,
+  recentTutorThreads,
+  onSelectTutorThread,
   onVault,
-  onReview,
-  onGuide,
   onSettings,
-  onRequestExit,
+  onEditProfile,
+  profileName,
+  profileFocus,
   onToast,
 }: WorkspaceSidebarProps) {
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     window.matchMedia("(max-width: 760px)").matches
   );
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [visibleRecentLimit, setVisibleRecentLimit] = useState(RECENT_PAGE_SIZE);
   const [query, setQuery] = useState("");
   const [curriculumQuery, setCurriculumQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [showArchivedWorkspaces, setShowArchivedWorkspaces] = useState(false);
   const [showArchivedCurriculumTrees, setShowArchivedCurriculumTrees] =
     useState(false);
@@ -207,6 +242,55 @@ export function WorkspaceSidebar({
   useEffect(() => {
     if (isCompactViewport && !collapsed) onToggle();
   }, [isCompactViewport]);
+
+  useEffect(() => {
+    if (isSearchOpen && !collapsed) searchInputRef.current?.focus();
+  }, [collapsed, isSearchOpen]);
+
+  useEffect(() => {
+    if (openArchiveRequest === 0) return;
+    if (isCurriculumActive) setShowArchivedCurriculumTrees(true);
+    else setShowArchivedWorkspaces(true);
+  }, [isCurriculumActive, openArchiveRequest]);
+
+  useEffect(() => {
+    setVisibleRecentLimit(RECENT_PAGE_SIZE);
+  }, [isDashboardActive, debouncedQuery]);
+
+  const filteredRecentTutorThreads = useMemo(() => {
+    const needle = debouncedQuery.trim().toLowerCase();
+    if (!needle) return recentTutorThreads;
+    return recentTutorThreads.filter((thread) =>
+      thread.title.toLowerCase().includes(needle)
+    );
+  }, [recentTutorThreads, debouncedQuery]);
+
+  const handleRecentScroll = (
+    event: UIEvent<HTMLDivElement>,
+    totalCount: number
+  ) => {
+    const container = event.currentTarget;
+    if (
+      container.scrollTop + container.clientHeight >=
+      container.scrollHeight - 40
+    ) {
+      setVisibleRecentLimit((limit) =>
+        limit < totalCount ? Math.min(totalCount, limit + RECENT_PAGE_SIZE) : limit
+      );
+    }
+  };
+
+  const toggleSidebarSearch = () => {
+    if (isSearchOpen) {
+      setIsSearchOpen(false);
+      setQuery("");
+      setCurriculumQuery("");
+      onExcalidrawBoardSearchQueryChange("");
+      return;
+    }
+    if (collapsed) onToggle();
+    setIsSearchOpen(true);
+  };
 
   const selectWorkspace = async (id: string) => {
     if (loadingWorkspaceId || id === activeWorkspaceId) return;
@@ -315,7 +399,7 @@ export function WorkspaceSidebar({
     <aside
       data-collapsed={collapsed}
       data-locked-view={isLockedView}
-      className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-sidebar)] motion-safe:transition-[width] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+      className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-sidebar)] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         collapsed ? "w-16" : "w-[280px]"
       }`}
     >
@@ -323,62 +407,108 @@ export function WorkspaceSidebar({
       <header className="relative h-16 shrink-0">
         <div
           className={`absolute top-1/2 flex -translate-y-1/2 items-center gap-2.5 ${
-            isLockedView
-              ? "left-1/2 -translate-x-1/2 opacity-100"
-              : collapsed
-                ? "sidebar-crossfade left-4 pointer-events-none -translate-x-2 opacity-0"
-                : "sidebar-crossfade left-4 translate-x-0 opacity-100"
+            isLockedView ? "left-1/2 -translate-x-1/2" : "left-4"
           }`}
-          aria-hidden={!isLockedView && collapsed}
         >
-          <img
-            src={noesisLogo}
-            alt=""
-            className="h-8 w-8 rounded-lg object-cover"
-          />
-          {!collapsed && (
-            <span className="text-xs font-bold tracking-[0.14em] text-[var(--color-ink)]">
-              NOESIS
-            </span>
+          {!isLockedView && collapsed ? (
+            <button
+              type="button"
+              onClick={onToggle}
+              title="Expand sidebar (Ctrl+\\)"
+              aria-label="Expand sidebar"
+              className="group/expand flex h-8 w-8 items-center justify-center rounded-lg transition hover:ring-2 hover:ring-[var(--color-accent)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+            >
+              <img
+                src={noesisLogo}
+                alt=""
+                className="h-8 w-8 rounded-lg object-cover motion-safe:transition-transform motion-safe:duration-150 group-hover/expand:scale-105 motion-reduce:transform-none"
+              />
+            </button>
+          ) : (
+            <img
+              src={noesisLogo}
+              alt=""
+              className="h-8 w-8 shrink-0 rounded-lg object-cover"
+            />
           )}
+          <span
+            aria-hidden={collapsed || isLockedView}
+            className={`sidebar-crossfade text-xs font-bold tracking-[0.14em] text-[var(--color-ink)] ${
+              collapsed || isLockedView
+                ? "pointer-events-none -translate-x-2 opacity-0"
+                : "translate-x-0 opacity-100"
+            }`}
+          >
+            NOESIS
+          </span>
         </div>
+        {!isLockedView && (
+          <button
+            type="button"
+            onClick={onToggle}
+            className={`group/collapse absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] motion-reduce:transition-none ${
+              collapsed
+                ? "pointer-events-none translate-x-2 opacity-0"
+                : "translate-x-0 opacity-100"
+            }`}
+            title="Collapse sidebar (Ctrl+\\)"
+            aria-label="Collapse sidebar"
+            tabIndex={collapsed ? -1 : 0}
+            aria-hidden={collapsed}
+          >
+            <PanelLeftClose
+              className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/collapse:-translate-x-px motion-reduce:transform-none motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+          </button>
+        )}
         {!isLockedView && (
           <>
             <button
               type="button"
-              onClick={onToggle}
-              className={`group/collapse absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+              onClick={onToggleAppearanceMode}
+              aria-label={
+                appearanceMode === "dark"
+                  ? "Switch to light mode"
+                  : "Switch to dark mode"
+              }
+              title={
+                appearanceMode === "dark"
+                  ? "Switch to light mode"
+                  : "Switch to dark mode"
+              }
+              tabIndex={collapsed ? -1 : 0}
+              aria-hidden={collapsed}
+              className={`absolute right-[4.75rem] top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] motion-reduce:transition-none ${
                 collapsed
                   ? "pointer-events-none translate-x-2 opacity-0"
                   : "translate-x-0 opacity-100"
               }`}
-              title="Collapse sidebar (Ctrl+\\)"
-              aria-label="Collapse sidebar"
-              tabIndex={collapsed ? -1 : 0}
-              aria-hidden={collapsed}
             >
-              <DrawerChevronIcon
-                direction="left"
-                className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/collapse:-translate-x-0.5"
-              />
+              {appearanceMode === "dark" ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
             <button
               type="button"
-              onClick={onToggle}
-              className={`group/expand absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+              onClick={toggleSidebarSearch}
+              aria-label={isSearchOpen ? "Close search" : "Search"}
+              aria-pressed={isSearchOpen}
+              tabIndex={collapsed ? -1 : 0}
+              aria-hidden={collapsed}
+              className={`absolute right-11 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] motion-reduce:transition-none ${
                 collapsed
-                  ? "translate-x-[-50%] opacity-100"
-                  : "pointer-events-none translate-x-[calc(-50%+8px)] opacity-0"
+                  ? "pointer-events-none translate-x-2 opacity-0"
+                  : "translate-x-0 opacity-100"
+              } ${
+                isSearchOpen
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                  : ""
               }`}
-              title="Expand sidebar (Ctrl+\\)"
-              aria-label="Expand sidebar"
-              tabIndex={collapsed ? 0 : -1}
-              aria-hidden={!collapsed}
             >
-              <DrawerChevronIcon
-                direction="right"
-                className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/expand:translate-x-0.5"
-              />
+              <Search className="h-4 w-4" aria-hidden="true" />
             </button>
           </>
         )}
@@ -386,9 +516,103 @@ export function WorkspaceSidebar({
 
       {!isLockedView && (
         <>
+        <div className="px-2 pt-1.5">
+          <SidebarAction
+            collapsed={collapsed}
+            icon={SquarePen}
+            label="New chat"
+            guide="new-chat"
+            onClick={onNewChat}
+          />
+        </div>
+        {collapsed && (
+          <div className="px-2 pt-1.5">
+            <button
+              type="button"
+              onClick={toggleSidebarSearch}
+              aria-label={isSearchOpen ? "Close search" : "Search"}
+              aria-pressed={isSearchOpen}
+              title="Search"
+              className={`flex h-9 w-full items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                isSearchOpen
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                  : ""
+              }`}
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div
-            className={`flex h-9 items-center gap-2 text-[var(--color-muted)] ${
-              collapsed ? "justify-center px-2 pt-2" : "px-5 pt-2"
+          aria-hidden="true"
+          className={`my-1.5 border-t border-[var(--color-border)] ${
+            collapsed ? "mx-2" : "mx-3"
+          }`}
+        />
+        <nav
+          aria-label="Main navigation"
+          className="shrink-0 space-y-1 px-2 py-1"
+        >
+          <SidebarAction
+            collapsed={collapsed}
+            icon={LayoutDashboard}
+            label="Dashboard"
+            guide="dashboard-tab"
+            active={currentView === "dashboard"}
+            ariaPressed={currentView === "dashboard"}
+            onClick={() => onNavigate("dashboard")}
+          />
+          {studyCalendarEnabled && (
+            <SidebarAction
+              collapsed={collapsed}
+              icon={CalendarDays}
+              label="Calendar"
+              guide="calendar-tab"
+              active={currentView === "calendar"}
+              ariaPressed={currentView === "calendar"}
+              onClick={() => onNavigate("calendar")}
+            />
+          )}
+          <SidebarAction
+            collapsed={collapsed}
+            icon={GitBranch}
+            label="Curriculum"
+            guide="curriculum-tab"
+            active={currentView === "curriculum"}
+            ariaPressed={currentView === "curriculum"}
+            onClick={() => onNavigate("curriculum")}
+          />
+          <SidebarAction
+            collapsed={collapsed}
+            icon={Network}
+            label="Workspace"
+            guide="workspace-tab"
+            active={currentView === "graph"}
+            ariaPressed={currentView === "graph"}
+            onClick={() => onNavigate("graph")}
+          />
+          {excalidrawEnabled && (
+            <SidebarAction
+              collapsed={collapsed}
+              icon={ExcalidrawIcon}
+              label="Excalidraw"
+              guide="excalidraw-tab"
+              active={currentView === "excalidraw"}
+              ariaPressed={currentView === "excalidraw"}
+              onClick={() => onNavigate("excalidraw")}
+            />
+          )}
+        </nav>
+        <div
+          aria-hidden="true"
+          className={`my-1.5 border-t border-[var(--color-border)] ${
+            collapsed ? "mx-2" : "mx-3"
+          }`}
+        />
+        {!isDashboardActive && (
+          <div
+            className={`mb-1 flex h-8 items-center text-[var(--color-muted)] ${
+              collapsed ? "justify-center px-2" : "mx-2 justify-between gap-2 px-2.5"
             }`}
             title={
               isCurriculumActive
@@ -398,136 +622,189 @@ export function WorkspaceSidebar({
                   : "Workspaces"
             }
           >
-            {isCurriculumActive ? (
-              <GitBranch className="h-3.5 w-3.5 shrink-0" />
-            ) : isExcalidrawActive ? (
-              <Shapes className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <FolderKanban className="h-3.5 w-3.5 shrink-0" />
-            )}
             {!collapsed && (
-              <span className="truncate font-mono text-[9px] font-semibold uppercase tracking-[0.12em]">
-                {isCurriculumActive
-                  ? "Curriculum maps"
-                  : isExcalidrawActive
-                    ? "Boards"
-                    : "Workspaces"}
-              </span>
+              <div className="flex min-w-0 items-center gap-2">
+                {isCurriculumActive ? (
+                  <GitBranch className="h-3.5 w-3.5 shrink-0" />
+                ) : isExcalidrawActive ? (
+                  <ExcalidrawIcon className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <FolderKanban className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em]">
+                  {isCurriculumActive
+                    ? "Curriculum maps"
+                    : isExcalidrawActive
+                      ? "Boards"
+                      : "Workspaces"}
+                </span>
+              </div>
             )}
-        </div>
-
-        <div className={collapsed ? "px-2" : "px-3"}>
-        <button
-          type="button"
-          data-guide={
-            isCurriculumActive
-              ? "new-map"
-              : isExcalidrawActive
-                ? undefined
-                : "new-dag"
-          }
-          data-sidebar-new
-          data-collapsed={collapsed}
-          onClick={
-            isCurriculumActive
-              ? onNewCurriculumMap
-              : isExcalidrawActive
-                ? onNewExcalidrawBoard
-                : onNewWorkspace
-          }
-          className={`relative flex h-11 w-full items-center overflow-hidden rounded-xl bg-[var(--color-accent-button)] text-xs font-semibold text-white shadow-sm motion-safe:transition-[filter,transform] motion-safe:duration-150 hover:brightness-95 active:translate-y-[0.5px] motion-reduce:transition-none motion-reduce:transform-none ${
-            collapsed ? "justify-center" : "gap-2.5 px-3"
-          }`}
-          title={
-            isCurriculumActive
-              ? "New curriculum map"
-              : isExcalidrawActive
-                ? "Create a board for the selected concept, or a workspace board"
-                : "New workspace"
-          }
-          aria-label={
-            isCurriculumActive
-              ? "New curriculum map"
-              : isExcalidrawActive
-                ? "New board"
-                : "New workspace"
-          }
-        >
-          <Plus className="sidebar-new-icon h-4 w-4 shrink-0" />
-          <span
-            className={`sidebar-crossfade absolute left-10 whitespace-nowrap ${
-              collapsed
-                ? "pointer-events-none translate-x-2 opacity-0"
-                : "translate-x-0 opacity-100"
-            }`}
-            aria-hidden={collapsed}
-          >
-            {isCurriculumActive
-              ? "New Curriculum Map"
-              : isExcalidrawActive
-                ? "New Board"
-                : "New Workspace"}
-          </span>
-        </button>
-      </div>
-
-      <div className="relative px-3 pt-4">
-        <div
-          className={`sidebar-crossfade ${
-            collapsed
-              ? "pointer-events-none absolute left-3 right-3 top-4 -translate-x-2 opacity-0"
-              : "relative translate-x-0 opacity-100"
-          }`}
-          aria-hidden={collapsed}
-        >
-          <label className="flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[var(--color-muted)] transition focus-within:border-[var(--color-accent)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)]">
-            <Search className="h-3.5 w-3.5 shrink-0" />
-            <input
-              value={
-                isExcalidrawActive
-                  ? excalidrawBoardSearchQuery
-                  : isCurriculumActive
-                    ? curriculumQuery
-                    : query
+            <button
+              type="button"
+              data-guide={
+                isCurriculumActive
+                  ? "new-map"
+                  : isExcalidrawActive
+                    ? undefined
+                    : "new-dag"
               }
-              onChange={(event) =>
-                isExcalidrawActive
-                  ? onExcalidrawBoardSearchQueryChange(event.target.value)
-                  : isCurriculumActive
-                  ? setCurriculumQuery(event.target.value)
-                  : setQuery(event.target.value)
+              data-sidebar-new
+              data-collapsed={collapsed}
+              onClick={
+                isCurriculumActive
+                  ? onNewCurriculumMap
+                  : isExcalidrawActive
+                    ? onNewExcalidrawBoard
+                    : onNewWorkspace
+              }
+              title={
+                isCurriculumActive
+                  ? "New curriculum map"
+                  : isExcalidrawActive
+                    ? "Create a board for the selected concept, or a workspace board"
+                    : "New workspace"
               }
               aria-label={
-                isExcalidrawActive
-                  ? "Search Excalidraw boards"
-                  : isCurriculumActive
-                  ? showArchivedCurriculumTrees
-                    ? "Search archived curriculum maps"
-                    : "Search curriculum maps"
-                  : showArchivedWorkspaces
-                    ? "Search archived workspaces"
-                    : "Search workspaces"
+                isCurriculumActive
+                  ? "New curriculum map"
+                  : isExcalidrawActive
+                    ? "New board"
+                    : "New workspace"
               }
-              tabIndex={collapsed ? -1 : 0}
-              placeholder={
-                isExcalidrawActive
-                  ? "Search boards"
-                  : isCurriculumActive
-                  ? showArchivedCurriculumTrees
-                    ? "Search archived maps"
-                    : "Search curriculum maps"
-                  : showArchivedWorkspaces
-                    ? "Search archive"
-                    : "Search workspaces"
-              }
-              className="min-w-0 flex-1 select-text bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
-            />
-          </label>
-        </div>
-      </div>
+              className={`inline-flex shrink-0 items-center justify-center rounded-lg text-[10.5px] font-semibold transition-colors duration-150 ${
+                collapsed
+                  ? "h-8 w-8 bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] shadow-sm hover:brightness-95"
+                  : "h-6 gap-1 border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-[var(--color-ink)] hover:border-[var(--color-accent)]/40 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
+              }`}
+            >
+              <Plus className="h-3 w-3 shrink-0" strokeWidth={2.4} />
+              {!collapsed && <span>New</span>}
+            </button>
+          </div>
+        )}
 
-      <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-2">
-        {isExcalidrawActive ? (
+        {!isDashboardActive && (
+          <div className="space-y-0.5 px-2 pb-1.5">
+            <SidebarAction
+              collapsed={collapsed}
+              icon={Database}
+              label="Document Vault"
+              badge={documentCount || undefined}
+              guide="vault"
+              onClick={onVault}
+            />
+            {flashcardsEnabled && (
+              <SidebarAction
+                collapsed={collapsed}
+                icon={BookOpen}
+                label="Flashcards"
+                onClick={onReview}
+              />
+            )}
+          </div>
+        )}
+
+        {isSearchOpen && !collapsed && (
+          <div className="px-3 pt-3">
+            <div className="flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[var(--color-muted)] transition focus-within:border-[var(--color-accent)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)]">
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <input
+                ref={searchInputRef}
+                value={
+                  isExcalidrawActive
+                    ? excalidrawBoardSearchQuery
+                    : isCurriculumActive
+                      ? curriculumQuery
+                      : query
+                }
+                onChange={(event) =>
+                  isExcalidrawActive
+                    ? onExcalidrawBoardSearchQueryChange(event.target.value)
+                    : isCurriculumActive
+                      ? setCurriculumQuery(event.target.value)
+                      : setQuery(event.target.value)
+                }
+                aria-label={
+                  isExcalidrawActive
+                    ? "Search Excalidraw boards"
+                    : isCurriculumActive
+                      ? showArchivedCurriculumTrees
+                        ? "Search archived curriculum maps"
+                        : "Search curriculum maps"
+                      : showArchivedWorkspaces
+                        ? "Search archived workspaces"
+                        : "Search workspaces"
+                }
+                placeholder={
+                  isExcalidrawActive
+                    ? "Search boards"
+                    : isCurriculumActive
+                      ? showArchivedCurriculumTrees
+                        ? "Search archived maps"
+                        : "Search curriculum maps"
+                      : showArchivedWorkspaces
+                        ? "Search archive"
+                        : "Search workspaces"
+                }
+                className="min-w-0 flex-1 select-text bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
+              />
+              <button
+                type="button"
+                onClick={toggleSidebarSearch}
+                aria-label="Close search"
+                className="rounded-md p-1 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
+      <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden px-2">
+        {isDashboardActive ? (
+          <>
+            {!collapsed && (
+              <p className="shrink-0 px-2.5 pb-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                Recent
+              </p>
+            )}
+            <div
+              className="min-h-0 flex-1 overflow-y-auto"
+              onScroll={(event) =>
+                handleRecentScroll(event, filteredRecentTutorThreads.length)
+              }
+            >
+            {filteredRecentTutorThreads
+              .slice(0, visibleRecentLimit)
+              .map((thread) => (
+                <button
+                  key={thread.id}
+                  type="button"
+                  onClick={() => onSelectTutorThread(thread)}
+                  title={thread.title}
+                  className={`group flex h-8 w-full items-center rounded-lg text-left text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                    collapsed ? "mb-0.5 justify-center px-0" : "gap-2.5 px-2.5"
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {!collapsed && (
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--color-ink)]">
+                      {thread.title}
+                    </span>
+                  )}
+                </button>
+              ))}
+            {!collapsed && filteredRecentTutorThreads.length === 0 && (
+                <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
+                  {recentTutorThreads.length
+                    ? "No recent chats match"
+                    : "Start a new chat with the tutor."}
+                </p>
+              )}
+            </div>
+          </>
+        ) : isExcalidrawActive ? (
           <div
             ref={onExcalidrawSidebarSlotChange}
             className="min-h-0 flex-1 overflow-hidden"
@@ -535,12 +812,13 @@ export function WorkspaceSidebar({
         ) : isCurriculumActive ? (
           <>
             {!collapsed && (
-              <div className="mb-2 px-2">
+              <div className="mb-2 shrink-0 px-2">
                 <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
                   {showArchivedCurriculumTrees ? "Archive" : "Curriculum maps"}
                 </p>
               </div>
             )}
+            <div className="min-h-0 flex-1 overflow-y-auto">
             {!showArchivedCurriculumTrees && filteredCurriculumTrees.map((tree) => {
               const isSelected = selectedCurriculumTreeId === tree.id;
               const isEditingThis = editingCurriculumTreeId === tree.id;
@@ -713,6 +991,7 @@ export function WorkspaceSidebar({
                     : "Create a map to organize subjects and prerequisites."}
               </p>
             )}
+            </div>
           </>
         ) : showArchivedWorkspaces ? (
           <>
@@ -720,12 +999,13 @@ export function WorkspaceSidebar({
               <button
                 type="button"
                 onClick={() => setShowArchivedWorkspaces(false)}
-                className="mb-2 flex items-center gap-1.5 px-2 py-1 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                className="mb-2 flex shrink-0 items-center gap-1.5 px-2 py-1 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Back to Recent
               </button>
             )}
+            <div className="min-h-0 flex-1 overflow-y-auto">
             {filteredArchivedWorkspaces.map((workspace) => (
               <div
                 key={workspace.id}
@@ -796,13 +1076,14 @@ export function WorkspaceSidebar({
                   : "Archive is empty"}
               </p>
             )}
+            </div>
           </>
         ) : (
           <>
             {isWorkspaceProgressVisible && loadingWorkspaceId && (
               <div
                 role="status"
-                className={`mb-3 rounded-lg bg-[var(--color-panel)] px-2.5 py-2 ${
+                className={`mb-3 shrink-0 rounded-lg bg-[var(--color-panel)] px-2.5 py-2 ${
                   collapsed ? "mx-1" : "mx-1.5"
                 }`}
               >
@@ -824,11 +1105,17 @@ export function WorkspaceSidebar({
               </div>
             )}
             {!collapsed && (
-              <p className="px-2 pb-2 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+              <p className="shrink-0 px-2.5 pb-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
                 Recent
               </p>
             )}
-            {filteredWorkspaces.map((workspace) => {
+            <div
+              className="min-h-0 flex-1 overflow-y-auto"
+              onScroll={(event) =>
+                handleRecentScroll(event, filteredWorkspaces.length)
+              }
+            >
+            {filteredWorkspaces.slice(0, visibleRecentLimit).map((workspace) => {
               const active =
                 !isDashboardActive &&
                 !isCurriculumActive &&
@@ -837,11 +1124,15 @@ export function WorkspaceSidebar({
                 isWorkspaceProgressVisible &&
                 workspace.id === loadingWorkspaceId;
               const summary = workspaceProgress[workspace.id];
+              const progressNodeCount = active
+                ? nodes.length
+                : (summary?.nodeCount ?? 0);
+              const progressMasteredCount = active
+                ? masteredCount
+                : (summary?.masteredCount ?? 0);
               const progress =
-                active && nodes.length > 0 ? masteredCount / nodes.length : 0;
-              const workspaceMasteryProgress =
-                summary && summary.nodeCount > 0
-                  ? summary.masteredCount / summary.nodeCount
+                progressNodeCount > 0
+                  ? progressMasteredCount / progressNodeCount
                   : 0;
               return (
                 <div
@@ -852,7 +1143,7 @@ export function WorkspaceSidebar({
                       : `text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
                           isLoading ? "bg-[var(--color-hover)]" : ""
                         }`
-                  } ${collapsed ? "mb-1 justify-center" : "mb-0.5"}`}
+                  } ${collapsed ? "mb-0.5 justify-center" : ""}`}
                 >
                   <button
                     type="button"
@@ -914,32 +1205,39 @@ export function WorkspaceSidebar({
                             ? "Opening workspace…"
                             : workspace.root_domain}
                         </span>
-                        {!active &&
-                          !isLoading &&
-                          summary &&
-                          summary.nodeCount > 0 && (
+                        {!collapsed && !isLoading && progressNodeCount > 0 && (
+                          <span
+                            role="progressbar"
+                            aria-label={`${workspace.title} mastery progress`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.round(progress * 100)}
+                            className="mt-1.5 block h-1 overflow-hidden rounded-full bg-[var(--color-border)]"
+                          >
                             <span
-                              role="progressbar"
-                              aria-label={`${workspace.title} mastery progress`}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-valuenow={Math.round(
-                                workspaceMasteryProgress * 100
-                              )}
-                              className="mt-1 block h-0.5 overflow-hidden rounded-full bg-[var(--color-border)] opacity-50"
-                            >
-                              <span
-                                className="block h-full origin-left rounded-full bg-[var(--color-accent)] transition-transform duration-300 ease-[var(--ease-spring)]"
-                                style={{
-                                  width: "100%",
-                                  transform: `scaleX(${workspaceMasteryProgress})`,
-                                }}
-                              />
-                            </span>
-                          )}
+                              className="block h-full rounded-full bg-[var(--color-success)] transition-[width] duration-300 ease-[var(--ease-spring)]"
+                              style={{
+                                width: `${Math.round(progress * 100)}%`,
+                              }}
+                            />
+                          </span>
+                        )}
                       </span>
                     </span>
                   </button>
+                  {collapsed && !isLoading && progressNodeCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0.5 left-1/2 h-0.5 w-6 -translate-x-1/2 overflow-hidden rounded-full bg-[var(--color-border)]"
+                    >
+                      <span
+                        className="block h-full rounded-full bg-[var(--color-success)]"
+                        style={{
+                          width: `${Math.round(progress * 100)}%`,
+                        }}
+                      />
+                    </span>
+                  )}
                   {!collapsed && (
                     <button
                       type="button"
@@ -967,113 +1265,80 @@ export function WorkspaceSidebar({
                 {workspaces.length ? "No matches" : "No workspaces yet"}
               </p>
             )}
+            </div>
           </>
         )}
       </div>
         </>
       )}
 
-      {!isLockedView && (!isExcalidrawActive || hasExcalidrawLesson) && (
+      {!isLockedView && isExcalidrawActive && hasExcalidrawLesson && (
         <nav
           aria-label="Library tools"
           className={`shrink-0 space-y-0.5 border-t border-[var(--color-border)] py-2 ${
             collapsed ? "px-2" : "px-3"
           }`}
         >
-          {isExcalidrawActive ? (
-            <SidebarAction
-              collapsed={collapsed}
-              icon={BookOpen}
-              label="Lesson"
-              active={isExcalidrawLessonOpen}
-              ariaPressed={isExcalidrawLessonOpen}
-              onClick={onToggleExcalidrawLesson}
-            />
-          ) : (
-            <>
-              <SidebarAction
-                collapsed={collapsed}
-                icon={Archive}
-                label="Archive"
-                badge={
-                  (isCurriculumActive
-                    ? archivedCurriculumTrees.length
-                    : archivedWorkspaces.length) || undefined
-                }
-                active={
-                  isCurriculumActive
-                    ? showArchivedCurriculumTrees
-                    : showArchivedWorkspaces
-                }
-                onClick={() =>
-                  isCurriculumActive
-                    ? setShowArchivedCurriculumTrees((open) => !open)
-                    : setShowArchivedWorkspaces((open) => !open)
-                }
-              />
-              <SidebarAction
-                collapsed={collapsed}
-                icon={Database}
-                label="Document Vault"
-                badge={documentCount || undefined}
-                guide="vault"
-                onClick={onVault}
-              />
-              {flashcardsEnabled && (
-                <SidebarAction
-                  collapsed={collapsed}
-                  icon={Layers}
-                  label="Flashcards"
-                  badge={dueCount || undefined}
-                  onClick={onReview}
-                />
-              )}
-            </>
-          )}
+          <SidebarAction
+            collapsed={collapsed}
+            icon={BookOpen}
+            label="Lesson"
+            active={isExcalidrawLessonOpen}
+            ariaPressed={isExcalidrawLessonOpen}
+            onClick={onToggleExcalidrawLesson}
+          />
         </nav>
       )}
 
-      <nav
-        aria-label="Utilities"
-        className={`shrink-0 border-t border-[var(--color-border)] py-2 ${
-          isLockedView ? "mt-auto" : ""
-        } ${collapsed ? "px-2" : "px-3"}`}
-      >
-        <SidebarAction
-          collapsed={collapsed}
-          icon={CircleHelp}
-          label="App Guide"
-          guide="guide"
-          onClick={onGuide}
-        />
-        <SidebarAction
-          collapsed={collapsed}
-          icon={Settings}
-          label="Settings"
-          guide="settings"
-          onClick={onSettings}
-        />
-        <SidebarAction
-          collapsed={collapsed}
-          icon={LogOut}
-          label="Exit Noesis"
-          onClick={onRequestExit}
-          danger
-        />
-      </nav>
-
-      {!isLockedView && (
-        <div
-        className={`sidebar-crossfade px-5 pb-3 text-[9px] text-[var(--color-muted)] ${
-          collapsed
-            ? "pointer-events-none absolute bottom-0 -translate-x-2 opacity-0"
-            : "relative translate-x-0 opacity-100"
+      <div
+        role="group"
+        aria-label="Account"
+        className={`flex shrink-0 items-center border-t border-[var(--color-border)] py-2 ${
+          collapsed ? "flex-col-reverse gap-1.5 px-2" : "gap-2 px-3"
         }`}
-        aria-hidden={collapsed}
       >
-          Saved on this device
-        </div>
-      )}
+        <button
+          type="button"
+          data-guide="profile"
+          onClick={onEditProfile}
+          title={collapsed ? profileName || "Profile" : undefined}
+          aria-label={collapsed ? profileName || "Profile" : "Edit profile"}
+          className={`flex min-w-0 items-center overflow-hidden rounded-xl text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+            collapsed
+              ? "h-9 w-9 justify-center"
+              : "h-10 flex-1 gap-2.5 px-2.5"
+          }`}
+        >
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[10px] font-semibold text-[var(--color-accent)]">
+            {profileName.trim().charAt(0).toUpperCase() || (
+              <UserRound className="h-3.5 w-3.5" />
+            )}
+          </span>
+          {!collapsed && (
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">
+                {profileName.trim() || "Your profile"}
+              </span>
+              <span className="mt-0.5 block truncate text-[10px] text-[var(--color-muted)]">
+                {profileFocus.trim() || "Personalize your study space"}
+              </span>
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          data-guide="settings"
+          onClick={onSettings}
+          title="Settings"
+          aria-label="Settings"
+          className={`flex shrink-0 items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+            collapsed ? "h-9 w-9" : "h-10 w-10"
+          }`}
+        >
+          <Settings className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
     </aside>
     {confirmationTarget && (
       <ConfirmDeleteModal
@@ -1160,7 +1425,6 @@ export function WorkspaceSidebar({
     </>
   );
 }
-
 function SidebarAction({
   collapsed,
   icon: Icon,
@@ -1173,7 +1437,7 @@ function SidebarAction({
   onClick,
 }: {
   collapsed: boolean;
-  icon: typeof Database;
+  icon: LucideIcon | ComponentType<{ className?: string }>;
   label: string;
   badge?: number;
   guide?: string;
@@ -1192,7 +1456,7 @@ function SidebarAction({
       aria-pressed={ariaPressed}
       title={collapsed ? label : undefined}
       aria-label={collapsed ? label : undefined}
-      className={`relative flex h-11 w-full items-center overflow-hidden rounded-xl text-xs font-medium transition ${
+      className={`relative flex h-9 w-full items-center overflow-hidden rounded-xl text-xs font-medium transition ${
         danger
           ? "text-rose-700 hover:bg-rose-50"
           : active

@@ -124,42 +124,47 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
       : "Updating…"
     : update
       ? `Update ${update.version}`
-      : "Check updates";
+      : "Check for updates";
 
   return (
-    <button
-      type="button"
-      onClick={() =>
-        update
-          ? void installUpdate(update)
-          : void checkForUpdate(true)
-      }
-      disabled={isChecking || isInstalling}
-      className={`app-topbar-labeled-button inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-70 ${
-        update
-          ? "border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-          : "border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-      }`}
-      aria-label={update ? `Install Noesis ${update.version}` : "Check for updates"}
-      title={
-        update?.body ||
-        (update
-          ? `Install Noesis ${update.version}`
-          : checkError
-            ? `Update check failed: ${checkError}`
-            : "Check for updates")
-      }
-    >
-      {isChecking || isInstalling ? (
-        <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-      ) : update ? (
-        <Download className="h-3.5 w-3.5" />
-      ) : (
-        <RefreshCw className="h-3.5 w-3.5" />
-      )}
-      <span aria-hidden="true" className="app-topbar-button-label">
-        {label}
-      </span>
-    </button>
+    <div className="border-t border-[var(--color-border)] pt-3">
+      <p className="px-2.5 pb-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+        App updates
+      </p>
+      <button
+        type="button"
+        onClick={() =>
+          update
+            ? void installUpdate(update)
+            : void checkForUpdate(true)
+        }
+        disabled={isChecking || isInstalling}
+        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition disabled:cursor-wait disabled:opacity-70 ${
+          update
+            ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+            : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+        }`}
+        aria-label={update ? `Install Noesis ${update.version}` : "Check for updates"}
+        title={
+          update?.body ||
+          (update
+            ? `Install Noesis ${update.version}`
+            : checkError
+              ? `Update check failed: ${checkError}`
+              : "Check for updates")
+        }
+      >
+        {isChecking || isInstalling ? (
+          <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        ) : update ? (
+          <Download className="h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+        )}
+        <span aria-hidden="true" className="truncate">
+          {label}
+        </span>
+      </button>
+    </div>
   );
 }

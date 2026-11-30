@@ -177,7 +177,7 @@ export function LessonMediaViewer({
             />
           )}
         </div>
-        <div className="absolute bottom-3 right-3 flex gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] p-1 opacity-100 shadow-md transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+        <div className="touch-reveal absolute bottom-3 right-3 flex gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] p-1 opacity-100 shadow-md transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
           <button
             type="button"
             aria-label="Zoom out"

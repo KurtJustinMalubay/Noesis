@@ -244,7 +244,17 @@ export async function linkCurriculumTreeWorkspace(
     db.execute(
       `UPDATE curriculum_tree_nodes
        SET workspace_id = $1
-       WHERE tree_id = $2 AND id = $3 AND workspace_id IS NULL`,
+       WHERE tree_id = $2
+         AND id = $3
+         AND (
+           workspace_id IS NULL
+           OR EXISTS (
+             SELECT 1
+             FROM workspaces w
+             WHERE w.id = curriculum_tree_nodes.workspace_id
+               AND w.archived_at IS NOT NULL
+           )
+         )`,
       [workspaceId, treeId, nodeId]
     )
   );

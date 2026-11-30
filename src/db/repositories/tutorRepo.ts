@@ -161,6 +161,21 @@ export async function listTutorThreads(
   return rows.map(mapThread);
 }
 
+export async function listRecentTutorThreads(
+  limit = 25
+): Promise<TutorThread[]> {
+  const db = await getDb();
+  const rows = await db.select<TutorThreadRow[]>(
+    `${THREAD_SELECT}
+     WHERE (t.node_id IS NULL OR n.archived_at IS NULL)
+       AND EXISTS (SELECT 1 FROM tutor_messages m WHERE m.thread_id = t.id)
+     ORDER BY t.updated_at DESC, t.id DESC
+     LIMIT $1`,
+    [limit]
+  );
+  return rows.map(mapThread);
+}
+
 export async function createTutorThread(
   workspaceId: string | null,
   title = "New chat",

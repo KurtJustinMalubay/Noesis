@@ -6,10 +6,12 @@ import {
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AnimatedPresence } from "./AnimatedPresence";
+import { UpdateIndicator } from "./UpdateIndicator";
 import {
   CheckCircle2,
   Command,
-  LogOut,
+  Archive,
+  CircleHelp,
   Plus,
   Pencil,
   Eye,
@@ -54,6 +56,9 @@ import {
   KOKORO_TTS_PLUGIN_ID,
 } from "../plugins/registry";
 import { KokoroVoiceSettings } from "./KokoroVoiceSettings";
+import { UnifiedArchiveModal } from "./UnifiedArchiveModal";
+import type { CurriculumTree, Workspace } from "../types/domain";
+import type { WorkspaceDeletionSummary } from "../db/repositories/workspaceRepo";
 import type {
   DueFlashcard,
   WorkspaceFlashcard,
@@ -169,7 +174,18 @@ interface ModalsProps {
   onRefreshDocuments: () => Promise<void>;
   onRemoveDocument: (docId: string) => Promise<void>;
   onToast: (msg: string) => void;
-  onRequestExit: () => void;
+  onOpenArchive: () => void;
+  onBackToSettings: () => void;
+  onOpenGuide: () => void;
+  archivedWorkspaces: Workspace[];
+  archivedCurriculumTrees: CurriculumTree[];
+  onRestoreWorkspace: (id: string) => Promise<void>;
+  onPermanentlyDeleteWorkspace: (id: string) => Promise<void>;
+  onGetWorkspaceDeleteSummary: (id: string) => Promise<WorkspaceDeletionSummary>;
+  onRestoreCurriculumTree: (id: string) => Promise<void>;
+  onDeleteCurriculumTree: (id: string) => Promise<void>;
+  onRestoreConcept: (workspaceId: string, nodeId: string) => Promise<void>;
+  onDeleteConcept: (workspaceId: string, nodeId: string) => Promise<void>;
   settingsGuideRequest: {
     section: "canvas" | "ai";
     requestId: number;
@@ -223,7 +239,18 @@ export function Modals({
   onRefreshDocuments,
   onRemoveDocument,
   onToast,
-  onRequestExit,
+  onOpenArchive,
+  onBackToSettings,
+  onOpenGuide,
+  archivedWorkspaces,
+  archivedCurriculumTrees,
+  onRestoreWorkspace,
+  onPermanentlyDeleteWorkspace,
+  onGetWorkspaceDeleteSummary,
+  onRestoreCurriculumTree,
+  onDeleteCurriculumTree,
+  onRestoreConcept,
+  onDeleteConcept,
   settingsGuideRequest,
   settingsCloseRequest,
 }: ModalsProps) {
@@ -234,6 +261,10 @@ export function Modals({
     if (activeModal === "new_workspace" && isGeneratingCurriculum) return;
     if (activeModal === "settings") {
       setBackdropSettingsCloseRequest((count) => count + 1);
+      return;
+    }
+    if (activeModal === "archive") {
+      onBackToSettings();
       return;
     }
     onClose();
@@ -301,9 +332,25 @@ export function Modals({
             onToast={onToast}
             onClose={onClose}
             onQuizCacheCleared={onQuizCacheCleared}
-            onRequestExit={onRequestExit}
+            onOpenArchive={onOpenArchive}
+            onOpenGuide={onOpenGuide}
             guideSectionRequest={settingsGuideRequest}
             closeRequest={settingsCloseRequest + backdropSettingsCloseRequest}
+          />
+        )}
+        {activeModal === "archive" && (
+          <UnifiedArchiveModal
+            archivedWorkspaces={archivedWorkspaces}
+            archivedCurriculumTrees={archivedCurriculumTrees}
+            onRestoreWorkspace={onRestoreWorkspace}
+            onPermanentlyDeleteWorkspace={onPermanentlyDeleteWorkspace}
+            onGetWorkspaceDeleteSummary={onGetWorkspaceDeleteSummary}
+            onRestoreCurriculumTree={onRestoreCurriculumTree}
+            onDeleteCurriculumTree={onDeleteCurriculumTree}
+            onRestoreConcept={onRestoreConcept}
+            onDeleteConcept={onDeleteConcept}
+            onClose={onBackToSettings}
+            onToast={onToast}
           />
         )}
         {activeModal === "profile" && (
@@ -436,12 +483,12 @@ function NewWorkspaceModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-workspace-title"
-      className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)]"
+      className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)]"
     >
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-base font-bold text-[var(--color-ink)]">
-          <Layers className="h-5 w-5 text-[var(--color-accent)]" />
-          <span id="create-workspace-title">Create a Workspace</span>
+        <div className="flex items-center gap-2 text-sm font-bold text-[var(--color-ink)]">
+          <Layers className="h-4 w-4 text-[var(--color-accent)]" />
+          <span id="create-workspace-title">New workspace</span>
         </div>
         <button
           type="button"
@@ -453,10 +500,7 @@ function NewWorkspaceModal({
           <X className="h-4 w-4" />
         </button>
       </div>
-      <p className="mt-2 text-xs leading-5 text-[var(--color-muted)]">
-        Start with an empty concept map or have AI draft a learning path for you.
-      </p>
-      <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+      <form onSubmit={handleSubmit} className="mt-4 space-y-3">
         <div
           className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--color-panel-subtle)] p-1"
           role="group"
@@ -473,7 +517,7 @@ function NewWorkspaceModal({
                 : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
             }`}
           >
-            Start manually
+            Manual
           </button>
           <button
             type="button"
@@ -486,7 +530,7 @@ function NewWorkspaceModal({
                 : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
             }`}
           >
-            Generate with AI
+            AI draft
           </button>
         </div>
         {isGenerating && (
@@ -546,10 +590,6 @@ function NewWorkspaceModal({
                 className="mt-1.5 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] p-3 text-sm font-normal text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-soft)]"
               />
             </label>
-            <p className="text-[11px] leading-5 text-[var(--color-muted)]">
-              You’ll start with a blank graph. Add concepts and connect their
-              prerequisites as you go.
-            </p>
           </div>
         ) : (
           <>
@@ -557,7 +597,7 @@ function NewWorkspaceModal({
               rows={3}
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="Describe a subject or learning goal, e.g. Fundamentals of architecture"
+              placeholder="What do you want to learn?"
               className="w-full select-text rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] p-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-soft)]"
             />
             <div className="space-y-2">
@@ -1895,14 +1935,16 @@ function SettingsModal({
   onToast,
   onClose,
   onQuizCacheCleared,
-  onRequestExit,
+  onOpenArchive,
+  onOpenGuide,
   guideSectionRequest,
   closeRequest,
 }: {
   onToast: (msg: string) => void;
   onClose: () => void;
   onQuizCacheCleared: () => void;
-  onRequestExit: () => void;
+  onOpenArchive: () => void;
+  onOpenGuide: () => void;
   guideSectionRequest: {
     section: "canvas" | "ai";
     requestId: number;
@@ -1918,20 +1960,80 @@ function SettingsModal({
     | "study"
     | "vault"
     | "shortcuts";
-  const sections: Array<{
-    id: Section;
-    title: string;
-    icon: typeof Sparkles;
+  const sectionGroups: Array<{
+    group: string;
+    items: Array<{
+      id: Section;
+      title: string;
+      description: string;
+      icon: typeof Sparkles;
+    }>;
   }> = [
-    { id: "profile", title: "Profile", icon: User },
-    { id: "canvas", title: "Appearance & Themes", icon: Monitor },
-    { id: "plugins", title: "Plugins", icon: Puzzle },
-    { id: "voice", title: "Voice & Audio", icon: Volume2 },
-    { id: "ai", title: "AI & Speed", icon: Sparkles },
-    { id: "study", title: "Study", icon: GraduationCap },
-    { id: "vault", title: "Vault & Data", icon: HardDrive },
-    { id: "shortcuts", title: "Shortcuts", icon: Command },
+    {
+      group: "General",
+      items: [
+        {
+          id: "profile",
+          title: "Profile",
+          description: "Manage your learner name and study focus.",
+          icon: User,
+        },
+        {
+          id: "canvas",
+          title: "Appearance & Themes",
+          description: "Customize themes, typography, reading scale, and canvas style.",
+          icon: Monitor,
+        },
+        {
+          id: "shortcuts",
+          title: "Shortcuts",
+          description: "Keyboard shortcuts for faster navigation and study.",
+          icon: Command,
+        },
+      ],
+    },
+    {
+      group: "AI & Tools",
+      items: [
+        {
+          id: "ai",
+          title: "AI & Speed",
+          description: "Configure your AI provider, models, lesson depth, and tuning.",
+          icon: Sparkles,
+        },
+        {
+          id: "voice",
+          title: "Voice & Audio",
+          description: "Select text-to-speech voices and playback preferences.",
+          icon: Volume2,
+        },
+        {
+          id: "plugins",
+          title: "Plugins",
+          description: "Enable or disable optional study modules and integrations.",
+          icon: Puzzle,
+        },
+      ],
+    },
+    {
+      group: "Study & Data",
+      items: [
+        {
+          id: "study",
+          title: "Study",
+          description: "Set mastery pass thresholds, daily review limits, and guides.",
+          icon: GraduationCap,
+        },
+        {
+          id: "vault",
+          title: "Vault & Data",
+          description: "Inspect local storage, rebuild search index, and clear caches.",
+          icon: HardDrive,
+        },
+      ],
+    },
   ];
+  const sections = sectionGroups.flatMap((group) => group.items);
   const store = useNoesisStore();
   const pluginStore = usePluginStore();
   const initial = loadAiSettings();
@@ -2306,56 +2408,96 @@ function SettingsModal({
       aria-modal="true"
       aria-labelledby="settings-dialog-title"
       onSubmit={handleSave}
-      className="settings-shell flex h-[min(680px,88vh)] w-full max-w-[920px] overflow-hidden rounded-2xl border border-[#e1dfd9] bg-white shadow-[0_16px_48px_rgba(27,39,47,0.14)]"
+      className="settings-shell flex h-[min(680px,88vh)] w-full max-w-[940px] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_16px_48px_rgba(27,39,47,0.16)]"
     >
-      <aside className="settings-sections flex w-[218px] shrink-0 flex-col border-r border-[#e9e7e1] bg-[#f8f9f6] p-4">
-        <div className="flex items-center gap-2 px-2 py-2 text-sm font-bold text-[var(--color-ink)]">
-          <KeyRound className="h-4 w-4 text-[var(--color-ink)]" />
+      <aside className="settings-sections flex w-[232px] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5">
+        <div className="flex shrink-0 items-center gap-2 px-2 py-1.5 text-sm font-bold text-[var(--color-ink)]">
+          <KeyRound className="h-4 w-4 text-[var(--color-accent)]" />
           <span id="settings-dialog-title">Settings</span>
         </div>
-        <nav aria-label="Settings sections" className="mt-4 space-y-1">
-          {sections.map(({ id, title, icon: Icon }) => (
+        <div className="mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
+          <nav aria-label="Settings sections" className="space-y-4">
+            {sectionGroups.map((group) => (
+              <div key={group.group} className="space-y-0.5">
+                <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                  {group.group}
+                </p>
+                {group.items.map(({ id, title, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-guide={
+                      id === "ai"
+                        ? "settings-ai"
+                        : id === "canvas"
+                          ? "settings-appearance"
+                          : undefined
+                    }
+                    aria-pressed={section === id}
+                    onClick={() => setSection(id)}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                      section === id
+                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{title}</span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+
+          <div className="space-y-0.5 border-t border-[var(--color-border)] pt-3">
+            <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+              Workspace & App
+            </p>
             <button
-              key={id}
               type="button"
-              data-guide={
-                id === "ai"
-                  ? "settings-ai"
-                  : id === "canvas"
-                    ? "settings-appearance"
-                    : undefined
-              }
-              aria-pressed={section === id}
-              onClick={() => setSection(id)}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium transition ${
-                section === id
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-sm ring-1 ring-[var(--color-accent)]"
-                  : "text-slate-600 hover:bg-white/70 hover:text-slate-800"
-              }`}
+              onClick={() => {
+                onClose();
+                onOpenArchive();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             >
-              <Icon className="h-4 w-4" />
-              {title}
+              <Archive className="h-4 w-4 shrink-0" />
+              Archive
             </button>
-          ))}
-        </nav>
-        <div className="mt-auto px-2 pb-1 text-[10px] leading-4 text-slate-500">
-          Local-first preferences
-          <br />
-          Saved on this device
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenGuide();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            >
+              <CircleHelp className="h-4 w-4 shrink-0" />
+              App Guide
+            </button>
+          </div>
+
+          <UpdateIndicator onToast={onToast} />
+        </div>
+        <div className="mt-2 shrink-0 border-t border-[var(--color-border)] px-2 pt-2.5 text-[10px] leading-4 text-[var(--color-muted)]">
+          Local-first preferences · Saved on this device
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-[#ebe8e2] px-6 py-4">
-          <div>
+      <div className="flex min-w-0 flex-1 flex-col bg-[var(--color-panel)]">
+        <header className="flex items-center justify-between border-b border-[var(--color-border)] px-6 py-4">
+          <div className="min-w-0">
             <h2 className="text-sm font-bold text-[var(--color-ink)]">
               {sections.find((item) => item.id === section)?.title}
             </h2>
+            <p className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]">
+              {sections.find((item) => item.id === section)?.description}
+            </p>
           </div>
           <button
             type="button"
             onClick={requestClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#f3f2ee] hover:text-slate-700"
+            className="rounded-lg p-1.5 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             aria-label="Close settings"
           >
             <X className="h-4 w-4" />
@@ -3280,28 +3422,25 @@ function SettingsModal({
                   </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onRequestExit}
-                className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Exit Noesis
-              </button>
             </>
           )}
 
           {section === "shortcuts" && (
             <section className="space-y-2">
-              <p className="text-[11px] leading-5 text-slate-600">
+              <p className="text-[11px] leading-5 text-[var(--color-muted)]">
                 Shortcuts work when you are not typing in a field.
               </p>
               {[
-                ["F11", "Toggle fullscreen"],
+                ["Ctrl + J", "Show or hide the Tutor"],
+                ["Ctrl + Shift + J", "Toggle expanded Tutor (new chat / close)"],
+                ["Ctrl + 1–5", "Switch between Dashboard, Calendar, Curriculum, Workspace, Excalidraw"],
                 ["Ctrl + \\", "Show or hide the sidebar"],
+                ["Ctrl + Shift + D", "Toggle light / dark mode"],
                 ["Ctrl + N", "Create a workspace"],
+                ["Ctrl + Shift + V", "Open Document Vault"],
+                ["Ctrl + Shift + A", "Open Archive"],
                 ["Ctrl + ,", "Open settings"],
-                ["Ctrl + Shift + F", "Toggle fullscreen"],
+                ["F11 / Ctrl + Shift + F", "Toggle fullscreen"],
                 ["Ctrl + Z", "Undo the last workspace edit"],
                 ["Ctrl + Y / Ctrl + Shift + Z", "Redo a workspace edit"],
                 ["Esc", "Close the topmost popup or dialog"],
@@ -3310,12 +3449,12 @@ function SettingsModal({
               ].map(([shortcut, action]) => (
                 <div
                   key={shortcut}
-                  className="flex items-center justify-between gap-4 rounded-lg border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-2.5"
+                  className="flex items-center justify-between gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2.5"
                 >
-                  <kbd className="rounded-md border border-[#dedfdc] bg-white px-2 py-1 font-mono text-[10px] font-semibold text-slate-700">
+                  <kbd className="shrink-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 font-mono text-[10px] font-semibold text-[var(--color-ink)]">
                     {shortcut}
                   </kbd>
-                  <span className="text-right text-[11px] text-slate-600">
+                  <span className="text-right text-[11px] text-[var(--color-muted)]">
                     {action}
                   </span>
                 </div>

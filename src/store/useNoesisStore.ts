@@ -103,6 +103,7 @@ import type {
 export type ActiveModal =
   | "none"
   | "settings"
+  | "archive"
   | "vault"
   | "review"
   | "diagnostic"
@@ -801,9 +802,6 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
   },
 
   restoreArchivedConceptNode: async (workspaceId, nodeId) => {
-    if (get().activeWorkspaceId !== workspaceId) {
-      throw new Error("Open the concept's workspace before restoring it.");
-    }
     await restoreArchivedConceptNodeRecord(workspaceId, nodeId);
     const { nodes, edges } = await getWorkspaceGraph(workspaceId);
     const graphState = recomputeGraphState(nodes, edges);
@@ -815,6 +813,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
         ? computeSugiyamaLayout(graphState.updatedNodes, edges)
         : graphState.updatedNodes;
     await updateGraphNodeState(positionedNodes);
+    if (get().activeWorkspaceId !== workspaceId) return;
     const dueCards = await getDueFlashcards(workspaceId);
     const preferences = get().preferences;
     const remainingReviews =

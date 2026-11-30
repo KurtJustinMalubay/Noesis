@@ -278,6 +278,31 @@ export async function listArchivedConceptNodes(
   );
 }
 
+export interface ArchivedConceptNodeWithWorkspace {
+  node: GraphNode;
+  workspaceTitle: string;
+}
+
+export async function listAllArchivedConceptNodes(): Promise<
+  ArchivedConceptNodeWithWorkspace[]
+> {
+  const db = await getDb();
+  const rows = await db.select<
+    Array<GraphNode & { workspace_title: string }>
+  >(
+    `SELECT n.*, w.title AS workspace_title
+     FROM nodes n
+     INNER JOIN workspaces w ON w.id = n.workspace_id
+     WHERE n.archived_at IS NOT NULL
+       AND w.archived_at IS NULL
+     ORDER BY n.archived_at DESC, n.title COLLATE NOCASE ASC`
+  );
+  return rows.map(({ workspace_title, ...node }) => ({
+    node,
+    workspaceTitle: workspace_title,
+  }));
+}
+
 export async function restoreArchivedConceptNode(
   workspaceId: string,
   nodeId: string

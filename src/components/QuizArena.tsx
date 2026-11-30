@@ -525,13 +525,26 @@ export function QuizArena({
               aria-expanded={isOverviewOpen}
               aria-label={`${isOverviewOpen ? "Hide" : "Show"} item overview`}
               title={`${isOverviewOpen ? "Hide" : "Show"} item overview`}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+              className="group/overview inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none"
             >
-              {isOverviewOpen ? (
-                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-              )}
+              <span className="relative h-4 w-4">
+                <PanelLeftClose
+                  className={`absolute inset-0 h-4 w-4 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
+                    isOverviewOpen
+                      ? "translate-x-0 opacity-100 group-hover/overview:-translate-x-px"
+                      : "-translate-x-1 opacity-0"
+                  }`}
+                  aria-hidden="true"
+                />
+                <PanelLeftOpen
+                  className={`absolute inset-0 h-4 w-4 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
+                    isOverviewOpen
+                      ? "translate-x-px opacity-0"
+                      : "translate-x-0 opacity-100 group-hover/overview:translate-x-px"
+                  }`}
+                  aria-hidden="true"
+                />
+              </span>
               Overview
             </button>
             {hasQuestionNavigation && (
@@ -542,13 +555,26 @@ export function QuizArena({
                 aria-expanded={isQuestionNavOpen}
                 aria-label={`${isQuestionNavOpen ? "Hide" : "Show"} item navigation`}
                 title={`${isQuestionNavOpen ? "Hide" : "Show"} item navigation`}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+                className="group/items inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none"
               >
-                {isQuestionNavOpen ? (
-                  <PanelRightClose className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
-                )}
+                <span className="relative h-4 w-4">
+                  <PanelRightClose
+                    className={`absolute inset-0 h-4 w-4 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
+                      isQuestionNavOpen
+                        ? "translate-x-0 opacity-100 group-hover/items:translate-x-px"
+                        : "translate-x-px opacity-0"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <PanelRightOpen
+                    className={`absolute inset-0 h-4 w-4 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
+                      isQuestionNavOpen
+                        ? "-translate-x-px opacity-0"
+                        : "translate-x-0 opacity-100 group-hover/items:-translate-x-px"
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
                 Items
               </button>
             )}

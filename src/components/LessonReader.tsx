@@ -7,6 +7,7 @@ import {
 import {
   Award,
   BookOpen,
+  Bot,
   CheckCircle2,
   FileText,
   GraduationCap,
@@ -14,9 +15,9 @@ import {
   LocateFixed,
   Maximize2,
   Minimize2,
+  PanelRightClose,
   Plus,
   RefreshCw,
-  Shapes,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -24,6 +25,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { ExcalidrawIcon } from "./ui/ExcalidrawIcon";
 import {
   isTtsSupported,
   speakWithAppVoice,
@@ -57,7 +59,6 @@ import {
   type LessonMedia,
 } from "./ui/LessonMediaViewer";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
-import { DrawerChevronIcon } from "./DrawerChevronIcon";
 
 const EXAMPLE_TOOLS: Array<{ id: WorkedExampleTool; label: string }> = [
   { id: "mermaid", label: "Mermaid Diagram / Automata Graph" },
@@ -106,6 +107,7 @@ interface LessonReaderProps {
   onRequestCompletion: (nodeId: string) => void;
   onStartDiagnostic: (nodeId: string) => void;
   onOpenVisualBoard?: (node: GraphNode) => Promise<void>;
+  onOpenTutor?: () => void;
   onToast: (message: string) => void;
 }
 
@@ -129,6 +131,7 @@ export function LessonReader({
   onRequestCompletion,
   onStartDiagnostic,
   onOpenVisualBoard,
+  onOpenTutor,
   onToast,
 }: LessonReaderProps) {
   const [isRendered, setIsRendered] = useState(isOpen);
@@ -635,6 +638,23 @@ export function LessonReader({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {onOpenTutor && (
+              <button
+                type="button"
+                onClick={onOpenTutor}
+                aria-label={companionOpen ? "Tutor is open" : "Open tutor"}
+                aria-pressed={companionOpen}
+                title={companionOpen ? "Tutor is open" : "Ask the tutor about this lesson"}
+                className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
+                  companionOpen
+                    ? "bg-[var(--color-accent)] text-white shadow-sm"
+                    : "bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white"
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Tutor</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsExpanded((expanded) => !expanded)}
@@ -656,10 +676,7 @@ export function LessonReader({
               aria-label="Close lesson"
               title="Collapse lesson"
             >
-              <DrawerChevronIcon
-                direction="right"
-                className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-0.5"
-              />
+              <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -752,7 +769,7 @@ export function LessonReader({
                 aria-label="Open or create this lesson's visual board"
                 title="Open or create this lesson's visual board"
               >
-                <Shapes className="h-3.5 w-3.5" />
+                <ExcalidrawIcon className="h-3.5 w-3.5" />
                 <span>Visual board</span>
               </button>
             )}
