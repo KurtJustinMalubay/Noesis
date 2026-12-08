@@ -632,9 +632,9 @@ export function TutorDrawer({
     ...(onSlashAction
       ? [
           {
-            command: "/workspace",
+            command: "/study-space",
             takesArg: true,
-            description: "Create a new workspace (optional topic)",
+            description: "Create a new study space (optional topic)",
             icon: FolderPlus,
           },
           {
@@ -1146,7 +1146,9 @@ export function TutorDrawer({
     const prompt = input.trim();
     if (!prompt) return;
 
-    const workspaceMatch = prompt.match(/^\/workspace(?:\s+([\s\S]*))?$/i);
+    const workspaceMatch = prompt.match(
+      /^\/(?:study-space|workspace)(?:\s+([\s\S]*))?$/i
+    );
     if (workspaceMatch && onSlashAction) {
       setInput("");
       onSlashAction("new_workspace", workspaceMatch[1]?.trim() || undefined);

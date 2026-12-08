@@ -442,9 +442,9 @@ export function CurriculumTreeDagView({
   ): Promise<string> => {
     if (!selectedTree) throw new Error("Select a curriculum map first.");
     const workspace = workspaces.find((item) => item.id === workspaceId);
-    if (!workspace) throw new Error("The selected workspace is no longer available.");
+    if (!workspace) throw new Error("The selected study space is no longer available.");
     if (linkedWorkspaceIds.has(workspaceId)) {
-      throw new Error("This workspace is already in the curriculum map.");
+      throw new Error("This study space is already in the curriculum map.");
     }
 
     const id = crypto.randomUUID();
@@ -890,7 +890,7 @@ export function CurriculumTreeDagView({
                                 className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95"
                               >
                                 <Plus className="h-3.5 w-3.5" />
-                                Create workspace
+                                Create study space
                               </button>
                               {linkableWorkspaces.length > 0 && (
                                 <form
@@ -904,11 +904,11 @@ export function CurriculumTreeDagView({
                                     onChange={(event) =>
                                       setWorkspaceToLink(event.target.value)
                                     }
-                                    aria-label="Workspace to link to this subject"
+                                    aria-label="Study space to link to this subject"
                                     className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 text-[10px] text-[var(--color-ink)] outline-none focus:border-[var(--color-border-strong)]"
                                   >
                                     <option value="">
-                                      Link existing workspace…
+                                      Link existing study space…
                                     </option>
                                     {linkableWorkspaces.map((workspace) => (
                                       <option

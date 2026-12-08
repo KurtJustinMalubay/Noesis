@@ -386,7 +386,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       (item) => item.id === workspaceId && item.archived_at === null
     );
     if (!workspace) {
-      throw new Error("The workspace is archived or no longer available.");
+      throw new Error("The study space is archived or no longer available.");
     }
     const requestGeneration = ++workspaceSelectionGeneration;
     if (get().activeWorkspaceId === workspaceId) return;
@@ -431,7 +431,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
   createManualWorkspace: async (title, rootDomain) => {
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      throw new Error("Workspace name is required.");
+      throw new Error("Study space name is required.");
     }
 
     const now = Date.now();
@@ -451,7 +451,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       activeModal: "none",
     });
     await get().selectWorkspace(workspace.id);
-    get().showToast(`Workspace "${workspace.title}" created.`);
+    get().showToast(`Study space "${workspace.title}" created.`);
   },
 
   generateNewCurriculum: async (topicPrompt, sourceDocument) => {
@@ -489,7 +489,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
         curriculumProgress: null,
       });
       get().showToast(
-        `Generated workspace with ${nodes.length} concepts: "${workspace.title}"`
+        `Generated study space with ${nodes.length} concepts: "${workspace.title}"`
       );
       return true;
     } catch (error) {
@@ -517,7 +517,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
   archiveWorkspace: async (workspaceId: string) => {
     const workspace = get().workspaces.find((item) => item.id === workspaceId);
     if (!workspace) {
-      throw new Error("The workspace is no longer available to archive.");
+      throw new Error("The study space is no longer available to archive.");
     }
     const archivedAt = Date.now();
     await archiveWorkspaceRecord(workspaceId, archivedAt);
@@ -587,7 +587,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       (item) => item.id === workspaceId
     );
     if (!workspace) {
-      throw new Error("The archived workspace is no longer available.");
+      throw new Error("The archived study space is no longer available.");
     }
     await restoreWorkspaceRecord(workspaceId);
     const workspaceProgress = await getWorkspaceProgressSummaries();
@@ -747,7 +747,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     const workspaceId = get().activeWorkspaceId;
     const workspace = get().workspaces.find((item) => item.id === workspaceId);
     if (!workspaceId || !workspace) {
-      throw new Error("Select a workspace before adding a concept.");
+      throw new Error("Select a study space before adding a concept.");
     }
     const previousSnapshot = createGraphSnapshot(
       workspaceId,
@@ -797,7 +797,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     const cleanTitle = title.trim();
     if (!cleanTitle) throw new Error("Concept title is required.");
     const workspaceId = get().activeWorkspaceId;
-    if (!workspaceId) throw new Error("Select a workspace first.");
+    if (!workspaceId) throw new Error("Select a study space first.");
     const previousSnapshot = createGraphSnapshot(
       workspaceId,
       get().nodes,
@@ -901,7 +901,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
 
   connectConceptNodes: async (sourceId, targetId) => {
     const workspaceId = get().activeWorkspaceId;
-    if (!workspaceId) throw new Error("Select a workspace first.");
+    if (!workspaceId) throw new Error("Select a study space first.");
     const { nodes, edges } = get();
     const previousSnapshot = createGraphSnapshot(
       workspaceId,
@@ -917,7 +917,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       !nodes.some((node) => node.id === sourceId) ||
       !nodes.some((node) => node.id === targetId)
     ) {
-      throw new Error("Both concepts must be in the active workspace.");
+      throw new Error("Both concepts must be in the active study space.");
     }
     if (
       edges.some(
@@ -1775,7 +1775,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     }
     const node = get().nodes.find((item) => item.id === nodeId);
     if (!node || node.workspace_id !== get().activeWorkspaceId) {
-      throw new Error("Choose a lesson in the active workspace.");
+      throw new Error("Choose a lesson in the active study space.");
     }
 
     const card = {
@@ -1822,7 +1822,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
         item.workspace_id === get().activeWorkspaceId
     );
     if (!node) {
-      throw new Error("This flashcard is no longer in the active workspace.");
+      throw new Error("This flashcard is no longer in the active study space.");
     }
 
     const updatedCard = { ...card, front: front.trim(), back: back.trim() };

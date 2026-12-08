@@ -120,7 +120,7 @@ export function parseStudyPlanResponse(
         !allowedWorkspaceIds.has(workspaceId))
     ) {
       throw new Error(
-        `Study plan event ${index + 1} links to an unknown workspace.`
+        `Study plan event ${index + 1} links to an unknown study space.`
       );
     }
     if (

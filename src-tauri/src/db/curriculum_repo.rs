@@ -120,7 +120,7 @@ pub async fn remove_curriculum_tree_and_linked_workspaces(
                 .collect::<Vec<_>>()
                 .join(", ");
             return Err(format!(
-                "Archive linked workspace{} {} before permanently deleting them.",
+                "Archive linked study space{} {} before permanently deleting them.",
                 if unarchived.len() == 1 { "" } else { "s" },
                 titles
             ));
@@ -149,7 +149,7 @@ pub async fn remove_curriculum_tree_and_linked_workspaces(
             .map_err(|error| error.to_string())?;
             if deleted_workspace.rows_affected() == 0 {
                 return Err(
-                    "A linked workspace could not be permanently deleted because it is no longer archived."
+                    "A linked study space could not be permanently deleted because it is no longer archived."
                         .to_string(),
                 );
             }
@@ -339,7 +339,7 @@ mod tests {
                 .expect_err("active linked workspaces must block permanent deletion")
                 .to_string();
             assert!(
-                active_delete_error.contains("Archive linked workspace"),
+                active_delete_error.contains("Archive linked study space"),
                 "active workspace deletion should explain the archive requirement"
             );
             sqlx::query("UPDATE workspaces SET archived_at = 1 WHERE id = 'workspace-1'")

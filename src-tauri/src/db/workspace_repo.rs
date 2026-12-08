@@ -23,7 +23,7 @@ pub async fn persist_generated_workspace(
         })
     {
         return Err(AppError::validation(
-            "The generated workspace graph is inconsistent.",
+            "The generated study space graph is inconsistent.",
         ));
     }
 
@@ -86,14 +86,14 @@ pub async fn persist_generated_workspace(
     if let Err(error) = save_result {
         return Err(rollback_transaction(
             transaction,
-            "Could not save generated workspace",
+            "Could not save generated study space",
             error.to_string(),
         )
         .await);
     }
 
     transaction.commit().await.map_err(|error| {
-        AppError::database(format!("Could not commit generated workspace: {error}"))
+        AppError::database(format!("Could not commit generated study space: {error}"))
     })
 }
 
@@ -119,16 +119,15 @@ pub async fn remove_generated_workspace(pool: &SqlitePool, workspace_id: &str) -
     if let Err(error) = delete_result {
         return Err(rollback_transaction(
             transaction,
-            "Could not remove cancelled workspace",
+            "Could not remove cancelled study space",
             error.to_string(),
         )
         .await);
     }
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| AppError::database(format!("Could not commit workspace cleanup: {error}")))
+    transaction.commit().await.map_err(|error| {
+        AppError::database(format!("Could not commit study space cleanup: {error}"))
+    })
 }
 
 pub async fn restore_workspace_graph_snapshot_transaction(
@@ -151,7 +150,7 @@ pub async fn restore_workspace_graph_snapshot_transaction(
         })
     {
         return Err(AppError::validation(
-            "The workspace graph snapshot is inconsistent.",
+            "The study space graph snapshot is inconsistent.",
         ));
     }
 
@@ -170,7 +169,7 @@ pub async fn restore_workspace_graph_snapshot_transaction(
                 if let Some(existing_workspace) = existing_workspace {
                     if existing_workspace != workspace_id {
                         return Err(
-                            "A concept in the history is no longer available in this workspace."
+                            "A concept in the history is no longer available in this study space."
                                 .to_string(),
                         );
                     }
@@ -286,19 +285,24 @@ pub async fn restore_workspace_graph_snapshot_transaction(
                 .await
                 .map_err(|error| error.to_string())?;
         if updated_workspace.rows_affected() == 0 {
-            return Err("The workspace is no longer available.".to_string());
+            return Err("The study space is no longer available.".to_string());
         }
         Ok(())
     }
     .await;
 
     if let Err(error) = result {
-        return Err(
-            rollback_transaction(transaction, "Could not restore workspace graph", error).await,
-        );
+        return Err(rollback_transaction(
+            transaction,
+            "Could not restore study space graph",
+            error,
+        )
+        .await);
     }
     transaction.commit().await.map_err(|error| {
-        AppError::database(format!("Could not commit workspace graph restore: {error}"))
+        AppError::database(format!(
+            "Could not commit study space graph restore: {error}"
+        ))
     })
 }
 

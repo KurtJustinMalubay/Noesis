@@ -830,7 +830,7 @@ export function DagCanvas({
       editor?.mode === "add" &&
       isAddingExistingWorkspace;
     if (addExistingWorkspace && !existingWorkspaceId) {
-      onToast("Choose an existing workspace to add to this curriculum map.");
+      onToast("Choose an existing study space to add to this curriculum map.");
       return;
     }
     if (!addExistingWorkspace && !editorTitle.trim()) {
@@ -843,7 +843,7 @@ export function DagCanvas({
         if (addExistingWorkspace) {
           if (!onAddExistingWorkspace) {
             throw new Error(
-              "Adding an existing workspace is not available in this canvas."
+              "Adding an existing study space is not available in this canvas."
             );
           }
           await onAddExistingWorkspace(
@@ -1600,8 +1600,8 @@ export function DagCanvas({
               : `${prerequisiteCount} prereq${prerequisiteCount === 1 ? "" : "s"}`;
           const progressLabel = nodeKind === "subject"
             ? node.is_hydrated
-              ? "Workspace created"
-              : "Workspace not linked"
+              ? "Study space created"
+              : "Study space not linked"
             : isMastered
             ? "Mastered"
             : isInProgress
@@ -1700,7 +1700,7 @@ export function DagCanvas({
                       node.is_hydrated ? (
                         <CheckCircle2
                           className="h-4 w-4 text-[var(--color-success)]"
-                          aria-label="Workspace created"
+                          aria-label="Study space created"
                         />
                       ) : (
                         <Layers className="h-4 w-4" />
@@ -1721,11 +1721,11 @@ export function DagCanvas({
                   {nodeKind === "subject" && node.is_hydrated ? (
                     <span
                       className="inline-flex min-w-0 items-center gap-1 truncate rounded-full border border-[var(--color-border)] bg-[var(--color-success-soft)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-success)]"
-                      aria-label="Workspace created for this subject"
-                      title="This subject already has a workspace"
+                      aria-label="Study space created for this subject"
+                      title="This subject already has a study space"
                     >
                       <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      <span className="truncate">Workspace created</span>
+                      <span className="truncate">Study space created</span>
                     </span>
                   ) : (
                     <span className="truncate text-[var(--color-muted)]">
@@ -1957,7 +1957,7 @@ export function DagCanvas({
                       : "text-[var(--color-muted)]"
                   }`}
                 >
-                  Existing workspace
+                  Existing study space
                 </button>
               </div>
             )}
@@ -1965,7 +1965,7 @@ export function DagCanvas({
           editor.mode === "add" &&
           isAddingExistingWorkspace ? (
             <label className="block text-[10px] font-medium text-[var(--color-muted)]">
-              Workspace not yet in this map
+              Study space not yet in this map
               <select
                 autoFocus
                 required
@@ -1976,7 +1976,7 @@ export function DagCanvas({
                 className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-canvas)] px-2.5 py-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
               >
                 <option value="" disabled>
-                  Select workspace
+                  Select study space
                 </option>
                 {existingWorkspaces.map((workspace) => (
                   <option key={workspace.id} value={workspace.id}>
@@ -2033,7 +2033,7 @@ export function DagCanvas({
                 ? "Saving…"
                 : editor.mode === "add"
                   ? isAddingExistingWorkspace
-                    ? "Add workspace"
+                    ? "Add study space"
                     : `Create ${nodeKind === "subject" ? "Subject" : "Node"}`
                   : "Save Changes"}
             </button>
@@ -2048,8 +2048,8 @@ export function DagCanvas({
           itemName={confirmDeleteNode.title}
           description={
             nodeKind === "subject"
-              ? "This removes the subject from this curriculum map and deletes its prerequisite connections. Its linked workspace will not be deleted."
-              : "This removes the concept from the active graph but keeps its lesson, quiz, flashcards, worked examples, and prerequisite connections in this workspace’s Archive. Restore it later or permanently delete it from Archive."
+              ? "This removes the subject from this curriculum map and deletes its prerequisite connections. Its linked study space will not be deleted."
+              : "This removes the concept from the active graph but keeps its lesson, quiz, flashcards, worked examples, and prerequisite connections in this study space’s Archive. Restore it later or permanently delete it from Archive."
           }
           impactItems={[
             {
@@ -2061,7 +2061,7 @@ export function DagCanvas({
               ).length,
             },
             {
-              label: nodeKind === "subject" ? "Linked workspace" : "Hydrated lesson",
+              label: nodeKind === "subject" ? "Linked study space" : "Hydrated lesson",
               value: confirmDeleteNode.is_hydrated === 1 ? "Yes" : "No",
             },
           ]}
@@ -2088,7 +2088,7 @@ export function DagCanvas({
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
           <div className="pointer-events-auto max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 text-center shadow-[var(--shadow-popover)] backdrop-blur">
             <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-              {nodeKind === "subject" ? "Blank curriculum map" : "Blank workspace"}
+              {nodeKind === "subject" ? "Blank curriculum map" : "Blank study space"}
             </p>
             <h2 className="mt-2 text-base font-semibold text-[var(--color-ink)]">
               {nodeKind === "subject" ? "Add your first subject" : "Add your first concept"}

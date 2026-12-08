@@ -1,8 +1,8 @@
-# Noesis v1.6.0
+# Noesis v1.6.1
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
-and reviewing with spaced repetition. Workspace data, documents, and their
+and reviewing with spaced repetition. Study space data, documents, and their
 full-text search index are stored locally in SQLite with FTS5.
 
 ## Features
@@ -10,11 +10,11 @@ full-text search index are stored locally in SQLite with FTS5.
 - **Dual-mode prerequisite DAG:** Auto-Layout organizes concepts into
   prerequisite layers; Free Place lets you arrange nodes and author concepts
   and dependency edges on an open canvas.
-- **Workspace tools:** Enable built-in tools in **Settings → Plugins**. The
-  first tool is Excalidraw, with locally saved boards scoped to a workspace or
+- **Study space tools:** Enable built-in tools in **Settings → Plugins**. The
+  first tool is Excalidraw, with locally saved boards scoped to a study space or
   an individual concept. Open a concept's existing board or create an editable
-  board from its lesson diagram, with workspace-area fullscreen that retains
-  app navigation and app-matched dark mode.
+  board from its lesson diagram, with fullscreen drawing that retains app
+  navigation and app-matched dark mode.
 - **Local Document Vault:** Import PDF, Markdown, and TXT notes, index them
   locally with SQLite FTS5, and search them with debounced filtering.
 - **AI lessons and worked examples:** Generate focused lessons with KaTeX
@@ -32,8 +32,8 @@ full-text search index are stored locally in SQLite with FTS5.
   recall.
 - **Study calendar and speech:** Plan study sessions and reminders, and listen
   to lessons using system voices or optional locally downloaded Kokoro voices.
-- **Recoverable Archive:** Move whole workspaces out of Recent or archive
-  individual concepts within a workspace; restore them later or permanently
+- **Recoverable Archive:** Move whole study spaces out of Recent or archive
+  individual concepts within a study space; restore them later or permanently
   delete them from their archive.
 - **Gemini and local AI:** Use Google Gemini or an OpenAI-compatible local
   server such as Ollama, LM Studio, or Foundry Local.

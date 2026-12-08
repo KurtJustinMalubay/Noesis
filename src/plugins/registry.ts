@@ -10,7 +10,7 @@ export const BUILT_IN_PLUGINS = [
     id: EXCALIDRAW_PLUGIN_ID,
     name: "Excalidraw",
     description:
-      "Create visual boards for a workspace or individual concept nodes.",
+      "Create visual boards for a study space or individual concept nodes.",
     defaultEnabled: true,
   },
   {

@@ -464,7 +464,7 @@ export function ExcalidrawWorkspace({
   const renderBoardRow = (board: PluginBoard) => {
     const subtitle =
       board.node_title ??
-      (board.node_id === null ? "Workspace board" : "Deleted concept");
+      (board.node_id === null ? "Study space board" : "Deleted concept");
     const isPinned = board.pinned_at !== null;
     return (
       <SidebarRecentRow
@@ -597,7 +597,7 @@ export function ExcalidrawWorkspace({
           ) : (
             <div className="flex h-full flex-col items-center justify-center p-8 text-center">
               <Shapes className="h-8 w-8 text-[var(--color-muted)]" />
-              <p className="mt-3 text-sm font-semibold">Your visual workspace</p>
+              <p className="mt-3 text-sm font-semibold">Your visual study space</p>
               <p className="mt-1 max-w-xs text-[11px] leading-5 text-[var(--color-muted)]">
                 Create a board for any concept to sketch diagrams and visual notes.
               </p>
@@ -643,7 +643,7 @@ export function ExcalidrawWorkspace({
                 </p>
                 {nodes.length === 0 ? (
                   <p className="mt-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]">
-                    No concepts in this workspace yet.
+                    No concepts in this study space yet.
                   </p>
                 ) : (
                   <div

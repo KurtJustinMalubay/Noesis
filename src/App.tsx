@@ -337,7 +337,7 @@ function MainApp() {
     const timer = window.setTimeout(() => {
       void store.refreshWorkspaces().catch((error) =>
         store.showToast(
-          `Could not refresh workspace recents: ${
+          `Could not refresh study space recents: ${
             error instanceof Error ? error.message : String(error)
           }`
         )
@@ -801,7 +801,7 @@ function MainApp() {
     await linkCurriculumTreeWorkspace(node.tree_id, node.id, workspaceId);
     pendingCurriculumNodeRef.current = null;
     setNewWorkspacePrompt("");
-    store.showToast(`Linked "${node.title}" to its new workspace.`);
+    store.showToast(`Linked "${node.title}" to its new study space.`);
   };
 
   useEffect(() => {
@@ -1718,7 +1718,7 @@ function MainApp() {
                     ) : (
                       <div className="view-crossfade flex flex-1 items-center justify-center p-8 text-center">
                         <p className="max-w-sm text-xs leading-5 text-[var(--color-muted)]">
-                          Select or create a workspace before opening Excalidraw boards.
+                          Select or create a study space before opening Excalidraw boards.
                         </p>
                       </div>
                     )
@@ -1736,10 +1736,10 @@ function MainApp() {
                       ) : (
                         <>
                           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                            Workspace
+                            Study Space
                           </p>
                           <h2 className="mt-3 text-xl font-semibold tracking-tight">
-                            No workspace selected
+                            No study space selected
                           </h2>
                           <div className="mt-5 flex items-center gap-2">
                             <button
@@ -1747,7 +1747,7 @@ function MainApp() {
                               onClick={() => store.setActiveModal("new_workspace")}
                               className="rounded-lg bg-[var(--color-accent-button)] px-4 py-2.5 text-xs font-semibold text-white transition hover:brightness-95"
                             >
-                              Create workspace
+                              Create study space
                             </button>
                             <button
                               type="button"
@@ -1770,7 +1770,7 @@ function MainApp() {
                         title={activeWorkspace.title}
                         masteredCount={activeWorkspaceMasteredCount}
                         totalCount={store.nodes.length}
-                        label="Workspace"
+                        label="Study Space"
                       />
                       {isGuideOpen && store.nodes.length === 0 ? (
                         <GuideDagPreview

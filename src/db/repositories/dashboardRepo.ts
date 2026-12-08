@@ -338,7 +338,7 @@ export function buildDashboardContextSummary(
       : `${reviewsCompletedToday}`;
   const lines: string[] = [
     "Study Dashboard Overview:",
-    `- Workspaces: ${totals.workspaceCount} active; Curriculum maps: ${totals.curriculumCount}`,
+    `- Study spaces: ${totals.workspaceCount} active; Curriculum maps: ${totals.curriculumCount}`,
     `- Concepts: ${totals.masteredCount}/${totals.nodeCount} mastered (${masteryPct}%), ${totals.inProgressCount} in progress, ${totals.unlockedCount} ready to study, ${totals.lockedCount} locked`,
     `- Flashcards: ${totals.dueFlashcardCount} due now (${totals.flashcardCount} total); reviews today: ${reviewGoal}`,
     totals.averageQuizScore !== null
@@ -358,7 +358,7 @@ export function buildDashboardContextSummary(
   }
 
   if (workspaces.length > 0) {
-    lines.push("Active workspaces:");
+    lines.push("Active study spaces:");
     for (const ws of workspaces.slice(0, 5)) {
       lines.push(
         `  - ${ws.title}: ${ws.masteredCount}/${ws.nodeCount} mastered, ${ws.dueFlashcardCount} due cards`

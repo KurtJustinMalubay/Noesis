@@ -130,9 +130,9 @@ export async function generateCalendarStudyPlan({
   const basePrompt = [
     `Request: ${request.trim()}`,
     `Today's local date: ${today}`,
-    `Active workspaces: ${JSON.stringify(selectedWorkspaces)}`,
+    `Active study spaces: ${JSON.stringify(selectedWorkspaces)}`,
     `Create no more than ${maxEvents} useful calendar events. If no time range is specified, plan within the next 7 days. Do not schedule events in the past. Include an exam or deadline only when the request clearly mentions one; otherwise use study_session or todo. Spread study sessions across days and avoid duplicate events.`,
-    `Return eventType from ${JSON.stringify(CALENDAR_EVENT_TYPES)}. dueDate must be a real local calendar date in YYYY-MM-DD format. dueTime must be HH:MM or an empty string. Set notes to a short useful note or an empty string. Set workspaceId to an ID from the active workspace list or an empty string. Set quizId to an empty string because no quiz IDs were provided.`,
+    `Return eventType from ${JSON.stringify(CALENDAR_EVENT_TYPES)}. dueDate must be a real local calendar date in YYYY-MM-DD format. dueTime must be HH:MM or an empty string. Set notes to a short useful note or an empty string. Set workspaceId to an ID from the active study space list or an empty string. Set quizId to an empty string because no quiz IDs were provided.`,
   ].join("\n");
   let validationError = "";
 
@@ -146,7 +146,7 @@ export async function generateCalendarStudyPlan({
       temperature: attempt === 0 ? (isLocalModel ? 0.1 : 0.2) : 0,
       maxOutputTokens: outputTokenBudget,
       systemInstruction:
-        "Create a practical, concise study calendar plan. Return only the required JSON object. Use only the supplied workspace IDs. Keep event titles short and notes to one sentence. Do not invent exams, deadlines, quiz IDs, or facts about the learner.",
+        "Create a practical, concise study calendar plan. Return only the required JSON object. Use only the supplied study space IDs. Keep event titles short and notes to one sentence. Do not invent exams, deadlines, quiz IDs, or facts about the learner.",
       userPrompt:
         attempt === 0
           ? basePrompt

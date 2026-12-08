@@ -69,10 +69,10 @@ export function NewWorkspaceModal({
       if (!topic.trim() && !sourceDocument) return;
       const goal =
         topic.trim() ||
-        `Create a workspace based on ${sourceDocument?.name ?? "the uploaded document"}`;
+        `Create a study space based on ${sourceDocument?.name ?? "the uploaded document"}`;
       await onGenerate(goal, sourceDocument ?? undefined);
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not create workspace."));
+      onToast(toUserErrorMessage(err, "Could not create study space."));
     }
   };
 
@@ -93,7 +93,7 @@ export function NewWorkspaceModal({
         text: result.extractedText,
       });
       await onRefreshDocuments();
-      onToast(`Loaded ${result.document.file_name} for workspace generation.`);
+      onToast(`Loaded ${result.document.file_name} for study space generation.`);
     } catch (err) {
       onToast(toUserErrorMessage(err, "Could not import document."));
     } finally {
@@ -105,20 +105,20 @@ export function NewWorkspaceModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="create-workspace-title"
+      aria-labelledby="create-study-space-title"
       className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)]"
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-bold text-[var(--color-ink)]">
           <Layers className="h-4 w-4 text-[var(--color-accent)]" />
-          <span id="create-workspace-title">New workspace</span>
+          <span id="create-study-space-title">New study space</span>
         </div>
         <button
           type="button"
           disabled={isGenerating && progress?.phase === "Saving curriculum…"}
           onClick={handleClose}
           className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-40"
-          aria-label="Close create workspace dialog"
+          aria-label="Close create study space dialog"
         >
           <X className="h-4 w-4" />
         </button>
@@ -127,7 +127,7 @@ export function NewWorkspaceModal({
         <div
           className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--color-panel-subtle)] p-1"
           role="group"
-          aria-label="Workspace creation method"
+          aria-label="Study space creation method"
         >
           <button
             type="button"
@@ -189,7 +189,7 @@ export function NewWorkspaceModal({
         {creationMode === "manual" ? (
           <div className="space-y-3">
             <label className="block text-xs font-semibold text-[var(--color-ink)]">
-              Workspace name
+              Study space name
               <input
                 autoFocus
                 value={workspaceTitle}
@@ -275,10 +275,10 @@ export function NewWorkspaceModal({
             className="flex items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 py-2 text-xs font-semibold text-white transition hover:brightness-95 disabled:opacity-50"
           >
             {isGenerating
-              ? "Generating workspace…"
+              ? "Generating study space…"
               : creationMode === "manual"
-                ? "Create workspace"
-                : "Generate workspace"}
+                ? "Create study space"
+                : "Generate study space"}
           </button>
         </div>
       </form>

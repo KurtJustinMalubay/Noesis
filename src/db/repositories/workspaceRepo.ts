@@ -56,7 +56,7 @@ export async function getWorkspaceDeletionSummary(
   );
   const summary = rows[0];
   if (!summary) {
-    throw new Error("Failed to retrieve the workspace deletion summary.");
+    throw new Error("Failed to retrieve the study space deletion summary.");
   }
   return summary;
 }
@@ -94,7 +94,7 @@ export async function setWorkspacePinned(
     ])
   );
   if (result.rowsAffected === 0) {
-    throw new Error("The workspace is no longer available to pin.");
+    throw new Error("The study space is no longer available to pin.");
   }
   return pinnedAt;
 }
@@ -150,7 +150,7 @@ export async function archiveWorkspace(
     )
   );
   if (result.rowsAffected === 0) {
-    throw new Error("The workspace could not be moved to Archive.");
+    throw new Error("The study space could not be moved to Archive.");
   }
 }
 
@@ -163,7 +163,7 @@ export async function restoreWorkspace(id: string): Promise<void> {
     )
   );
   if (result.rowsAffected === 0) {
-    throw new Error("The archived workspace could not be restored.");
+    throw new Error("The archived study space could not be restored.");
   }
 }
 
@@ -176,6 +176,6 @@ export async function permanentlyDeleteWorkspace(id: string): Promise<void> {
     )
   );
   if (result.rowsAffected === 0) {
-    throw new Error("The archived workspace no longer exists.");
+    throw new Error("The archived study space no longer exists.");
   }
 }

@@ -944,7 +944,7 @@ export default function StudyCalendarView({
                 <div className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-3.5">
                   <p className="font-serif text-sm text-[var(--color-ink)]">
                     {workspaceFilterId
-                      ? "No events for this workspace."
+                      ? "No events for this study space."
                       : "Nothing scheduled yet."}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
@@ -1061,7 +1061,7 @@ export default function StudyCalendarView({
                                     title={
                                       event.quizId
                                         ? "Open linked quiz"
-                                        : "Open linked workspace"
+                                        : "Open linked study space"
                                     }
                                   >
                                     {event.title}
@@ -1285,14 +1285,14 @@ export default function StudyCalendarView({
                       <span className="truncate">
                         {activeWorkspaces.find(
                           (workspace) => workspace.id === formWorkspaceId
-                        )?.title ?? "Workspace"}
+                        )?.title ?? "Study space"}
                       </span>
                       <ChevronDown size={11} className="shrink-0" />
                     </button>
                     {quickPopover === "workspace" && (
                       <div
                         role="dialog"
-                        aria-label="Choose workspace"
+                        aria-label="Choose study space"
                         className="absolute left-0 top-full z-30 mt-1.5 max-h-52 w-56 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
                       >
                         <button
@@ -1303,7 +1303,7 @@ export default function StudyCalendarView({
                           }}
                           className="w-full rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
                         >
-                          No workspace
+                          No study space
                         </button>
                         {activeWorkspaces.map((workspace) => (
                           <button
@@ -1501,7 +1501,7 @@ export default function StudyCalendarView({
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                  Workspace
+                  Study space
                 </span>
                 <span className="relative block">
                   <select
@@ -1509,7 +1509,7 @@ export default function StudyCalendarView({
                     onChange={(event) => handleWorkspaceChange(event.target.value)}
                     className="h-10 w-full appearance-none rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] pl-3 pr-8 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
                   >
-                    <option value="">No workspace</option>
+                    <option value="">No study space</option>
                     {activeWorkspaces.map((workspace) => (
                       <option key={workspace.id} value={workspace.id}>
                         {workspace.title}

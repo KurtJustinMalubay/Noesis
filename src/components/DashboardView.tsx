@@ -324,8 +324,8 @@ export function DashboardView({
             </div>
             <p className="mt-1 text-xs text-[var(--color-muted)]">
               {totals.workspaceCount > 0 || totals.curriculumCount > 0
-                ? `${totals.workspaceCount} active workspace${totals.workspaceCount === 1 ? "" : "s"} · ${totals.curriculumCount} curriculum map${totals.curriculumCount === 1 ? "" : "s"}`
-                : "Create a workspace or import study notes into your Document Vault to begin."}
+                ? `${totals.workspaceCount} active study space${totals.workspaceCount === 1 ? "" : "s"} · ${totals.curriculumCount} curriculum map${totals.curriculumCount === 1 ? "" : "s"}`
+                : "Create a study space or import study notes into your Document Vault to begin."}
             </p>
             {nextDeadline && onOpenCalendar && (
               <button
@@ -371,7 +371,7 @@ export function DashboardView({
                 onClick={onNewWorkspace}
                 className="flex items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 py-2.5 text-xs font-semibold text-white motion-safe:transition-[filter,opacity] motion-safe:duration-150 hover:brightness-95 motion-reduce:transition-none"
               >
-                Create first workspace
+                Create first study space
               </button>
             ) : null}
           </div>
@@ -386,7 +386,7 @@ export function DashboardView({
             hint={
               totals.nodeCount > 0
                 ? `${totals.masteredCount} mastered · ${totals.inProgressCount} in progress · ${totals.lockedCount} locked`
-                : "Create a workspace to map concepts"
+                : "Create a study space to map concepts"
             }
             actionLabel="Open graph"
             progress={totals.nodeCount > 0 ? masteryPercent : undefined}
@@ -558,7 +558,7 @@ export function DashboardView({
                         onClick={() =>
                           onOpenConcept(item.workspace_id, item.id)
                         }
-                        aria-label={`Study ${item.title}, ${isInProgress ? "in progress" : "ready"} in ${item.workspace_title}`}
+                        aria-label={`Study ${item.title}, ${isInProgress ? "in progress" : "ready"} in study space ${item.workspace_title}`}
                         className={`group flex w-full items-center justify-between gap-3 px-2 py-2.5 text-left ${TACTILE_CARD_CLASSES}`}
                       >
                         <span
@@ -615,7 +615,7 @@ export function DashboardView({
                       ? "Review flashcards"
                       : totals.nodeCount > 0
                         ? "Open Document Vault"
-                        : "Create workspace"}
+                        : "Create study space"}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -689,7 +689,7 @@ export function DashboardView({
               ) : (
                 <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3.5">
                   <p className="text-xs text-[var(--color-muted)]">
-                    Connect subjects into a multi-workspace curriculum roadmap.
+                    Connect study spaces into a curriculum roadmap.
                   </p>
                   <button
                     type="button"
@@ -704,7 +704,7 @@ export function DashboardView({
             </section>
           </div>
 
-          {/* Right: Workspaces & Recent Quizzes */}
+          {/* Right: Study Spaces & Recent Quizzes */}
           <div className="flex flex-col gap-5 lg:col-span-5">
             <section
               ref={workspacesRef}
@@ -713,7 +713,7 @@ export function DashboardView({
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                  Workspaces
+                  Study Spaces
                 </h3>
               </div>
               {workspaces.length > 0 ? (
@@ -814,17 +814,17 @@ export function DashboardView({
               ) : (
                 <div className="mt-3.5 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-5 text-center">
                   <p className="text-xs font-semibold text-[var(--color-ink)]">
-                    No active workspaces yet
+                    No active study spaces yet
                   </p>
                   <p className="mt-1 text-[11px] text-[var(--color-muted)]">
-                    Start a topic workspace to organize lessons and reviews.
+                    Start a study space to organize lessons and reviews.
                   </p>
                   <button
                     type="button"
                     onClick={onNewWorkspace}
                     className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 py-1.5 text-[11px] font-semibold text-white motion-safe:transition-[filter,transform] motion-safe:duration-150 hover:brightness-95 active:translate-y-[0.5px] motion-reduce:transition-none motion-reduce:transform-none"
                   >
-                    Create workspace
+                    Create study space
                     <ArrowRight className="h-3 w-3" />
                   </button>
                 </div>

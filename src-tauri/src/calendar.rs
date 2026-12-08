@@ -394,9 +394,9 @@ async fn resolve_event_workspace(
             .bind(workspace_id)
             .fetch_optional(pool)
             .await
-            .map_err(|error| format!("Could not validate calendar workspace: {error}"))?;
+            .map_err(|error| format!("Could not validate calendar study space: {error}"))?;
         if exists.is_none() {
-            return Err("The linked workspace does not exist.".to_string());
+            return Err("The linked study space does not exist.".to_string());
         }
     }
 
@@ -416,7 +416,7 @@ async fn resolve_event_workspace(
 
         if let Some(workspace_id) = event.workspace_id.as_deref() {
             if workspace_id != quiz_workspace {
-                return Err("The linked quiz belongs to a different workspace.".to_string());
+                return Err("The linked quiz belongs to a different study space.".to_string());
             }
         } else {
             event.workspace_id = Some(quiz_workspace);

@@ -418,12 +418,12 @@ export function WorkspaceSidebar({
       await onToggleWorkspacePin(workspace.id, pinned);
       onToast(
         pinned
-          ? `Pinned "${workspace.title}".`
-          : `Unpinned "${workspace.title}".`
+          ? `Pinned study space "${workspace.title}".`
+          : `Unpinned study space "${workspace.title}".`
       );
     } catch (error) {
-      console.error("Unable to update pinned workspace.", error);
-      onToast("Couldn't update the pinned workspace. Please try again.");
+      console.error("Unable to update pinned study space.", error);
+      onToast("Couldn't update the pinned study space. Please try again.");
     } finally {
       setUpdatingPinnedWorkspaceId(null);
     }
@@ -807,7 +807,7 @@ export function WorkspaceSidebar({
           <SidebarAction
             collapsed={collapsed}
             icon={Network}
-            label="Workspace"
+            label="Study Space"
             guide="workspace-tab"
             active={currentView === "graph"}
             ariaPressed={currentView === "graph"}
@@ -839,7 +839,7 @@ export function WorkspaceSidebar({
                 ? "Curriculum maps"
                 : isExcalidrawActive
                   ? "Boards"
-                  : "Workspaces"
+                  : "Study Spaces"
             }
           >
             {isCurriculumActive ? (
@@ -854,7 +854,7 @@ export function WorkspaceSidebar({
                 ? "Curriculum maps"
                 : isExcalidrawActive
                   ? "Boards"
-                  : "Workspaces"}
+                  : "Study Spaces"}
             </span>
           </div>
         )}
@@ -869,7 +869,7 @@ export function WorkspaceSidebar({
                   ? "New map"
                   : isExcalidrawActive
                     ? "New board"
-                    : "New workspace"
+                    : "New study space"
               }
               guide={
                 isCurriculumActive
@@ -943,8 +943,8 @@ export function WorkspaceSidebar({
                         ? "Search archived curriculum maps"
                         : "Search curriculum maps"
                       : showArchivedWorkspaces
-                        ? "Search archived workspaces"
-                        : "Search workspaces"
+                        ? "Search archived study spaces"
+                        : "Search study spaces"
                 }
                 placeholder={
                   isExcalidrawActive
@@ -955,7 +955,7 @@ export function WorkspaceSidebar({
                         : "Search curriculum maps"
                       : showArchivedWorkspaces
                         ? "Search archive"
-                        : "Search workspaces"
+                        : "Search study spaces"
                 }
                 className="min-w-0 flex-1 select-text bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
               />
@@ -1306,7 +1306,7 @@ export function WorkspaceSidebar({
                   {!collapsed && workspace.pinned_at !== null && (
                     <Pin
                       className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
-                      aria-label="Pinned; restoring returns this workspace to Pinned"
+                      aria-label="Pinned; restoring returns this study space to Pinned"
                     />
                   )}
                   {!collapsed && (
@@ -1327,7 +1327,7 @@ export function WorkspaceSidebar({
                       disabled={loadingWorkspaceAction !== null}
                       onClick={() => void restoreArchivedWorkspace(workspace)}
                       className="rounded p-1 text-[var(--color-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] disabled:opacity-50"
-                      title="Restore workspace"
+                      title="Restore study space"
                       aria-label={`Restore ${workspace.title}`}
                     >
                       {loadingWorkspaceAction?.id === workspace.id &&
@@ -1361,7 +1361,7 @@ export function WorkspaceSidebar({
             {!collapsed && filteredArchivedWorkspaces.length === 0 && (
               <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
                 {archivedWorkspaces.length
-                  ? "No archived workspaces match"
+                  ? "No archived study spaces match"
                   : "Archive is empty"}
               </p>
             )}
@@ -1381,12 +1381,12 @@ export function WorkspaceSidebar({
                     Opening{" "}
                     {workspaces.find(
                       (workspace) => workspace.id === loadingWorkspaceId
-                    )?.title ?? "workspace"}
+                    )?.title ?? "study space"}
                   </p>
                 )}
                 <div
                   role="progressbar"
-                  aria-label="Opening workspace"
+                  aria-label="Opening study space"
                   className="workspace-loading-track h-1 overflow-hidden rounded-full bg-[var(--color-border)]"
                 >
                   <span className="workspace-loading-indicator block h-full w-[38%] rounded-full bg-[var(--color-accent)]" />
@@ -1428,7 +1428,7 @@ export function WorkspaceSidebar({
                   emptyState={
                     filteredWorkspaces.length === 0 ? (
                       <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
-                        {workspaces.length ? "No matches" : "No workspaces yet"}
+                        {workspaces.length ? "No matches" : "No study spaces yet"}
                       </p>
                     ) : null
                   }
@@ -1456,7 +1456,7 @@ export function WorkspaceSidebar({
                         title={workspace.title}
                         subtitle={
                           isLoading
-                            ? "Opening workspace…"
+                            ? "Opening study space…"
                             : workspace.root_domain
                         }
                         active={active}
@@ -1482,7 +1482,7 @@ export function WorkspaceSidebar({
                                   : ""
                               }`}
                               title={
-                                isPinned ? "Unpin workspace" : "Pin workspace"
+                                isPinned ? "Unpin study space" : "Pin study space"
                               }
                               aria-label={`${isPinned ? "Unpin" : "Pin"} ${workspace.title}`}
                             >
@@ -1502,7 +1502,7 @@ export function WorkspaceSidebar({
                                 )
                               }
                               className="rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
-                              title="Archive workspace"
+                              title="Archive study space"
                               aria-label={`Archive ${workspace.title}`}
                             >
                               {loadingWorkspaceAction?.id === workspace.id &&
@@ -1588,14 +1588,14 @@ export function WorkspaceSidebar({
         mode={confirmationTarget.action}
         title={
           confirmationTarget.action === "archive"
-            ? "Archive workspace?"
-            : "Delete workspace permanently?"
+            ? "Archive study space?"
+            : "Delete study space permanently?"
         }
         itemName={confirmationTarget.workspace.title}
         description={
           confirmationTarget.action === "archive"
-            ? "The workspace will leave Recent but remain in Archive with its study data. You can restore it later."
-            : "This permanently deletes the archived workspace and its associated study data. This cannot be undone."
+            ? "The study space will leave Recent but remain in Archive with its study data. You can restore it later."
+            : "This permanently deletes the archived study space and its associated study data. This cannot be undone."
         }
         impactItems={[
           {
@@ -1621,7 +1621,7 @@ export function WorkspaceSidebar({
         ]}
         deleteLabel={
           confirmationTarget.action === "archive"
-            ? "Archive workspace"
+            ? "Archive study space"
             : "Delete permanently"
         }
         onCancel={() => setConfirmationTarget(null)}
@@ -1635,7 +1635,7 @@ export function WorkspaceSidebar({
       <ConfirmDeleteModal
         title="Archive curriculum map?"
         itemName={curriculumTreeToArchive.title}
-        description="The map and its subjects can be restored later. Linked workspaces and their study data will remain unchanged."
+        description="The map and its subjects can be restored later. Linked study spaces and their study data will remain unchanged."
         mode="archive"
         deleteLabel="Move to Archive"
         onCancel={() => setCurriculumTreeToArchive(null)}
@@ -1643,7 +1643,7 @@ export function WorkspaceSidebar({
           const target = curriculumTreeToArchive;
           await onArchiveCurriculumTree(target.id);
           setCurriculumTreeToArchive(null);
-          onToast(`Moved "${target.title}" to Archive. Linked workspaces were kept.`);
+          onToast(`Moved "${target.title}" to Archive. Linked study spaces were kept.`);
         }}
         onError={(error) =>
           onToast(error instanceof Error ? error.message : String(error))
@@ -1654,7 +1654,7 @@ export function WorkspaceSidebar({
       <ConfirmDeleteModal
         title="Permanently delete archived map?"
         itemName={curriculumTreeToDelete.title}
-        description="This removes the archived map and its subjects. Linked workspaces and all their study data are kept."
+        description="This removes the archived map and its subjects. Linked study spaces and all their study data are kept."
         mode="delete"
         deleteLabel="Permanently delete"
         confirmationPhrase={curriculumTreeToDelete.title}

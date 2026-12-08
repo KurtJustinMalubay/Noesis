@@ -148,7 +148,7 @@ export function UnifiedArchiveModal({
 
   const tabs: Array<{ id: ArchiveFilter; label: string; count: number }> = [
     { id: "all", label: "All", count: totalCount },
-    { id: "workspaces", label: "Workspaces", count: archivedWorkspaces.length },
+    { id: "workspaces", label: "Study Spaces", count: archivedWorkspaces.length },
     {
       id: "curricula",
       label: "Curriculum Maps",
@@ -359,15 +359,15 @@ export function UnifiedArchiveModal({
               <p className="mt-1 text-[11px] text-[var(--color-muted)]">
                 {needle
                   ? "Try a different keyword or switch category tabs."
-                  : "Archived workspaces, curriculum maps, and concepts will appear here."}
+                  : "Archived study spaces, curriculum maps, and concepts will appear here."}
               </p>
             </div>
           ) : (
             <>
               {showWorkspaces && filteredWorkspaces.length > 0 && (
-                <section aria-label="Archived workspaces" className="space-y-2">
+                <section aria-label="Archived study spaces" className="space-y-2">
                   <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                    Workspaces ({filteredWorkspaces.length})
+                    Study Spaces ({filteredWorkspaces.length})
                   </h3>
                   <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
                     {filteredWorkspaces.map((workspace) => (
@@ -553,7 +553,7 @@ export function UnifiedArchiveModal({
           mode="delete"
           title={
             deleteTarget.kind === "workspace"
-              ? "Permanently delete workspace?"
+              ? "Permanently delete study space?"
               : deleteTarget.kind === "curriculum"
                 ? "Permanently delete curriculum map?"
                 : "Permanently delete concept?"
@@ -567,9 +567,9 @@ export function UnifiedArchiveModal({
           }
           description={
             deleteTarget.kind === "workspace"
-              ? "This permanently deletes the workspace and all of its concepts, lessons, flashcards, and quizzes."
+              ? "This permanently deletes the study space and all of its concepts, lessons, flashcards, and quizzes."
               : deleteTarget.kind === "curriculum"
-                ? "This removes the archived curriculum map and its subjects. Linked workspaces and study data remain intact."
+                ? "This removes the archived curriculum map and its subjects. Linked study spaces and study data remain intact."
                 : "This permanently removes the concept, its lesson, flashcards, and quiz data."
           }
           impactItems={

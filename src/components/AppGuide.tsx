@@ -10,8 +10,8 @@ const STEPS = [
     description:
       "The Dashboard brings your active study priorities into one place.",
     points: [
-      "Continue Studying highlights concepts to revisit; archived workspaces stay out of active study.",
-      "Use the header to move between Dashboard, Workspaces, and other enabled tools.",
+      "Continue Studying highlights concepts to revisit; archived study spaces stay out of active study.",
+      "Use the header to move between Dashboard, Study Spaces, and other enabled tools.",
     ],
   },
   {
@@ -40,11 +40,11 @@ const STEPS = [
   {
     target: "new-dag",
     view: "graph",
-    title: "Create a workspace",
+    title: "Create a study space",
     description:
-      "A workspace is where you organize and study a subject.",
+      "A study space is where you organize and study a subject.",
     points: [
-      "Choose New Workspace → Generate with AI to build a learning map from a topic or your notes.",
+      "Choose New study space → Generate with AI to build a learning map from a topic or your notes.",
       "Choose Start manually to make your own map. Add PDFs or notes in Document Vault.",
       "Choose Auto Layout to arrange topics for you, or Free Place to move them anywhere.",
       "Drag a topic’s bottom dot to another topic’s top dot to connect them. Select a line and choose Disconnect to remove it.",
@@ -70,7 +70,7 @@ const STEPS = [
       "Choose Curriculum in the header to connect subjects and prerequisites across semesters or years.",
     points: [
       "Create a map from the sidebar for a semester, year, or full program.",
-      "Add existing workspaces to subjects so each course keeps its own lessons and study data.",
+      "Add existing study spaces to subjects so each course keeps its own lessons and study data.",
       "Use Archive at the bottom of the sidebar to restore maps later.",
     ],
   },
@@ -93,7 +93,7 @@ const STEPS = [
     description: "Use Study Calendar to turn deadlines into a manageable plan.",
     points: [
       "Add events from a date or use the inline quick-add controls.",
-      "Filter by active workspace or pin the Mini Agenda for quick access.",
+      "Filter by active study space or pin the Mini Agenda for quick access.",
       "Allow Windows notifications for reminders 15 minutes before and at an event; date-only events use 8:45 and 9:00 AM.",
       "Ask Tutor to create a draft with /plan; review it before adding events.",
     ],
@@ -103,7 +103,7 @@ const STEPS = [
     view: "graph",
     feature: "excalidraw",
     title: "Sketch and connect ideas",
-    description: "Excalidraw gives you a visual canvas alongside your workspace.",
+    description: "Excalidraw gives you a visual canvas alongside your study space.",
     points: [
       "Open it from the header. Its sidebar contains your boards and drawing controls.",
       "Use the Lesson control to keep the current topic nearby while sketching.",

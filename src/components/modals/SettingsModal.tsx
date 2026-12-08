@@ -2220,7 +2220,7 @@ export function SettingsModal({
           {section === "vault" && (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <StatCard label="Workspaces" value={stats?.workspaceCount} />
+                <StatCard label="Study spaces" value={stats?.workspaceCount} />
                 <StatCard label="Concept nodes" value={stats?.nodeCount} />
                 <StatCard label="Documents" value={stats?.documentCount} />
                 <StatCard label="Searchable sections" value={stats?.chunkCount} />
@@ -2366,16 +2366,16 @@ export function SettingsModal({
               {[
                 ["Ctrl + J", "Show or hide the Tutor"],
                 ["Ctrl + Shift + J", "Toggle expanded Tutor"],
-                ["Ctrl + 1–5", "Switch between Dashboard, Calendar, Curriculum, Workspace, Excalidraw"],
+                ["Ctrl + 1–5", "Switch between Dashboard, Calendar, Curriculum, Study Space, Excalidraw"],
                 ["Ctrl + \\", "Show or hide the sidebar"],
                 ["Ctrl + Shift + D", "Toggle light / dark mode"],
-                ["Ctrl + N", "Create a workspace"],
+                ["Ctrl + N", "Create a study space"],
                 ["Ctrl + Shift + V", "Open Document Vault"],
                 ["Ctrl + Shift + A", "Open Archive"],
                 ["Ctrl + ,", "Open settings"],
                 ["F11 / Ctrl + Shift + F", "Toggle fullscreen"],
-                ["Ctrl + Z", "Undo the last workspace edit"],
-                ["Ctrl + Y / Ctrl + Shift + Z", "Redo a workspace edit"],
+                ["Ctrl + Z", "Undo the last study space edit"],
+                ["Ctrl + Y / Ctrl + Shift + Z", "Redo a study space edit"],
                 ["Esc", "Close the topmost popup or dialog"],
                 ["Space", "Reveal a flashcard answer"],
                 ["1–4", "Rate a revealed flashcard"],
