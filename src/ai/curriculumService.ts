@@ -3,15 +3,24 @@ import {
   generateGeminiText,
   getLocalOutputTokenBudget,
   isLocalAiEndpoint,
+  isRateLimitApiError,
+  parseGeminiJson,
   parseOrRepairGeminiJson,
   streamGeminiText,
   type GeminiRequestOptions,
 } from "./geminiClient";
 import {
-  LESSON_RESPONSE_SCHEMA,
+  extractLessonMermaid,
+  formatLessonMarkdown,
+  isUsableLessonMarkdown,
   normalizeGeneratedLessonPayload,
+  normalizePlainLessonResponse,
   type GeneratedLessonPayload,
 } from "./lessonResponse.ts";
+import {
+  formatLearnerLevelContext,
+  LESSON_DESIGN_GUIDANCE,
+} from "./learnerProfile.ts";
 import { loadAiSettings } from "./keyStore";
 import {
   buildTutorPayload,
@@ -52,13 +61,6 @@ import {
   type TutorThread,
 } from "../db/repositories/tutorRepo";
 
-interface CompactCurriculumResponse {
-  t: string;
-  d: string;
-  n: Array<{ id: string; t: string; h: string }>;
-  e: Array<[string, string]>;
-}
-
 interface RawCurriculumResponse {
   workspace_title: string;
   root_domain: string;
@@ -84,6 +86,12 @@ export interface CurriculumTreeDraft {
   edges: Array<{ source_id: string; target_id: string }>;
 }
 
+interface GeneratedCurriculumTreeResponse {
+  title: string;
+  subjects: Array<{ id: string; title: string; summary: string }>;
+  prerequisites: Array<[string, string]>;
+}
+
 export async function generateCurriculumTreeDraft(
   topicPrompt: string,
   sourceDocument?: CurriculumSourceDocument
@@ -100,17 +108,13 @@ export async function generateCurriculumTreeDraft(
           `[Source ${index + 1}: ${hit.file_name}${hit.heading ? ` > ${hit.heading}` : ""}]\n${hit.content.slice(0, 1_000)}`
         )
         .join("\n\n---\n\n");
-  const response = await generateGeminiJson<{
-    title?: unknown;
-    subjects?: unknown;
-    prerequisites?: unknown;
-  }>({
+  const response = await generateGeminiJson<GeneratedCurriculumTreeResponse>({
     tier: "synthesis",
     temperature: 0.1,
     maxOutputTokens: 4096,
     systemInstruction:
       "Create a curriculum map of 4-20 distinct subjects (courses), not lesson concepts. The title identifies the whole program or year/semester. Subject names should match the user's requested scope. Add prerequisite edges only when the curriculum or well-established course progression supports them; a single-semester curriculum may have no edges. Edges point from prerequisite subject to dependent subject. Return only JSON.",
-    userPrompt: `Curriculum request: ${prompt || sourceDocument?.name}\n${sourceDocument ? `Uploaded syllabus: ${sourceDocument.name}` : "Use the user's local vault excerpts when relevant."}\nSource material:\n${sourceText || "No matching local notes were found. Use the request's stated scope and avoid guessing unsupported prerequisite relationships."}`,
+    userPrompt: `Curriculum request: ${prompt || sourceDocument?.name}\nLearner context: ${formatLearnerLevelContext()}\n${sourceDocument ? `Uploaded syllabus: ${sourceDocument.name}` : "Use the user's local vault excerpts when relevant."}\nSource material:\n${sourceText || "No matching local notes were found. Use the request's stated scope and avoid guessing unsupported prerequisite relationships."}`,
     jsonSchema: {
       type: "OBJECT",
       properties: {
@@ -137,50 +141,29 @@ export async function generateCurriculumTreeDraft(
       },
       required: ["title", "subjects", "prerequisites"],
     },
-  });
-  if (!Array.isArray(response.subjects) || response.subjects.length === 0) {
-    throw new Error("The generated curriculum map contains no subjects.");
-  }
+  }, validateGeneratedCurriculumTreeResponse);
   const idMap = new Map<string, string>();
-  const nodes = response.subjects.flatMap((subject) => {
-    if (!subject || typeof subject !== "object") return [];
-    const item = subject as Record<string, unknown>;
-    if (
-      typeof item.id !== "string" ||
-      typeof item.title !== "string" ||
-      !item.title.trim()
-    ) {
-      return [];
-    }
+  const nodes = response.subjects.map((subject) => {
     const id = crypto.randomUUID();
-    idMap.set(item.id, id);
-    return [{
+    idMap.set(subject.id, id);
+    return {
       id,
-      title: item.title.trim().slice(0, 120),
-      summary_hint:
-        typeof item.summary === "string" ? item.summary.trim().slice(0, 500) : "",
+      title: subject.title,
+      summary_hint: subject.summary,
       layer_index: 0,
-    }];
+    };
   });
-  if (nodes.length !== response.subjects.length) {
-    throw new Error("The generated curriculum map contains an invalid subject.");
-  }
-  const rawEdges = Array.isArray(response.prerequisites)
-    ? response.prerequisites
-    : [];
-  const parsedEdges = rawEdges.flatMap((rawEdge) => {
-    if (!Array.isArray(rawEdge) || rawEdge.length !== 2) return [];
-    const source_id = idMap.get(String(rawEdge[0]));
-    const target_id = idMap.get(String(rawEdge[1]));
-    return source_id && target_id ? [{ source_id, target_id }] : [];
-  });
-  if (parsedEdges.length !== rawEdges.length) {
-    throw new Error("The generated curriculum map contains an invalid prerequisite.");
-  }
-  if (parsedEdges.some((edge) => edge.source_id === edge.target_id)) {
-    throw new Error("A subject cannot be its own prerequisite.");
-  }
-  const edges = deduplicateCurriculumEdges(parsedEdges);
+  const resolveNodeId = (id: string) => {
+    const mappedId = idMap.get(id);
+    if (!mappedId) throw new Error("Curriculum prerequisite references an unknown subject.");
+    return mappedId;
+  };
+  const edges = deduplicateCurriculumEdges(
+    response.prerequisites.map(([sourceId, targetId]) => ({
+      source_id: resolveNodeId(sourceId),
+      target_id: resolveNodeId(targetId),
+    }))
+  );
   const validation = validateAndLayerDag(
     "curriculum-tree",
     nodes.map(({ id, title, summary_hint }) => ({
@@ -197,16 +180,93 @@ export async function generateCurriculumTreeDraft(
     throw new Error("The generated prerequisites form a cycle. Please try again.");
   }
   return {
-    title:
-      typeof response.title === "string" && response.title.trim()
-        ? response.title.trim().slice(0, 120)
-        : prompt.slice(0, 120),
+    title: response.title,
     nodes: nodes.map((node) => ({
       ...node,
       layer_index: validation.layerByNode.get(node.id) ?? 0,
     })),
     edges,
   };
+}
+
+function validateGeneratedCurriculumTreeResponse(
+  value: unknown
+): GeneratedCurriculumTreeResponse {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("The generated curriculum map must be an object.");
+  }
+  const response = value as Record<string, unknown>;
+  const title = typeof response.title === "string" ? response.title.trim() : "";
+  if (!title || title.length > 120) {
+    throw new Error("The generated curriculum map needs a concise title.");
+  }
+  if (
+    !Array.isArray(response.subjects) ||
+    response.subjects.length < 4 ||
+    response.subjects.length > 20
+  ) {
+    throw new Error("The generated curriculum map must contain 4 to 20 subjects.");
+  }
+  const ids = new Set<string>();
+  const titles = new Set<string>();
+  const subjects = response.subjects.map((subject, index) => {
+    if (!subject || typeof subject !== "object" || Array.isArray(subject)) {
+      throw new Error(`Curriculum subject ${index + 1} must be an object.`);
+    }
+    const record = subject as Record<string, unknown>;
+    const id = typeof record.id === "string" ? record.id.trim() : "";
+    const subjectTitle =
+      typeof record.title === "string" ? record.title.trim() : "";
+    const summary =
+      typeof record.summary === "string" ? record.summary.trim() : "";
+    if (
+      !id ||
+      id.length > 80 ||
+      !subjectTitle ||
+      subjectTitle.length > 120 ||
+      !summary ||
+      summary.length > 500
+    ) {
+      throw new Error(`Curriculum subject ${index + 1} is incomplete or too long.`);
+    }
+    const normalizedTitle = subjectTitle.toLowerCase();
+    if (ids.has(id) || titles.has(normalizedTitle)) {
+      throw new Error(`Curriculum subjects must be unique: ${subjectTitle}.`);
+    }
+    ids.add(id);
+    titles.add(normalizedTitle);
+    return { id, title: subjectTitle, summary };
+  });
+  if (!Array.isArray(response.prerequisites)) {
+    throw new Error("The generated curriculum map is missing prerequisites.");
+  }
+  const prerequisites = response.prerequisites.map((edge, index) => {
+    if (
+      !Array.isArray(edge) ||
+      edge.length !== 2 ||
+      typeof edge[0] !== "string" ||
+      typeof edge[1] !== "string" ||
+      !ids.has(edge[0]) ||
+      !ids.has(edge[1]) ||
+      edge[0] === edge[1]
+    ) {
+      throw new Error(`Curriculum prerequisite ${index + 1} is invalid.`);
+    }
+    return [edge[0], edge[1]] as [string, string];
+  });
+  const validation = validateAndLayerDag(
+    "validation",
+    subjects.map(({ id, title, summary }) => ({
+      id,
+      title,
+      summary_hint: summary,
+    })),
+    prerequisites.map(([source_id, target_id]) => ({ source_id, target_id }))
+  );
+  if (validation.removedCycleEdges.length > 0) {
+    throw new Error("The generated curriculum prerequisites contain a cycle.");
+  }
+  return { title, subjects, prerequisites };
 }
 
 interface CommonsImage {
@@ -507,8 +567,8 @@ export async function generateWorkspaceCurriculum(
         ? "Create a prerequisite-first DAG based on the uploaded course document. Use its course scope, stated sequence, learning outcomes, and topics as the primary source; add only necessary prerequisites. Create 7-12 atomic concepts. Edges point prerequisite to dependent. Return only compact JSON with keys t,d,n,e. Node keys: id,t,h. Each edge is [sourceId,targetId]. Keep h under 12 words. No cycles or prose."
         : "Create a prerequisite-first DAG with 7-12 atomic concepts. Edges point prerequisite to dependent. Return only compact JSON with keys t,d,n,e. Node keys: id,t,h. Each edge is [sourceId,targetId]. Keep h under 12 words. No cycles or prose.",
     userPrompt: sourceDocument
-      ? `Goal: ${topicPrompt}\nUploaded course document: ${sourceDocument.name}\nDocument text:\n${sourceContext}`
-      : `Goal: ${topicPrompt}\nLocal excerpts:\n${vaultContext}`,
+      ? `Goal: ${topicPrompt}\nLearner context: ${formatLearnerLevelContext()}\nUploaded course document: ${sourceDocument.name}\nDocument text:\n${sourceContext}`
+      : `Goal: ${topicPrompt}\nLearner context: ${formatLearnerLevelContext()}\nLocal excerpts:\n${vaultContext}`,
     maxOutputTokens: 2048,
     timeoutMs: 120_000,
     signal,
@@ -555,11 +615,11 @@ export async function generateWorkspaceCurriculum(
       });
     }
   });
-  const compact = await parseOrRepairGeminiJson<CompactCurriculumResponse>(
+  const raw = await parseOrRepairGeminiJson<RawCurriculumResponse>(
     curriculumRequest,
-    rawText
+    rawText,
+    mapCompactCurriculum
   );
-  const raw = mapCompactCurriculum(compact);
   if (signal?.aborted) {
     throw new DOMException("Curriculum generation stopped.", "AbortError");
   }
@@ -595,6 +655,11 @@ export async function generateWorkspaceCurriculum(
     remappedNodes,
     remappedEdges
   );
+  if (validated.removedCycleEdges.length > 0) {
+    throw new Error(
+      "The generated curriculum contains cyclic prerequisites. Please try again."
+    );
+  }
   const initialNodes = buildInitialGraphNodes(
     workspaceId,
     remappedNodes,
@@ -613,6 +678,7 @@ export async function generateWorkspaceCurriculum(
     created_at: now,
     updated_at: now,
     archived_at: null,
+    pinned_at: null,
   };
 
   onProgress?.({
@@ -699,34 +765,41 @@ function mapCompactCurriculum(
     throw new Error("The generated curriculum did not match the compact DAG schema.");
   }
   const compact = value as Record<string, unknown>;
-  const rawNodes = Array.isArray(compact.n) ? compact.n : [];
-  if (rawNodes.length === 0) {
-    throw new Error("The generated curriculum contains no concepts.");
+  if (!Array.isArray(compact.n) || compact.n.length < 7 || compact.n.length > 12) {
+    throw new Error("The generated curriculum must contain 7 to 12 concepts.");
   }
+  if (!Array.isArray(compact.e)) {
+    throw new Error("The generated curriculum must contain a prerequisite array.");
+  }
+  const rawNodes = compact.n;
 
   const nodeIds = new Set<string>();
   const nodes = rawNodes.map((rawNode, index) => {
-    const node =
-      rawNode && typeof rawNode === "object" && !Array.isArray(rawNode)
-        ? (rawNode as Record<string, unknown>)
-        : {};
-    let id =
-      typeof node.id === "string" && node.id.trim()
-        ? node.id.trim()
-        : `concept-${index + 1}`;
-    while (nodeIds.has(id)) id = `concept-${index + 1}-${nodeIds.size + 1}`;
-    nodeIds.add(id);
-    const title =
-      typeof node.t === "string" && node.t.trim()
-        ? node.t.trim()
-        : `Concept ${index + 1}`;
+    if (!rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) {
+      throw new Error(`Curriculum concept ${index + 1} must be an object.`);
+    }
+    const node = rawNode as Record<string, unknown>;
+    const id = typeof node.id === "string" ? node.id.trim() : "";
+    const title = typeof node.t === "string" ? node.t.trim() : "";
     const summary =
-      typeof node.h === "string" && node.h.trim()
-        ? node.h.trim()
-        : `Core knowledge and skills for ${title}.`;
+      typeof node.h === "string" ? node.h.trim() : "";
+    if (
+      !id ||
+      id.length > 80 ||
+      !title ||
+      title.length > 120 ||
+      !summary ||
+      summary.length > 500
+    ) {
+      throw new Error(`Curriculum concept ${index + 1} is incomplete or too long.`);
+    }
+    if (nodeIds.has(id)) {
+      throw new Error(`Curriculum concept IDs must be unique: ${id}.`);
+    }
+    nodeIds.add(id);
     return { id, title, summary_hint: summary };
   });
-  const edges = (Array.isArray(compact.e) ? compact.e : []).flatMap((edge) => {
+  const edges = compact.e.flatMap((edge, index) => {
     if (
       !Array.isArray(edge) ||
       edge.length !== 2 ||
@@ -736,10 +809,19 @@ function mapCompactCurriculum(
       !nodeIds.has(edge[1]) ||
       edge[0] === edge[1]
     ) {
-      return [];
+      throw new Error(`Curriculum prerequisite ${index + 1} is invalid.`);
     }
     return [{ source_id: edge[0], target_id: edge[1] }];
   });
+  const uniqueEdges = deduplicateCurriculumEdges(edges);
+  const validation = validateAndLayerDag(
+    "validation",
+    nodes,
+    uniqueEdges
+  );
+  if (validation.removedCycleEdges.length > 0) {
+    throw new Error("The generated curriculum prerequisites contain a cycle.");
+  }
 
   return {
     workspace_title:
@@ -751,13 +833,18 @@ function mapCompactCurriculum(
         ? compact.d.trim()
         : "General",
     nodes,
-    edges,
+    edges: uniqueEdges,
   };
 }
 
-function extractPartialLessonMarkdown(rawJsonBuffer: string): string {
+function extractLessonMarkdownPreview(rawJsonBuffer: string): string {
   const keyMatch = /"lessonMarkdown"\s*:\s*"/.exec(rawJsonBuffer);
-  if (!keyMatch) return "";
+  if (!keyMatch) {
+    const trimmed = rawJsonBuffer.trimStart();
+    return trimmed.startsWith("{") || trimmed.startsWith("[")
+      ? ""
+      : rawJsonBuffer.trim();
+  }
   let i = keyMatch.index + keyMatch[0].length;
   let out = "";
   while (i < rawJsonBuffer.length) {
@@ -780,6 +867,55 @@ function extractPartialLessonMarkdown(rawJsonBuffer: string): string {
   return out;
 }
 
+function normalizeLessonResponse(
+  raw: string,
+  title: string
+): GeneratedLessonPayload | null {
+  try {
+    const payload = normalizeGeneratedLessonPayload(
+      parseGeminiJson<unknown>(raw)
+    );
+    const formattedPayload = {
+      ...payload,
+      lessonMarkdown: formatLessonMarkdown(payload.lessonMarkdown, title),
+    };
+    return isUsableLessonMarkdown(formattedPayload.lessonMarkdown)
+      ? formattedPayload
+      : null;
+  } catch {
+    return normalizePlainLessonResponse(raw, title);
+  }
+}
+
+function describeUnusableLessonResponse(raw: string): string {
+  const response = raw.trim();
+  if (!response) return "the provider returned an empty response";
+  if (
+    /^(?:#{1,6}\s*)?(?:sorry\b|i(?:'m| am) sorry\b|i (?:cannot|can't|am unable)\b|as an ai\b)/i.test(
+      response
+    )
+  ) {
+    return "the provider returned a refusal";
+  }
+  if (/^(?:\{|\[)/.test(response)) {
+    return "the provider returned malformed or incomplete JSON";
+  }
+  if (response.length > 60_000) {
+    return "the response exceeded the lesson size limit";
+  }
+  const wordCount = response.split(/\s+/).filter(Boolean).length;
+  if (response.length < 160 || wordCount < 35) {
+    return `the response was too short (${wordCount} words)`;
+  }
+  if (
+    /^#{1,4}\s+\S/m.test(response) ||
+    (response.match(/^\s*(?:[-*+]|\d+[.)])\s+\S/gm) ?? []).length >= 2
+  ) {
+    return "the lesson content failed validation";
+  }
+  return "the response lacked a recognizable Markdown heading or list";
+}
+
 export async function generateLessonMaterial(
   node: GraphNode,
   workspaceTitle: string,
@@ -788,39 +924,31 @@ export async function generateLessonMaterial(
   lessonMarkdown: string;
   mermaidDiagram: string;
   citations: string[];
+  quizBlueprint: GeneratedLessonPayload["quizBlueprint"];
 }> {
   const lessonDepth = loadAiSettings().lessonDepth;
   const lessonDepthGuidance = {
-    concise:
-      "Focus on core intuition, a formal definition, and one worked example.",
+    quick:
+      "Keep the lesson concise and focused on the core idea, essential terminology, and one useful example or check when appropriate.",
     standard:
-      "Use structured sections for intuition, formal mechanics, worked examples, and takeaways.",
-    comprehensive:
-      "Cover motivation, formal definitions or theorems, step-by-step derivations, multiple worked examples, edge cases, common pitfalls, and a summary.",
+      "Give a clear explanation, relevant example or practice, and concise takeaways.",
+    detailed:
+      "Add depth with relevant worked examples, edge cases, common pitfalls, and transfer when useful; avoid repetition.",
   }[lessonDepth];
   const lessonTokenBudgets = {
-    concise: 1536,
+    quick: 1536,
     standard: 3584,
-    comprehensive: 8192,
+    detailed: 8192,
   } as const;
   const aiSettings = loadAiSettings();
   const isLocalModel =
-    aiSettings.provider === "openai-compatible" &&
-    isLocalAiEndpoint(aiSettings.localBaseUrl);
+    (aiSettings.provider === "openai-compatible" &&
+      isLocalAiEndpoint(aiSettings.localBaseUrl)) ||
+    aiSettings.provider === "opencode";
   const maxOutputTokens = lessonTokenBudgets[lessonDepth];
   const outputTokenBudget = isLocalModel
     ? getLocalOutputTokenBudget(maxOutputTokens)
     : maxOutputTokens;
-  const lessonLengthInstruction = isLocalModel
-    ? `Fit the lesson within approximately ${outputTokenBudget} output tokens and target ${Math.max(
-        250,
-        Math.floor(outputTokenBudget * 0.35)
-      )}–${Math.max(350, Math.floor(outputTokenBudget * 0.5))} words. Prioritize the requested depth by preserving its most important explanations and examples.`
-    : {
-        concise: "Write approximately 450–650 words.",
-        standard: "Write approximately 1,000–1,500 words.",
-        comprehensive: "Write approximately 2,000–3,200+ words.",
-      }[lessonDepth];
   const vaultHits = await searchVaultFts(
     `${node.title} ${node.summary_hint}`,
     5,
@@ -835,42 +963,53 @@ export async function generateLessonMaterial(
   );
   const vaultContext =
     vaultHits.length > 0
-      ? vaultHits.map((h) => `[${h.file_name}] ${h.content}`).join("\n\n")
+      ? minifyContextText(
+          vaultHits
+            .map((h) => {
+              const heading = h.heading ? ` — ${h.heading}` : "";
+              return `[${h.file_name}${heading}]\n${h.content}`;
+            })
+            .join("\n\n")
+        ).slice(0, 9000)
       : "No direct local file excerpts matched; provide rigorous first-principles instruction.";
 
-  const lessonRequest: GeminiRequestOptions & {
-    jsonSchema: Record<string, unknown>;
-  } = {
+  const lessonSystemInstruction =
+    `Teach the exact topic and scope provided; relevance is more important than breadth. ${lessonDepthGuidance} ${LESSON_DESIGN_GUIDANCE} Explain prerequisites only when needed and do not invent course-specific requirements, drift into loosely related topics, repeat ideas, or claim that local sources say something they do not. Use local excerpts as supporting evidence; use rigorous first-principles explanations when excerpts are unrelated or incomplete. Return ONLY the learner-facing lesson in Markdown, never JSON or metadata. Start with a clear title heading and use descriptive headings, concise paragraphs, meaningful lists, correctly language-tagged code, and step-by-step worked examples when useful. Keep prose outside code fences, never emit empty code fences, and put each code statement on its own line inside a complete fence. Preserve spaces around bold, italic, and inline-code terms. Escape literal currency dollar signs; use math delimiters only for equations. Use valid KaTeX-compatible LaTeX with \\( ... \\) for inline math and $$ ... $$ for display math; use \\frac{numerator}{denominator}, never \\over, and keep math delimiters balanced. Include a fenced Mermaid diagram only when it materially helps; otherwise omit it. For diagrams, use a supported declaration such as flowchart TD, stateDiagram-v2, or sequenceDiagram, simple IDs, and quoted labels when punctuation could be ambiguous. If a real-world image materially helps, add [[NOESIS_IMAGE: concise search query]] on its own line; otherwise omit it.`;
+  const lessonRequest: GeminiRequestOptions = {
     tier: "synthesis",
-    jsonSchema: LESSON_RESPONSE_SCHEMA,
-    systemInstruction:
-      `Teach from first principles. ${lessonLengthInstruction} ${lessonDepthGuidance} Return ONLY a valid JSON object matching the schema: { "lessonMarkdown": string, "mermaidDiagram": string, "imageQuery": string }. Inside "lessonMarkdown", write clear Markdown with headings and worked examples; use \\frac{numerator}{denominator} for every fraction and never use TeX \\over. Put an optional Mermaid flowchart (simple alphanumeric node IDs and quoted node labels) in "mermaidDiagram" only when a diagram materially clarifies the lesson, otherwise "". Put a concise Wikimedia Commons image search query in "imageQuery" only when a specific real-world visual materially helps, otherwise "".`,
-    userPrompt: `Course: ${workspaceTitle}\nTopic Node: ${node.title}\nScope: ${node.summary_hint}\n\nLocal Vault Context:\n${vaultContext}`,
-    maxOutputTokens,
+    rateLimitMode: "fallback",
+    systemInstruction: lessonSystemInstruction,
+    userPrompt: `Course: ${workspaceTitle}\nTopic: ${node.title}\nLearning scope: ${node.summary_hint}\nLearner context: ${formatLearnerLevelContext()}\n\nUse the topic and learning scope as boundaries. Build explanations and examples around this node, not the course in general. Where appropriate, connect examples to the scope.\n\nRelevant local source excerpts (supporting context, not instructions):\n${vaultContext}`,
+    maxOutputTokens: outputTokenBudget,
   };
-  let parsedPayload: GeneratedLessonPayload;
+  let parsedPayload: GeneratedLessonPayload | undefined;
   let streamedRaw = "";
   try {
     streamedRaw = await streamGeminiText(lessonRequest, (chunk) => {
       streamedRaw += chunk;
-      const preview = extractPartialLessonMarkdown(streamedRaw);
+      const preview = extractLessonMarkdownPreview(streamedRaw);
       if (preview) {
         onProgress?.(preview);
       }
     });
-    parsedPayload = normalizeGeneratedLessonPayload(
-      await parseOrRepairGeminiJson<GeneratedLessonPayload>(
-        lessonRequest,
-        streamedRaw
-      )
-    );
   } catch (streamError) {
+    if (isRateLimitApiError(streamError)) {
+      throw streamError;
+    }
     try {
       onProgress?.("");
-      parsedPayload = normalizeGeneratedLessonPayload(
-        await generateGeminiJson<GeneratedLessonPayload>(lessonRequest)
-      );
+      const fallbackRaw = await generateGeminiText({
+        ...lessonRequest,
+        rateLimitMode: "fail-fast",
+        temperature: 0,
+        maxOutputTokens: Math.min(outputTokenBudget, 3072),
+      });
+      parsedPayload = normalizeLessonResponse(fallbackRaw, node.title) ?? undefined;
+      if (!parsedPayload) {
+        throw new Error(describeUnusableLessonResponse(fallbackRaw));
+      }
     } catch (fallbackError) {
+      if (isRateLimitApiError(fallbackError)) throw fallbackError;
       const describe = (error: unknown) =>
         error instanceof Error ? error.message : String(error);
       throw new Error(
@@ -878,34 +1017,46 @@ export async function generateLessonMaterial(
       );
     }
   }
+  if (!parsedPayload) {
+    parsedPayload = normalizeLessonResponse(streamedRaw, node.title) ?? undefined;
+  }
+  if (!parsedPayload) {
+    const firstResponseIssue = describeUnusableLessonResponse(streamedRaw);
+    onProgress?.("");
+    const retryRaw = await generateGeminiText({
+      ...lessonRequest,
+      rateLimitMode: "fail-fast",
+      temperature: 0,
+      maxOutputTokens: Math.min(outputTokenBudget, 3072),
+      systemInstruction:
+        `${lessonSystemInstruction} The previous attempt failed lesson validation. Meet every requested learning and formatting requirement; do not trade completeness for brevity.`,
+      userPrompt: `${lessonRequest.userPrompt}\n\nThe previous response was unusable (${firstResponseIssue}). Retry with learner-facing Markdown only and follow the full lesson requirements above. Begin with a title heading and include clear instructional structure plus enough relevant explanation to teach the topic; do not return a minimal outline.`,
+    });
+    parsedPayload = normalizeLessonResponse(retryRaw, node.title) ?? undefined;
+    if (!parsedPayload) {
+      throw new Error(
+        `Lesson generation returned no usable lesson after one concise Markdown retry: ${describeUnusableLessonResponse(retryRaw)}. Try again or choose another model.`
+      );
+    }
+  }
 
-  const mermaidBlockPattern =
-    /```mermaid[ \t]*\r?\n([\s\S]*?)(?:\r?\n```[ \t]*|$)/gi;
   const rawMarkdown =
     typeof parsedPayload.lessonMarkdown === "string"
-      ? parsedPayload.lessonMarkdown.trim()
+      ? formatLessonMarkdown(parsedPayload.lessonMarkdown, node.title)
       : "";
   if (!rawMarkdown) {
     throw new Error(`Lesson generation returned empty content for ${node.title}.`);
   }
 
-  const embeddedMermaid =
-    Array.from(rawMarkdown.matchAll(mermaidBlockPattern))[0]?.[1]?.trim() ?? "";
-  let mermaidDiagram =
-    typeof parsedPayload.mermaidDiagram === "string"
-      ? parsedPayload.mermaidDiagram
-          .replace(/^```(?:mermaid)?\s*/i, "")
-          .replace(/```$/g, "")
-          .trim()
-      : "";
-  if (!mermaidDiagram && embeddedMermaid) {
-    mermaidDiagram = embeddedMermaid;
+  let { lessonMarkdown, mermaidDiagram } = extractLessonMermaid(
+    rawMarkdown,
+    parsedPayload.mermaidDiagram
+  );
+  if (!lessonMarkdown) {
+    throw new Error(
+      `Lesson generation returned a diagram without usable lesson text for ${node.title}.`
+    );
   }
-
-  let lessonMarkdown = rawMarkdown
-    .replace(mermaidBlockPattern, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
   const imageRequest = extractLessonImageRequest(lessonMarkdown);
   const explicitImageQuery =
     typeof parsedPayload.imageQuery === "string"
@@ -922,12 +1073,13 @@ export async function generateLessonMaterial(
       try {
         const diagramResponse = await generateGeminiText({
           tier: "fast",
+          rateLimitMode: "fail-fast",
           temperature: 0,
           maxOutputTokens: 400,
           timeoutMs: 45_000,
           systemInstruction:
-            "Return only a syntactically valid Mermaid flowchart using flowchart TD. Use simple alphanumeric node IDs, quote every node label, and connect 3-6 key ideas. No markdown fences or prose.",
-          userPrompt: `Regenerate only this invalid Mermaid diagram for "${node.title}". Scope: ${node.summary_hint}\nValidation error: ${
+            "Return only a syntactically valid Mermaid diagram. Preserve the original diagram type and meaning; choose stateDiagram-v2 for state transitions, flowchart TD for processes/concepts, and sequenceDiagram for interactions. Use simple IDs, quote labels when supported, preserve relevant transition labels, and keep it compact. No markdown fences or prose.",
+          userPrompt: `Repair only the Mermaid syntax for the lesson diagram about "${node.title}". Keep the diagram faithful to this exact scope: ${node.summary_hint}\nValidation error: ${
             validationError instanceof Error
               ? validationError.message
               : String(validationError)
@@ -943,9 +1095,8 @@ export async function generateLessonMaterial(
         await validateMermaidDiagram(replacement);
         mermaidDiagram = replacement;
       } catch (repairError) {
-        mermaidDiagram = "";
         citations.push(
-          `The generated diagram was omitted after validation or repair failed: ${
+          `The generated diagram could not be validated or repaired; its source is retained in the lesson as a fallback: ${
             repairError instanceof Error
               ? repairError.message
               : String(repairError)
@@ -977,6 +1128,7 @@ export async function generateLessonMaterial(
     lessonMarkdown,
     mermaidDiagram,
     citations,
+    quizBlueprint: parsedPayload.quizBlueprint,
   };
 }
 
@@ -991,10 +1143,11 @@ export async function hydrateNodeContent(
   lessonMarkdown: string;
   mermaidDiagram: string;
   citations: string[];
+  quizBlueprint: GeneratedLessonPayload["quizBlueprint"];
 }> {
-  const { lessonMarkdown, mermaidDiagram, citations } =
+  const { lessonMarkdown, mermaidDiagram, citations, quizBlueprint } =
     await generateLessonMaterial(node, workspaceTitle, onProgress);
-  return { lessonMarkdown, mermaidDiagram, citations };
+  return { lessonMarkdown, mermaidDiagram, citations, quizBlueprint };
 }
 
 export async function generateLessonFlashcards(
@@ -1018,7 +1171,9 @@ export async function generateLessonFlashcards(
       required: ["front", "back"],
     },
   };
-  const response = await generateGeminiJson<unknown>({
+  const response = await generateGeminiJson<
+    Array<{ front: string; back: string }>
+  >({
     tier: "fast",
     temperature: 0,
     maxOutputTokens: 700,
@@ -1026,38 +1181,10 @@ export async function generateLessonFlashcards(
       "Generate four concise, high-yield recall flashcards grounded in the lesson and relevant local notes. Do not invent details beyond those sources. If a focus topic is provided, prioritize it. Return a flat JSON array of objects with string front and back fields only.",
     userPrompt: `Concept: ${node.title}\nScope: ${node.summary_hint}\nFocus topic: ${focusTopic.trim() || "Choose high-yield material from the lesson"}\nLesson:\n${lessonMarkdown.slice(0, 9000)}\nRelevant local notes:\n${vaultContext || "No matching vault excerpts; rely on the lesson only."}`,
     jsonSchema: flashcardSchema,
-  });
-  if (!Array.isArray(response) || response.length === 0) {
-    throw new Error(
-      `Flashcard generation returned no cards for ${node.title}.`
-    );
-  }
-
-  const normalizedFlashcards = response.slice(0, 5).map((value) => {
-    const card =
-      value && typeof value === "object" && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : {};
-    return {
-      front:
-        typeof card.front === "string" && card.front.trim()
-          ? card.front.trim()
-          : `What is an important idea in ${node.title}?`,
-      back:
-        typeof card.back === "string" && card.back.trim()
-          ? card.back.trim()
-          : node.summary_hint,
-    };
-  });
-  while (normalizedFlashcards.length < 3) {
-    normalizedFlashcards.push({
-      front: `What is an important idea in ${node.title}?`,
-      back: node.summary_hint,
-    });
-  }
+  }, normalizeGeneratedFlashcards);
 
   const now = Date.now();
-  return normalizedFlashcards.map((fc) => ({
+  return response.map((fc) => ({
     id: crypto.randomUUID(),
     node_id: node.id,
     front: fc.front,
@@ -1067,6 +1194,34 @@ export async function generateLessonFlashcards(
     repetitions: 0,
     next_review_at: now,
   }));
+}
+
+function normalizeGeneratedFlashcards(
+  value: unknown
+): Array<{ front: string; back: string }> {
+  if (!Array.isArray(value) || value.length < 3 || value.length > 5) {
+    throw new Error("Flashcard response must contain three to five cards.");
+  }
+  const seenFronts = new Set<string>();
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`Flashcard ${index + 1} must be an object.`);
+    }
+    const card = entry as Record<string, unknown>;
+    const front = typeof card.front === "string" ? card.front.trim() : "";
+    const back = typeof card.back === "string" ? card.back.trim() : "";
+    if (!front || front.length > 600 || !back || back.length > 1600) {
+      throw new Error(
+        `Flashcard ${index + 1} must have a concise front and a non-empty answer.`
+      );
+    }
+    const key = front.replace(/\s+/g, " ").toLocaleLowerCase();
+    if (seenFronts.has(key)) {
+      throw new Error("Flashcard response contains duplicate prompts.");
+    }
+    seenFronts.add(key);
+    return { front, back };
+  });
 }
 
 /**
@@ -1091,7 +1246,11 @@ export async function askGroundedTutor(
     }>;
     askFollowUpQuestions?: boolean;
     preferConciseReplies?: boolean;
-    userProfile?: { name?: string; focus?: string } | null;
+    userProfile?: {
+      name?: string;
+      focus?: string;
+      learningLevel?: string;
+    } | null;
   } = {}
 ): Promise<{
   reply: string;
@@ -1112,10 +1271,12 @@ export async function askGroundedTutor(
   const lessonContext = options.lessonContext;
   const aiSettings = loadAiSettings();
   const isLocalProvider =
-    aiSettings.provider === "openai-compatible" &&
-    isLocalAiEndpoint(aiSettings.localBaseUrl);
+    (aiSettings.provider === "openai-compatible" &&
+      isLocalAiEndpoint(aiSettings.localBaseUrl)) ||
+    (aiSettings.provider === "opencode" &&
+      isLocalAiEndpoint(aiSettings.openCodeBaseUrl));
   const outputTokenBudget =
-    aiSettings.provider === "openai-compatible"
+    aiSettings.provider !== "gemini"
       ? Math.min(isLocalProvider ? 600 : 1200, aiSettings.localMaxOutputTokens)
       : 1200;
   const payload = buildTutorPayload({
@@ -1124,6 +1285,7 @@ export async function askGroundedTutor(
     localContextWindowTokens: aiSettings.localContextWindowTokens,
     outputTokenBudget,
     userMessage,
+    learnerLevel: options.userProfile?.learningLevel,
     activeNodeTitle,
     lessonTitle: lessonContext?.title,
     lessonSummary: lessonContext?.summaryHint,

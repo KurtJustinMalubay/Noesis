@@ -11,7 +11,6 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { toggleMiniAgendaWindow } from "../services/tauri/calendarIpc";
 import {
-  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -581,7 +580,10 @@ export default function StudyCalendarView({
           <div className="flex h-full min-w-0 flex-col gap-4">
           <section className="flex min-w-0 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 sm:p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-serif text-xl font-semibold text-[var(--color-ink)]">
+              <h2
+                aria-live="polite"
+                className="font-serif text-xl font-semibold text-[var(--color-ink)]"
+              >
                 {formatMonth(month)}
               </h2>
               <div className="flex flex-wrap items-center justify-end gap-2">
@@ -691,7 +693,8 @@ export default function StudyCalendarView({
                     onDoubleClick={() => startAdd(isoDate)}
                     aria-label={`${formatLongDate(isoDate)}${dateEvents.length ? `, ${dateEvents.length} events` : ""}`}
                     aria-pressed={isSelected}
-                    className={`group relative flex min-h-[48px] min-w-0 flex-col items-center border-r border-[var(--color-border)] px-1 pb-1 pt-1 text-left transition-colors duration-150 [&:nth-child(7n)]:border-r-0 sm:items-start sm:px-1.5 ${
+                    aria-current={isToday ? "date" : undefined}
+                    className={`group relative flex min-h-[58px] min-w-0 flex-col items-center border-r border-[var(--color-border)] px-1 pb-1 pt-1 text-left transition-colors duration-150 focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] [&:nth-child(7n)]:border-r-0 sm:min-h-[68px] sm:items-start sm:px-1.5 ${
                       isLastRow
                         ? ""
                         : "border-b border-[var(--color-border)]"
@@ -917,7 +920,24 @@ export default function StudyCalendarView({
                     {formatLongDate(selectedDate)}
                   </h2>
                 </div>
-                <CalendarDays size={17} className="mt-1 shrink-0 text-[var(--color-success)]" />
+                <div className="flex shrink-0 items-center gap-2">
+                  <span
+                    aria-live="polite"
+                    className="rounded-full bg-[var(--color-panel-subtle)] px-2 py-1 text-[10px] font-medium text-[var(--color-muted)]"
+                  >
+                    {selectedEvents.length}{" "}
+                    {selectedEvents.length === 1 ? "event" : "events"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startAdd(selectedDate)}
+                    aria-label={`Add event on ${formatLongDate(selectedDate)}`}
+                    title="Add event on this day"
+                    className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--color-border)] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
+                  >
+                    <Plus size={15} />
+                  </button>
+                </div>
               </div>
 
               {selectedEvents.length === 0 ? (
@@ -948,10 +968,9 @@ export default function StudyCalendarView({
                     return (
                       <article
                         key={event.id}
-                        onClick={rowAction}
-                        className={`group min-w-0 rounded-md px-1.5 py-2.5 transition-colors duration-150 ${
-                          rowAction ? "cursor-pointer hover:bg-[var(--color-hover)]/70" : ""
-                        } ${event.isCompleted ? "opacity-60" : ""}`}
+                        className={`group min-w-0 rounded-md px-1.5 py-2.5 transition-colors duration-150 hover:bg-[var(--color-hover)]/50 ${
+                          event.isCompleted ? "opacity-60" : ""
+                        }`}
                       >
                         {isEditing ? (
                           <div
@@ -1034,7 +1053,22 @@ export default function StudyCalendarView({
                                   event.isCompleted ? "line-through" : ""
                                 }`}
                               >
-                                {event.title}
+                                {rowAction ? (
+                                  <button
+                                    type="button"
+                                    onClick={rowAction}
+                                    className="text-left hover:underline focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+                                    title={
+                                      event.quizId
+                                        ? "Open linked quiz"
+                                        : "Open linked workspace"
+                                    }
+                                  >
+                                    {event.title}
+                                  </button>
+                                ) : (
+                                  event.title
+                                )}
                               </h3>
                               {(event.dueTime || event.workspaceTitle || event.quizTitle) && (
                                 <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--color-muted)]">

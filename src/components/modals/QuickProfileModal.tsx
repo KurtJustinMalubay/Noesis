@@ -13,6 +13,9 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
   const store = useNoesisStore();
   const [name, setName] = useState(store.preferences.profileName);
   const [focus, setFocus] = useState(store.preferences.profileFocus);
+  const [learningLevel, setLearningLevel] = useState(
+    store.preferences.profileLearningLevel
+  );
   const [avatar, setAvatar] = useState(store.preferences.profileAvatar);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -54,6 +57,7 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
         ...store.preferences,
         profileName: name.trim(),
         profileFocus: focus.trim(),
+        profileLearningLevel: learningLevel.trim().slice(0, 80),
         profileAvatar: avatar,
         profilePromptSeen: true,
       });
@@ -87,7 +91,7 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
               Quick profile
             </h2>
             <p className="text-[11px] text-slate-500">
-              Personalizes your Dashboard and AI tutor
+              Personalizes your Dashboard, lessons, quizzes, and AI tutor
             </p>
           </div>
         </div>
@@ -186,6 +190,23 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
             className="mt-1.5 w-full select-text rounded-xl border border-[#dedfdc] bg-[#fbfaf8] px-3.5 py-2.5 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent-soft)]"
           />
         </label>
+        <label className="block">
+          <span className="text-xs font-semibold text-slate-700">
+            Learning level{" "}
+            <span className="font-normal text-slate-400">(optional)</span>
+          </span>
+          <input
+            type="text"
+            maxLength={80}
+            value={learningLevel}
+            onChange={(event) => setLearningLevel(event.target.value)}
+            placeholder="e.g. introductory, high school, university"
+            className="mt-1.5 w-full select-text rounded-xl border border-[#dedfdc] bg-[#fbfaf8] px-3.5 py-2.5 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent-soft)]"
+          />
+        </label>
+        <p className="text-[10px] leading-4 text-slate-500">
+          Saved on this device; your level may be included in AI requests to personalize learning.
+        </p>
       </div>
 
       <div className="mt-6 flex items-center justify-end gap-2">

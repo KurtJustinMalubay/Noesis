@@ -1,9 +1,14 @@
 ﻿import { useEffect, useRef, useState } from "react";
+import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
+import { relaunch } from "@tauri-apps/plugin-process";
 import {
   Archive,
   Camera,
+  Check,
+  ChevronDown,
   CircleHelp,
   Command,
+  Download,
   Eye,
   EyeOff,
   GraduationCap,
@@ -12,6 +17,7 @@ import {
   Monitor,
   Puzzle,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Trash2,
   User,
@@ -20,11 +26,20 @@ import {
 } from "lucide-react";
 import { UpdateIndicator } from "../UpdateIndicator";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
+import { PrivacyTermsContent } from "../PrivacyTermsContent";
 import { processProfileAvatarFile } from "../../utils/profileAvatar";
 import { toUserErrorMessage } from "../../utils/errors";
+import { CURRENT_SCHEMA_VERSION } from "../../db/migrations";
+import { collectLocalSettingsBackup } from "../../services/localSettingsBackup";
+import {
+  createLocalBackup,
+  inspectLocalBackup,
+  stageLocalBackupRestore,
+} from "../../services/tauri/backupIpc";
 import {
   APP_THEME_OPTIONS,
   getOpenAiPreset,
+  getAiCredentialStorageError,
   getReviewsCompletedToday,
   loadAiSettings,
   LOCAL_CONTEXT_WINDOW_MAX,
@@ -32,6 +47,7 @@ import {
   LOCAL_OUTPUT_TOKENS_MAX,
   LOCAL_OUTPUT_TOKENS_MIN,
   OPENAI_COMPATIBLE_PRESETS,
+  READING_SCALE_OPTIONS,
   saveAiSettings,
   GEMINI_MODEL_OPTIONS as MODEL_OPTIONS,
   type AiProvider,
@@ -39,14 +55,22 @@ import {
   type OpenAiCompatiblePresetId,
   type UserPreferences,
 } from "../../ai/keyStore";
-import { fetchOpenAiModels, testGeminiConnection } from "../../ai/geminiClient";
+import {
+  fetchOpenAiModels,
+  fetchOpenCodeModels,
+  testGeminiConnection,
+  type OpenCodeModelOption,
+} from "../../ai/geminiClient";
 import { useNoesisStore } from "../../store/useNoesisStore";
 import { usePluginStore } from "../../plugins/pluginStore";
 import {
   BUILT_IN_PLUGINS,
+  DRAWIO_PLUGIN_ID,
   FLASHCARDS_PLUGIN_ID,
   KOKORO_TTS_PLUGIN_ID,
 } from "../../plugins/registry";
+import { useDrawioRuntimeStore } from "../../plugins/drawioRuntimeStore";
+import { DRAWIO_DOWNLOAD_SIZE_BYTES } from "../../services/tauri/drawioIpc";
 import { KokoroVoiceSettings } from "../KokoroVoiceSettings";
 import {
   clearGeneratedDiagnostics,
@@ -67,6 +91,11 @@ import {
   settingsSelectClass,
   StatCard,
 } from "./settings/SettingsPrimitives";
+
+function formatPluginSize(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function SettingsModal({
   onToast,
   onClose,
@@ -95,6 +124,7 @@ export function SettingsModal({
     | "voice"
     | "study"
     | "vault"
+    | "privacy"
     | "shortcuts";
   const sectionGroups: Array<{
     group: string;
@@ -166,12 +196,19 @@ export function SettingsModal({
           description: "Inspect local storage, rebuild search index, and clear caches.",
           icon: HardDrive,
         },
+        {
+          id: "privacy",
+          title: "Terms & Privacy",
+          description: "Review local data handling and AI provider disclosures.",
+          icon: ShieldCheck,
+        },
       ],
     },
   ];
   const sections = sectionGroups.flatMap((group) => group.items);
   const store = useNoesisStore();
   const pluginStore = usePluginStore();
+  const drawioRuntime = useDrawioRuntimeStore();
   const initial = loadAiSettings();
   const [provider, setProvider] = useState<AiProvider>(initial.provider);
   const [apiKey, setApiKey] = useState(initial.apiKey);
@@ -186,6 +223,16 @@ export function SettingsModal({
   );
   const [openAiSynthesisModel, setOpenAiSynthesisModel] = useState(
     initial.openAiSynthesisModel || initial.localModel
+  );
+  const [openCodeBaseUrl, setOpenCodeBaseUrl] = useState(
+    initial.openCodeBaseUrl
+  );
+  const [openCodeModel, setOpenCodeModel] = useState(initial.openCodeModel);
+  const [openCodeUsername, setOpenCodeUsername] = useState(
+    initial.openCodeUsername
+  );
+  const [openCodePassword, setOpenCodePassword] = useState(
+    initial.openCodePassword
   );
   const [localBaseUrl, setLocalBaseUrl] = useState(initial.localBaseUrl);
   const [localContextWindowTokens, setLocalContextWindowTokens] = useState(
@@ -228,18 +275,39 @@ export function SettingsModal({
   const [section, setSection] = useState<Section>(
     guideSectionRequest?.section ?? "profile"
   );
+  const findGroupForSection = (target: Section) =>
+    sectionGroups.find((g) => g.items.some((item) => item.id === target))
+      ?.group ?? sectionGroups[0].group;
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(() =>
+    findGroupForSection(guideSectionRequest?.section ?? "profile")
+  );
   const [showUnsavedChanges, setShowUnsavedChanges] = useState(false);
   const [isKeyVisible, setIsKeyVisible] = useState(false);
   const [isOpenAiKeyVisible, setIsOpenAiKeyVisible] = useState(false);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
+  const [isFetchingOpenCodeModels, setIsFetchingOpenCodeModels] =
+    useState(false);
+  const [availableOpenCodeModels, setAvailableOpenCodeModels] = useState<
+    OpenCodeModelOption[]
+  >([]);
   const [availableLocalModels, setAvailableLocalModels] = useState<string[]>([]);
   const [isMaintaining, setIsMaintaining] = useState(false);
   const [quizCacheDeleteCount, setQuizCacheDeleteCount] = useState<
     number | null
   >(null);
   const [stats, setStats] = useState<DatabaseStats | null>(null);
+  const [isCreatingBackup, setIsCreatingBackup] = useState(false);
+  const [isCheckingBackup, setIsCheckingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [restoreCandidate, setRestoreCandidate] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const didSaveRef = useRef(false);
+  const initialThemeRef = useRef({
+    theme: store.preferences.theme,
+    highContrastText: store.preferences.highContrastText,
+  });
   const currentOpenAiPreset = getOpenAiPreset(openAiPreset);
   const currentOpenAiApiKey = openAiApiKeys[openAiPreset] ?? "";
   const initialDraftSnapshot = useRef<string | null>(null);
@@ -250,6 +318,10 @@ export function SettingsModal({
     openAiApiKeys,
     openAiFastModel,
     openAiSynthesisModel,
+    openCodeBaseUrl,
+    openCodeModel,
+    openCodeUsername,
+    openCodePassword,
     localBaseUrl,
     localContextWindowTokens,
     localMaxOutputTokens,
@@ -329,6 +401,7 @@ export function SettingsModal({
   useEffect(() => {
     if (guideSectionRequest) {
       setSection(guideSectionRequest.section);
+      setExpandedGroup(findGroupForSection(guideSectionRequest.section));
     }
   }, [guideSectionRequest]);
 
@@ -353,6 +426,49 @@ export function SettingsModal({
 
   useEffect(() => {
     void refreshStats();
+  }, []);
+
+  useEffect(() => {
+    if (section === "plugins") void drawioRuntime.refreshStatus();
+  }, [drawioRuntime.refreshStatus, section]);
+
+  useEffect(() => {
+    const applyThemePreview = (theme: AppTheme, highContrastText: boolean) => {
+      document.documentElement.setAttribute("data-theme", theme);
+      document.documentElement.setAttribute(
+        "data-high-contrast-text",
+        String(highContrastText)
+      );
+      const appShell = document.querySelector<HTMLElement>(".app-shell");
+      if (appShell) {
+        appShell.setAttribute("data-theme", theme);
+        appShell.setAttribute(
+          "data-high-contrast-text",
+          String(highContrastText)
+        );
+      }
+    };
+    applyThemePreview(preferences.theme, preferences.highContrastText);
+  }, [preferences.theme, preferences.highContrastText]);
+
+  useEffect(() => {
+    const saved = initialThemeRef.current;
+    return () => {
+      if (didSaveRef.current) return;
+      document.documentElement.setAttribute("data-theme", saved.theme);
+      document.documentElement.setAttribute(
+        "data-high-contrast-text",
+        String(saved.highContrastText)
+      );
+      const appShell = document.querySelector<HTMLElement>(".app-shell");
+      if (appShell) {
+        appShell.setAttribute("data-theme", saved.theme);
+        appShell.setAttribute(
+          "data-high-contrast-text",
+          String(saved.highContrastText)
+        );
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -392,6 +508,10 @@ export function SettingsModal({
         onToast("Enter a base URL and at least one model name.");
         return;
       }
+      if (provider === "opencode" && !openCodeBaseUrl.trim()) {
+        onToast("Enter the URL for your OpenCode server.");
+        return;
+      }
       if (
         provider === "openai-compatible" &&
         currentOpenAiPreset.requiresApiKey &&
@@ -401,7 +521,7 @@ export function SettingsModal({
         return;
       }
       if (
-        provider === "openai-compatible" &&
+        provider !== "gemini" &&
         (!Number.isInteger(contextWindowValue) ||
           contextWindowValue < LOCAL_CONTEXT_WINDOW_MIN ||
           contextWindowValue > LOCAL_CONTEXT_WINDOW_MAX ||
@@ -418,7 +538,7 @@ export function SettingsModal({
         onToast("Check the model context, token, temperature, and top-p values.");
         return;
       }
-      saveAiSettings({
+      await saveAiSettings({
         provider,
         apiKey,
         fastModel,
@@ -428,6 +548,10 @@ export function SettingsModal({
         openAiApiKeys,
         openAiFastModel: trimmedFastOpenAiModel,
         openAiSynthesisModel: trimmedSynthesisOpenAiModel,
+        openCodeBaseUrl,
+        openCodeModel,
+        openCodeUsername,
+        openCodePassword,
         localBaseUrl,
         localModel: trimmedFastOpenAiModel,
         localContextWindowTokens: contextWindowValue,
@@ -438,6 +562,7 @@ export function SettingsModal({
       });
       await store.setPreferences(preferences);
       pluginStore.setEnabledPluginIds(enabledPluginIds);
+      didSaveRef.current = true;
       onToast("Preferences saved locally.");
       onClose();
     } catch (err) {
@@ -459,6 +584,17 @@ export function SettingsModal({
   const handleConnectionTest = async () => {
     setIsTestingConnection(true);
     try {
+      const credential =
+        provider === "gemini"
+          ? apiKey.trim()
+          : provider === "openai-compatible"
+            ? currentOpenAiApiKey.trim()
+            : openCodePassword;
+      const credentialStorageError =
+        getAiCredentialStorageError(credential);
+      if (credentialStorageError) {
+        throw new Error(credentialStorageError);
+      }
       const openAiTestModel =
         openAiFastModel.trim() || openAiSynthesisModel.trim();
       await testGeminiConnection({
@@ -466,14 +602,30 @@ export function SettingsModal({
         apiKey:
           provider === "gemini"
             ? apiKey.trim()
-            : currentOpenAiApiKey.trim() || undefined,
-        modelId: provider === "gemini" ? fastModel : openAiTestModel,
-        baseUrl: localBaseUrl.trim(),
+            : provider === "openai-compatible"
+              ? currentOpenAiApiKey.trim() || undefined
+              : undefined,
+        modelId:
+          provider === "gemini"
+            ? fastModel
+            : provider === "openai-compatible"
+              ? openAiTestModel
+              : provider === "opencode"
+                ? openCodeModel.trim() || undefined
+                : undefined,
+        baseUrl:
+          provider === "opencode"
+            ? openCodeBaseUrl.trim()
+            : localBaseUrl.trim(),
+        openCodeUsername,
+        openCodePassword,
       });
       onToast(
         provider === "gemini"
           ? "Gemini connection successful."
-          : `${currentOpenAiPreset.label} connection successful.`
+          : provider === "opencode"
+            ? "OpenCode connection successful."
+            : `${currentOpenAiPreset.label} connection successful.`
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
@@ -485,6 +637,12 @@ export function SettingsModal({
   const handleFetchLocalModels = async () => {
     setIsFetchingModels(true);
     try {
+      const credentialStorageError = getAiCredentialStorageError(
+        currentOpenAiApiKey.trim()
+      );
+      if (credentialStorageError) {
+        throw new Error(credentialStorageError);
+      }
       const models = await fetchOpenAiModels(
         localBaseUrl,
         currentOpenAiApiKey.trim() || undefined
@@ -503,6 +661,32 @@ export function SettingsModal({
       onToast(error instanceof Error ? error.message : String(error));
     } finally {
       setIsFetchingModels(false);
+    }
+  };
+
+  const handleFetchOpenCodeModels = async () => {
+    setIsFetchingOpenCodeModels(true);
+    try {
+      const credentialStorageError =
+        getAiCredentialStorageError(openCodePassword);
+      if (credentialStorageError) {
+        throw new Error(credentialStorageError);
+      }
+      const models = await fetchOpenCodeModels(
+        openCodeBaseUrl,
+        openCodeUsername,
+        openCodePassword || undefined
+      );
+      setAvailableOpenCodeModels(models);
+      onToast(
+        models.length
+          ? `Found ${models.length} OpenCode model${models.length === 1 ? "" : "s"}.`
+          : "No enabled chat models were returned. You can still use the OpenCode default."
+      );
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsFetchingOpenCodeModels(false);
     }
   };
 
@@ -537,6 +721,76 @@ export function SettingsModal({
     void refreshStats();
   };
 
+  const handleCreateBackup = async () => {
+    setIsCreatingBackup(true);
+    setBackupStatus(null);
+    try {
+      const destination = await saveFileDialog({
+        title: "Create a Noesis backup",
+        defaultPath: "noesis-backup.noesisbackup",
+        filters: [{ name: "Noesis Backup", extensions: ["noesisbackup"] }],
+      });
+      if (!destination) return;
+      await createLocalBackup(destination, collectLocalSettingsBackup());
+      setBackupStatus("Backup created successfully.");
+      onToast("Local backup created.");
+    } catch (error) {
+      const message = toUserErrorMessage(error, "Could not create backup.");
+      setBackupStatus(message);
+      onToast(message);
+    } finally {
+      setIsCreatingBackup(false);
+    }
+  };
+
+  const handleChooseBackup = async () => {
+    setIsCheckingBackup(true);
+    setBackupStatus(null);
+    setRestoreCandidate(null);
+    try {
+      const selected = await openFileDialog({
+        title: "Choose a Noesis backup",
+        multiple: false,
+        directory: false,
+        filters: [{ name: "Noesis Backup", extensions: ["noesisbackup"] }],
+      });
+      if (!selected || Array.isArray(selected)) return;
+      await inspectLocalBackup(selected, CURRENT_SCHEMA_VERSION);
+      setRestoreCandidate(selected);
+      setBackupStatus("Backup verified. Review the restore warning before continuing.");
+    } catch (error) {
+      const message = toUserErrorMessage(error, "Could not verify backup.");
+      setBackupStatus(message);
+      onToast(message);
+    } finally {
+      setIsCheckingBackup(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    if (!restoreCandidate || isRestoringBackup) return;
+    setIsRestoringBackup(true);
+    setBackupStatus(null);
+    let restoreStaged = false;
+    try {
+      await stageLocalBackupRestore(
+        restoreCandidate,
+        CURRENT_SCHEMA_VERSION
+      );
+      restoreStaged = true;
+      setBackupStatus("Restore staged. Restarting Noesis…");
+      await relaunch();
+    } catch (error) {
+      const detail = toUserErrorMessage(error, "Could not restore backup.");
+      const message = restoreStaged
+        ? `Restore is staged. Restart Noesis manually to finish: ${detail}`
+        : detail;
+      setBackupStatus(message);
+      onToast(message);
+      setIsRestoringBackup(false);
+    }
+  };
+
   return (
     <>
     <form
@@ -552,37 +806,85 @@ export function SettingsModal({
           <span id="settings-dialog-title">Settings</span>
         </div>
         <div className="mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
-          <nav aria-label="Settings sections" className="space-y-4">
-            {sectionGroups.map((group) => (
-              <div key={group.group} className="space-y-0.5">
-                <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                  {group.group}
-                </p>
-                {group.items.map(({ id, title, icon: Icon }) => (
+          <nav aria-label="Settings sections" className="space-y-2">
+            {sectionGroups.map((group) => {
+              const isExpanded = expandedGroup === group.group;
+              const hasActiveSection = group.items.some(
+                (item) => item.id === section
+              );
+              return (
+                <div key={group.group} className="space-y-0.5">
                   <button
-                    key={id}
                     type="button"
-                    data-guide={
-                      id === "ai"
-                        ? "settings-ai"
-                        : id === "canvas"
-                          ? "settings-appearance"
-                          : undefined
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedGroup((current) =>
+                        current === group.group ? null : group.group
+                      )
                     }
-                    aria-pressed={section === id}
-                    onClick={() => setSection(id)}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
-                      section === id
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                        : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                      hasActiveSection && !isExpanded
+                        ? "text-[var(--color-accent)]"
+                        : "text-[var(--color-muted)]"
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{title}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span>{group.group}</span>
+                      {hasActiveSection && !isExpanded && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out ${
+                        isExpanded ? "rotate-0" : "-rotate-90"
+                      }`}
+                    />
                   </button>
-                ))}
-              </div>
-            ))}
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                      isExpanded
+                        ? "grid-rows-[1fr] opacity-100"
+                        : "grid-rows-[0fr] opacity-0"
+                    }`}
+                  >
+                    <div className="min-h-0 overflow-hidden">
+                      <div className="space-y-0.5 pt-0.5">
+                        {group.items.map(({ id, title, icon: Icon }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            tabIndex={isExpanded ? 0 : -1}
+                            data-guide={
+                              id === "ai"
+                                ? "settings-ai"
+                                : id === "canvas"
+                                  ? "settings-appearance"
+                                  : undefined
+                            }
+                            aria-pressed={section === id}
+                            onClick={() => {
+                              setSection(id);
+                              setExpandedGroup(group.group);
+                            }}
+                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                              section === id
+                                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                                : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{title}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </nav>
 
           <div className="space-y-0.5 border-t border-[var(--color-border)] pt-3">
@@ -616,7 +918,7 @@ export function SettingsModal({
           <UpdateIndicator onToast={onToast} />
         </div>
         <div className="mt-2 shrink-0 border-t border-[var(--color-border)] px-2 pt-2.5 text-[10px] leading-4 text-[var(--color-muted)]">
-          Local-first preferences Â· Saved on this device
+          Local-first preferences · Saved on this device
         </div>
       </aside>
 
@@ -648,7 +950,7 @@ export function SettingsModal({
                   Your study profile
                 </h3>
                 <p className="mt-1 text-[11px] leading-5 text-slate-500">
-                  Used to greet you on the Dashboard and help your AI tutor address you naturally. Stored only on this device.
+                  Saved on this device. Your name, study focus, and learning level may be included in requests to your selected AI provider when needed.
                 </p>
                 <div className="mt-3 space-y-3">
                   <div className="flex items-center gap-3.5">
@@ -759,6 +1061,27 @@ export function SettingsModal({
                       className={settingsSelectClass}
                     />
                   </label>
+                  <label className="block">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Learning level (optional)
+                    </span>
+                    <input
+                      type="text"
+                      value={preferences.profileLearningLevel}
+                      maxLength={80}
+                      onChange={(event) =>
+                        setPreferences((current) => ({
+                          ...current,
+                          profileLearningLevel: event.target.value,
+                        }))
+                      }
+                      placeholder="e.g. introductory, high school, university"
+                      className={settingsSelectClass}
+                    />
+                    <span className="mt-1 block text-[10px] leading-4 text-slate-500">
+                      Use any description that fits; Noesis won’t guess your age or grade.
+                    </span>
+                  </label>
                 </div>
               </div>
             </section>
@@ -778,6 +1101,7 @@ export function SettingsModal({
                   <option value="openai-compatible">
                     OpenAI-Compatible (Cloud &amp; Local)
                   </option>
+                  <option value="opencode">OpenCode Server (experimental)</option>
                 </select>
               </SettingsField>
               {provider === "gemini" ? (
@@ -813,7 +1137,7 @@ export function SettingsModal({
                         onClick={() => void handleConnectionTest()}
                         className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                       >
-                        {isTestingConnection ? "Testingâ€¦" : "Test"}
+                        {isTestingConnection ? "Testing…" : "Test"}
                       </button>
                     </div>
                     <a
@@ -842,7 +1166,7 @@ export function SettingsModal({
                       {MODEL_OPTIONS.map((model) => (
                         <option key={model.id} value={model.id}>{model.label}</option>
                       ))}
-                      <option value="custom">Custom model IDâ€¦</option>
+                      <option value="custom">Custom model ID…</option>
                     </select>
                     {fastModelSelection === "custom" && (
                       <input
@@ -864,7 +1188,7 @@ export function SettingsModal({
                       {MODEL_OPTIONS.map((model) => (
                         <option key={model.id} value={model.id}>{model.label}</option>
                       ))}
-                      <option value="custom">Custom model IDâ€¦</option>
+                      <option value="custom">Custom model ID…</option>
                     </select>
                     {synthesisModelSelection === "custom" && (
                       <input
@@ -878,6 +1202,163 @@ export function SettingsModal({
                     )}
                   </SettingsField>
                     </div>
+                  </details>
+                </>
+              ) : provider === "opencode" ? (
+                <>
+                  <p className="rounded-lg bg-[var(--color-accent-soft)] px-3 py-2 text-[11px] leading-5 text-[var(--color-ink)]">
+                    Uses OpenCode's default agent and your selected model (or
+                    its server default). Agent instructions can influence
+                    educational answers. Noesis denies all session tools and
+                    deletes each temporary session afterward. Prompts are sent
+                    to OpenCode and its configured model; keep the server local
+                    or protect it with Basic Auth. Responses arrive when the
+                    session finishes rather than streaming live.
+                  </p>
+                  <SettingsField label="OpenCode server URL">
+                    <input
+                      value={openCodeBaseUrl}
+                      onChange={(event) => {
+                        setOpenCodeBaseUrl(event.target.value);
+                        setAvailableOpenCodeModels([]);
+                      }}
+                      placeholder="http://127.0.0.1:4096"
+                      className={settingsSelectClass}
+                    />
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Start the server with <code>opencode serve</code>. Enter
+                      its root URL, not an API path.
+                    </p>
+                  </SettingsField>
+                  <SettingsField label="Model">
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <select
+                        value={openCodeModel}
+                        onChange={(event) => setOpenCodeModel(event.target.value)}
+                        className={`${settingsDropdownClass} min-w-0 flex-1`}
+                      >
+                        <option value="">Use OpenCode server default</option>
+                        {openCodeModel &&
+                          !availableOpenCodeModels.some(
+                            (model) => model.reference === openCodeModel
+                          ) && (
+                            <option value={openCodeModel}>
+                              {openCodeModel} (not currently detected)
+                            </option>
+                          )}
+                        {availableOpenCodeModels.map((model) => (
+                          <option key={model.reference} value={model.reference}>
+                            {model.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={
+                          isFetchingOpenCodeModels || !openCodeBaseUrl.trim()
+                        }
+                        onClick={() => void handleFetchOpenCodeModels()}
+                        className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
+                        aria-busy={isFetchingOpenCodeModels}
+                      >
+                        {isFetchingOpenCodeModels ? "Loading…" : "Fetch models"}
+                      </button>
+                      <span role="status" className="sr-only">
+                        {isFetchingOpenCodeModels
+                          ? "Fetching OpenCode models."
+                          : ""}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Fetch models from your server, then choose one here. Leave
+                      the default selected to use OpenCode's configured model.
+                    </p>
+                  </SettingsField>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <SettingsField label="Basic Auth username">
+                      <input
+                        value={openCodeUsername}
+                        onChange={(event) =>
+                          setOpenCodeUsername(event.target.value)
+                        }
+                        autoComplete="username"
+                        placeholder="opencode"
+                        className={settingsSelectClass}
+                      />
+                    </SettingsField>
+                    <SettingsField label="Basic Auth password (optional)">
+                      <input
+                        type="password"
+                        value={openCodePassword}
+                        onChange={(event) =>
+                          setOpenCodePassword(event.target.value)
+                        }
+                        autoComplete="current-password"
+                        placeholder="Only if server authentication is enabled"
+                        className={settingsSelectClass}
+                      />
+                    </SettingsField>
+                  </div>
+                  <p className="text-[10px] leading-4 text-slate-500">
+                    Credentials are stored locally and sent only to this server.
+                  </p>
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
+                    <div className="text-[11px] text-slate-600">
+                      <div className="font-semibold text-[var(--color-ink)]">
+                        Test OpenCode connection
+                      </div>
+                      <div>
+                        Checks the selected model with a short request.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isTestingConnection || !openCodeBaseUrl.trim()}
+                      onClick={() => void handleConnectionTest()}
+                      className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
+                    >
+                      {isTestingConnection ? "Testing…" : "Test"}
+                    </button>
+                  </div>
+                  <details className="disclosure-chevron settings-disclosure rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4">
+                    <summary className="cursor-pointer py-3 text-xs font-semibold text-[var(--color-ink)]">
+                      Context and response guidance
+                    </summary>
+                    <section className="space-y-3 border-t border-[var(--color-border)] py-4">
+                      <p className="text-[11px] leading-5 text-slate-500">
+                        These values help Noesis keep prompts compact. OpenCode
+                        does not expose a server-enforced output-token limit,
+                        so the response cap is guidance only.
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <SettingsField label="Context window (tokens)">
+                          <input
+                            type="number"
+                            min={LOCAL_CONTEXT_WINDOW_MIN}
+                            max={LOCAL_CONTEXT_WINDOW_MAX}
+                            step={256}
+                            value={localContextWindowTokens}
+                            onChange={(event) =>
+                              setLocalContextWindowTokens(event.target.value)
+                            }
+                            className={settingsSelectClass}
+                          />
+                        </SettingsField>
+                        <SettingsField label="Suggested response cap (tokens)">
+                          <input
+                            type="number"
+                            min={LOCAL_OUTPUT_TOKENS_MIN}
+                            max={LOCAL_OUTPUT_TOKENS_MAX}
+                            step={128}
+                            value={localMaxOutputTokens}
+                            onChange={(event) =>
+                              setLocalMaxOutputTokens(event.target.value)
+                            }
+                            className={settingsSelectClass}
+                          />
+                        </SettingsField>
+                      </div>
+                    </section>
                   </details>
                 </>
               ) : (
@@ -979,7 +1460,7 @@ export function SettingsModal({
                         onClick={() => void handleConnectionTest()}
                         className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                       >
-                        {isTestingConnection ? "Testingâ€¦" : "Test"}
+                        {isTestingConnection ? "Testing…" : "Test"}
                       </button>
                     </div>
                     {currentOpenAiPreset.keyUrl && (
@@ -1033,7 +1514,7 @@ export function SettingsModal({
                           onClick={() => void handleFetchLocalModels()}
                           className="shrink-0 rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                         >
-                          {isFetchingModels ? "Fetchingâ€¦" : "Detect models"}
+                          {isFetchingModels ? "Fetching…" : "Detect models"}
                         </button>
                       </div>
 
@@ -1058,7 +1539,7 @@ export function SettingsModal({
                             }
                             className={`${settingsDropdownClass} mt-2`}
                           >
-                            <option value="">Choose a detected modelâ€¦</option>
+                            <option value="">Choose a detected model…</option>
                             {availableLocalModels.map((model) => (
                               <option key={model} value={model}>
                                 {model}
@@ -1093,7 +1574,7 @@ export function SettingsModal({
                             }
                             className={`${settingsDropdownClass} mt-2`}
                           >
-                            <option value="">Choose a detected modelâ€¦</option>
+                            <option value="">Choose a detected model…</option>
                             {availableLocalModels.map((model) => (
                               <option key={model} value={model}>
                                 {model}
@@ -1141,7 +1622,7 @@ export function SettingsModal({
                           className={settingsSelectClass}
                         />
                       </SettingsField>
-                      <SettingsField label="Temperature (0â€“2)">
+                      <SettingsField label="Temperature (0–2)">
                         <input
                           type="number"
                           min={0}
@@ -1154,7 +1635,7 @@ export function SettingsModal({
                           className={settingsSelectClass}
                         />
                       </SettingsField>
-                      <SettingsField label="Top-p (0â€“1)">
+                      <SettingsField label="Top-p (0–1)">
                         <input
                           type="number"
                           min={0}
@@ -1180,7 +1661,7 @@ export function SettingsModal({
                   Lesson generation preferences
                 </summary>
                 <div className="space-y-5 border-t border-[var(--color-border)] py-4">
-              <SettingsField label="Lesson length / depth">
+              <SettingsField label="Lesson detail">
                 <select
                   value={lessonDepth}
                   onChange={(event) =>
@@ -1190,11 +1671,9 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value="concise">Concise Â· 450â€“650 words</option>
-                  <option value="standard">Standard Â· 1,000â€“1,500 words</option>
-                  <option value="comprehensive">
-                    Comprehensive Â· 2,000â€“3,200+ words
-                  </option>
+                  <option value="quick">Quick · concise and focused</option>
+                  <option value="standard">Balanced · recommended</option>
+                  <option value="detailed">Detailed · more depth when useful</option>
                 </select>
               </SettingsField>
               <SettingsField label="Creativity preset">
@@ -1207,9 +1686,9 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value="focused">Focused Â· precise and deterministic</option>
-                  <option value="balanced">Balanced Â· recommended</option>
-                  <option value="exploratory">Exploratory Â· broader variation</option>
+                  <option value="focused">Focused · precise and deterministic</option>
+                  <option value="balanced">Balanced · recommended</option>
+                  <option value="exploratory">Exploratory · broader variation</option>
                 </select>
               </SettingsField>
                 </div>
@@ -1238,40 +1717,78 @@ export function SettingsModal({
                 />
               </SettingsField>
               <SettingsField label="Theme">
-                <div className="grid grid-cols-2 gap-2">
+                <p className="mb-2 text-[11px] leading-4 text-[var(--color-muted)]">
+                  Preview palettes instantly. Save preferences to keep your
+                  selection.
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
                   {APP_THEME_OPTIONS.filter(
                     (theme) => theme.mode === preferences.appearanceMode
                   ).map((theme) => (
                     <button
                       key={theme.id}
                       type="button"
+                      aria-label={`${theme.label}${
+                        preferences.theme === theme.id ? ", selected" : ""
+                      }`}
                       aria-pressed={preferences.theme === theme.id}
                       onClick={() =>
                         updateAppearance(preferences.appearanceMode, theme.id)
                       }
-                      className={`rounded-xl border p-2 text-left transition ${
+                      className={`rounded-xl border p-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] ${
                         preferences.theme === theme.id
-                          ? "border-2 border-[var(--color-accent)] bg-[var(--color-accent-soft)] ring-2 ring-[var(--color-accent)] ring-offset-1 ring-offset-[var(--color-panel)]"
-                          : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+                          ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-sm"
+                          : "border-[var(--color-border)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-panel-subtle)]"
                       }`}
                     >
-                      <span className="mb-2 flex h-8 overflow-hidden rounded-lg border border-black/5">
-                        {theme.swatches.map((color) => (
-                          <span
-                            key={color}
-                            className="flex-1"
-                            style={{ backgroundColor: color }}
-                          />
-                        ))}
-                      </span>
                       <span
-                        className={`text-[10px] font-semibold ${
-                          preferences.theme === theme.id
-                            ? "text-[var(--color-accent)]"
-                            : "text-[var(--color-ink)]"
-                        }`}
+                        aria-hidden="true"
+                        className="mb-2 flex h-14 overflow-hidden rounded-lg border border-black/10"
+                        style={{ backgroundColor: theme.swatches[0] }}
                       >
-                        {theme.label}
+                        <span
+                          className="flex w-1/4 shrink-0 flex-col gap-1 p-1.5"
+                          style={{ backgroundColor: theme.swatches[1] }}
+                        >
+                          <span
+                            className="h-1 w-3/4 rounded-full"
+                            style={{ backgroundColor: theme.swatches[2] }}
+                          />
+                          <span
+                            className="h-1 w-full rounded-full opacity-40"
+                            style={{ backgroundColor: theme.swatches[0] }}
+                          />
+                          <span
+                            className="h-1 w-2/3 rounded-full opacity-40"
+                            style={{ backgroundColor: theme.swatches[0] }}
+                          />
+                        </span>
+                        <span className="min-w-0 flex-1 p-1.5">
+                          <span
+                            className="flex h-full flex-col justify-between rounded-md p-1.5"
+                            style={{ backgroundColor: theme.swatches[1] }}
+                          >
+                            <span
+                              className="h-1 w-2/3 rounded-full opacity-40"
+                              style={{ backgroundColor: theme.swatches[0] }}
+                            />
+                            <span
+                              className="h-1 w-2/5 rounded-full"
+                              style={{ backgroundColor: theme.swatches[2] }}
+                            />
+                          </span>
+                        </span>
+                      </span>
+                      <span className="flex min-w-0 items-center justify-between gap-1.5">
+                        <span className="truncate text-[10px] font-semibold text-[var(--color-ink)]">
+                          {theme.label}
+                        </span>
+                        {preferences.theme === theme.id && (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[9px] font-semibold text-[var(--color-accent)]">
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            Selected
+                          </span>
+                        )}
                       </span>
                     </button>
                   ))}
@@ -1296,20 +1813,60 @@ export function SettingsModal({
                 </select>
               </SettingsField>
               <SettingsField label="Reading scale">
-                <SegmentedSetting
-                  value={preferences.readingScale}
-                  options={[
-                    ["compact", "Compact 95%"],
-                    ["default", "Default 100%"],
-                    ["comfortable", "Comfortable 110%"],
-                  ]}
-                  onChange={(value) =>
-                    setPreferences({
-                      ...preferences,
-                      readingScale: value as UserPreferences["readingScale"],
-                    })
-                  }
-                />
+                <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <label
+                      htmlFor="reading-scale"
+                      className="text-xs font-medium text-[var(--color-ink)]"
+                    >
+                      Reading size
+                    </label>
+                    <output
+                      className="rounded-full bg-[var(--color-accent-soft)] px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-[var(--color-accent)]"
+                    >
+                      {preferences.readingScale}%
+                    </output>
+                  </div>
+                  <input
+                    id="reading-scale"
+                    type="range"
+                    min={READING_SCALE_OPTIONS[0]}
+                    max={READING_SCALE_OPTIONS[READING_SCALE_OPTIONS.length - 1]}
+                    step={5}
+                    value={preferences.readingScale}
+                    aria-label="Reading scale"
+                    aria-valuetext={`${preferences.readingScale}%`}
+                    onChange={(event) => {
+                      const readingScale = READING_SCALE_OPTIONS.find(
+                        (scale) => scale === Number(event.currentTarget.value)
+                      );
+                      if (readingScale === undefined) return;
+                      setPreferences({ ...preferences, readingScale });
+                    }}
+                    className="mt-3 w-full cursor-pointer accent-[var(--color-accent)]"
+                  />
+                  <div className="mt-1 flex justify-between text-[9px] text-[var(--color-muted)]">
+                    <span>85% · Compact</span>
+                    <span>100% · Default</span>
+                    <span>120% · Large</span>
+                  </div>
+                  <div className="mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2">
+                    <p className="text-[10px] text-[var(--color-muted)]">
+                      Reading preview
+                    </p>
+                    <p
+                      className="mt-1 leading-relaxed text-[var(--color-ink)]"
+                      style={{
+                        fontSize: `${(preferences.readingScale / 100) * 0.875}rem`,
+                      }}
+                    >
+                      Make lesson text comfortable to read.
+                    </p>
+                  </div>
+                  <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
+                    Adjusts lesson and Tutor text. Limited to 85%–120%.
+                  </p>
+                </div>
               </SettingsField>
               <SettingsField label="Motion">
                 <label className="flex items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-3">
@@ -1448,17 +2005,18 @@ export function SettingsModal({
           {section === "plugins" && (
             <section className="space-y-3">
               <p className="text-[11px] leading-5 text-slate-600">
-                Enable built-in workspace tools. Plugin code is bundled with
-                Noesis; custom executable plugins are not supported.
+                Enable built-in workspace tools. Large plugin runtimes are
+                downloaded only when you choose; custom executable plugins are
+                not supported.
               </p>
               {BUILT_IN_PLUGINS.map((plugin) => {
                 const enabled = enabledPluginIds.includes(plugin.id);
                 return (
-                  <label
+                  <div
                     key={plugin.id}
                     className="flex items-start justify-between gap-4 rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3"
                   >
-                    <span className="min-w-0">
+                    <div className="min-w-0">
                       <span className="block text-xs font-semibold text-slate-800">
                         {plugin.name}
                       </span>
@@ -1478,10 +2036,91 @@ export function SettingsModal({
                           Configure &amp; download voice model
                         </button>
                       )}
-                    </span>
+                      {plugin.id === DRAWIO_PLUGIN_ID && (
+                        <div className="mt-3 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full border px-2 py-1 text-[10px] font-medium ${
+                                drawioRuntime.status?.installed
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border-slate-200 bg-white text-slate-600"
+                              }`}
+                            >
+                              {drawioRuntime.isChecking
+                                ? "Checking editor…"
+                                : drawioRuntime.status?.installed
+                                  ? `Ready · ${formatPluginSize(drawioRuntime.status.installedSizeBytes)}`
+                                  : `Optional download · ${formatPluginSize(drawioRuntime.status?.downloadSizeBytes ?? DRAWIO_DOWNLOAD_SIZE_BYTES)}`}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={
+                                drawioRuntime.isChecking ||
+                                drawioRuntime.isDownloading ||
+                                drawioRuntime.status?.installed === true
+                              }
+                              onClick={(event) => {
+                                event.preventDefault();
+                                void drawioRuntime.download();
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-accent-foreground)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Download className="h-3 w-3" />
+                              {drawioRuntime.isDownloading
+                                ? "Downloading…"
+                                : drawioRuntime.status?.installed
+                                  ? "Downloaded"
+                                  : "Download full editor"}
+                            </button>
+                          </div>
+                          {drawioRuntime.isDownloading && (
+                            <div
+                              className="space-y-1"
+                              role="status"
+                              aria-live="polite"
+                            >
+                              <div className="flex justify-between text-[10px] text-slate-500">
+                                <span>
+                                  Downloading full Draw.io editor
+                                </span>
+                                <span>
+                                  {drawioRuntime.progress?.percent ?? 0}%
+                                </span>
+                              </div>
+                              <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className="h-full bg-[var(--color-accent-button)] transition-[width]"
+                                  style={{
+                                    width: `${drawioRuntime.progress?.percent ?? 0}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                          {drawioRuntime.error && (
+                            <p
+                              role="alert"
+                              className="text-[10px] leading-4 text-rose-700"
+                            >
+                              {drawioRuntime.error}
+                            </p>
+                          )}
+                          <span className="block text-[10px] leading-4 text-slate-500">
+                            Downloading installs the official offline editor
+                            separately from Noesis. Enable the plugin after it
+                            finishes.
+                          </span>
+                        </div>
+                      )}
+                    </div>
                     <input
                       type="checkbox"
                       checked={enabled}
+                      disabled={
+                        plugin.id === DRAWIO_PLUGIN_ID &&
+                        !drawioRuntime.status?.installed &&
+                        !enabled
+                      }
                       onChange={(event) => {
                         setEnabledPluginIds((current) =>
                           event.target.checked
@@ -1491,8 +2130,14 @@ export function SettingsModal({
                       }}
                       className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-accent-button)]"
                       aria-label={`Enable ${plugin.name}`}
+                      title={
+                        plugin.id === DRAWIO_PLUGIN_ID &&
+                        !drawioRuntime.status?.installed
+                          ? "Download the full editor before enabling this plugin."
+                          : undefined
+                      }
                     />
-                  </label>
+                  </div>
                 );
               })}
             </section>
@@ -1522,9 +2167,9 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value={70}>70% Â· Accessible</option>
-                  <option value={80}>80% Â· Recommended</option>
-                  <option value={90}>90% Â· Rigorous</option>
+                  <option value={70}>70% · Accessible</option>
+                  <option value={80}>80% · Recommended</option>
+                  <option value={90}>90% · Rigorous</option>
                 </select>
               </SettingsField>
               {enabledPluginIds.includes(FLASHCARDS_PLUGIN_ID) && (
@@ -1588,6 +2233,86 @@ export function SettingsModal({
                   }
                 />
               </div>
+              <section
+                aria-labelledby="local-backup-heading"
+                className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4"
+              >
+                <h3
+                  id="local-backup-heading"
+                  className="text-xs font-semibold text-[var(--color-ink)]"
+                >
+                  Local backup
+                </h3>
+                <p className="mt-1 text-[11px] leading-5 text-[var(--color-muted)]">
+                  Back up study data, extracted vault text, boards, and saved
+                  preferences. Original imported files are not retained.
+                  AI credentials are excluded and stay on this device. Backup
+                  files are not encrypted, so save them somewhere private.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      isCreatingBackup || isCheckingBackup || isRestoringBackup
+                    }
+                    onClick={() => void handleCreateBackup()}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isCreatingBackup ? "Creating backup…" : "Create backup"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isCreatingBackup || isCheckingBackup || isRestoringBackup
+                    }
+                    onClick={() => void handleChooseBackup()}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
+                  >
+                    <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isCheckingBackup ? "Checking backup…" : "Choose backup"}
+                  </button>
+                </div>
+                {restoreCandidate && (
+                  <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
+                    <p className="text-[11px] font-semibold">
+                      Restore {restoreCandidate.split(/[\\/]/).pop()}?
+                    </p>
+                    <p className="mt-1 text-[10px] leading-4">
+                      This replaces the current local study database and
+                      preferences. Your existing AI credentials are preserved;
+                      the backup contains none. Noesis will restart to apply it.
+                    </p>
+                    <div className="mt-2 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={isRestoringBackup}
+                        onClick={() => setRestoreCandidate(null)}
+                        className="min-h-9 rounded-lg border border-amber-400 px-3 py-1.5 text-[10px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRestoringBackup}
+                        onClick={() => void handleRestoreBackup()}
+                        className="min-h-9 rounded-lg bg-amber-900 px-3 py-1.5 text-[10px] font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
+                      >
+                        {isRestoringBackup ? "Restoring…" : "Restore and restart"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {backupStatus && (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]"
+                  >
+                    {backupStatus}
+                  </p>
+                )}
+              </section>
               <div className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-4">
                 <h3 className="text-xs font-semibold text-slate-800">
                   Storage & search maintenance
@@ -1631,6 +2356,8 @@ export function SettingsModal({
             </>
           )}
 
+          {section === "privacy" && <PrivacyTermsContent />}
+
           {section === "shortcuts" && (
             <section className="space-y-2">
               <p className="text-[11px] leading-5 text-[var(--color-muted)]">
@@ -1638,8 +2365,8 @@ export function SettingsModal({
               </p>
               {[
                 ["Ctrl + J", "Show or hide the Tutor"],
-                ["Ctrl + Shift + J", "Toggle expanded Tutor (new chat / close)"],
-                ["Ctrl + 1â€“5", "Switch between Dashboard, Calendar, Curriculum, Workspace, Excalidraw"],
+                ["Ctrl + Shift + J", "Toggle expanded Tutor"],
+                ["Ctrl + 1–5", "Switch between Dashboard, Calendar, Curriculum, Workspace, Excalidraw"],
                 ["Ctrl + \\", "Show or hide the sidebar"],
                 ["Ctrl + Shift + D", "Toggle light / dark mode"],
                 ["Ctrl + N", "Create a workspace"],
@@ -1651,7 +2378,7 @@ export function SettingsModal({
                 ["Ctrl + Y / Ctrl + Shift + Z", "Redo a workspace edit"],
                 ["Esc", "Close the topmost popup or dialog"],
                 ["Space", "Reveal a flashcard answer"],
-                ["1â€“4", "Rate a revealed flashcard"],
+                ["1–4", "Rate a revealed flashcard"],
               ].map(([shortcut, action]) => (
                 <div
                   key={shortcut}

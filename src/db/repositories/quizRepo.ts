@@ -9,7 +9,7 @@ import { serializeDbWrite } from "../writeQueue";
 import { normalizeQuizQuestions } from "../../ai/diagnosticQuiz";
 
 const LEGACY_CONFIG: QuizGenerationConfig = {
-  formats: ["mcq"],
+  formats: ["mcq", "matching", "open_ended"],
   count: 5,
   language: "auto",
   difficultyMode: "medium",
@@ -90,6 +90,12 @@ export async function getNodeQuiz(
         results: Array.isArray(storedDraft.results)
           ? storedDraft.results
           : undefined,
+        gradingAnswers:
+          storedDraft.gradingAnswers &&
+          typeof storedDraft.gradingAnswers === "object" &&
+          !Array.isArray(storedDraft.gradingAnswers)
+            ? storedDraft.gradingAnswers
+            : undefined,
         languageByQuestion:
           storedDraft.languageByQuestion &&
           typeof storedDraft.languageByQuestion === "object"
@@ -140,6 +146,33 @@ export async function saveNodeQuiz(
       [nodeId, JSON.stringify(questions), Date.now(), JSON.stringify(config)]
     )
   );
+}
+
+export async function appendNodeQuizQuestions(
+  nodeId: string,
+  questions: QuizQuestion[],
+  config: QuizGenerationConfig,
+  draft: QuizDraft
+): Promise<void> {
+  const db = await getDb();
+  const result = await serializeDbWrite(() =>
+    db.execute(
+      `UPDATE node_quizzes
+       SET questions_json = $1, config_json = $2, draft_json = $3,
+           score = NULL, updated_at = $4
+       WHERE node_id = $5`,
+      [
+        JSON.stringify(questions),
+        JSON.stringify(config),
+        JSON.stringify(draft),
+        Date.now(),
+        nodeId,
+      ]
+    )
+  );
+  if (result.rowsAffected === 0) {
+    throw new Error("The quiz no longer exists. Reopen it and try again.");
+  }
 }
 
 export async function saveNodeQuizDraft(

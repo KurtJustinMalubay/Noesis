@@ -1,5 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
-import { invokeCommand } from "./invoke";
+import { invokeCommand } from "./invoke.ts";
 
 export interface LocalAiProxyResponse {
   status: number;
@@ -9,7 +9,7 @@ export interface LocalAiProxyResponse {
 
 export function localAiRequest(params: {
   url: string;
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "DELETE";
   headers: Record<string, string>;
   body?: string;
 }): Promise<LocalAiProxyResponse> {

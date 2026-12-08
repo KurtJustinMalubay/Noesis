@@ -11,7 +11,7 @@ export interface PluginBoard {
   scene_json: string;
   created_at: number;
   updated_at: number;
-  last_opened_at: number;
+  pinned_at: number | null;
 }
 
 export interface NewPluginBoard {
@@ -31,14 +31,32 @@ export async function listPluginBoards(
   const db = await getDb();
   return db.select<PluginBoard[]>(
     `SELECT b.id, b.workspace_id, b.plugin_id, b.node_id, n.title AS node_title,
-            b.title, b.scene_json, b.created_at, b.updated_at, b.last_opened_at
+          b.title, b.scene_json, b.created_at, b.updated_at, b.pinned_at
      FROM plugin_boards b
      LEFT JOIN nodes n ON n.id = b.node_id
      WHERE b.workspace_id = $1 AND b.plugin_id = $2
        AND (b.node_id IS NULL OR n.archived_at IS NULL)
-     ORDER BY b.last_opened_at DESC, b.created_at DESC`,
+     ORDER BY b.updated_at DESC, b.created_at DESC`,
     [workspaceId, pluginId]
   );
+}
+
+export async function setPluginBoardPinned(
+  id: string,
+  pinned: boolean
+): Promise<number | null> {
+  const db = await getDb();
+  const pinnedAt = pinned ? Date.now() : null;
+  const result = await serializeDbWrite(() =>
+    db.execute("UPDATE plugin_boards SET pinned_at = $1 WHERE id = $2", [
+      pinnedAt,
+      id,
+    ])
+  );
+  if (result.rowsAffected === 0) {
+    throw new Error("The Excalidraw board is no longer available to pin.");
+  }
+  return pinnedAt;
 }
 
 export async function createPluginBoard(board: NewPluginBoard): Promise<void> {
@@ -64,27 +82,19 @@ export async function createPluginBoard(board: NewPluginBoard): Promise<void> {
 
 export async function savePluginBoardScene(
   id: string,
-  sceneJson: string
+  sceneJson: string,
+  updatedAt = Date.now(),
+  contentChanged = true
 ): Promise<void> {
   const db = await getDb();
   const result = await serializeDbWrite(() =>
     db.execute(
-      "UPDATE plugin_boards SET scene_json = $1, updated_at = $2 WHERE id = $3",
-      [sceneJson, Date.now(), id]
+      `UPDATE plugin_boards
+       SET scene_json = $1,
+           updated_at = CASE WHEN $4 = 1 THEN $2 ELSE updated_at END
+       WHERE id = $3`,
+      [sceneJson, updatedAt, id, contentChanged ? 1 : 0]
     )
-  );
-  if (result.rowsAffected === 0) {
-    throw new Error("The Excalidraw board no longer exists.");
-  }
-}
-
-export async function markPluginBoardOpened(id: string): Promise<void> {
-  const db = await getDb();
-  const result = await serializeDbWrite(() =>
-    db.execute("UPDATE plugin_boards SET last_opened_at = $1 WHERE id = $2", [
-      Date.now(),
-      id,
-    ])
   );
   if (result.rowsAffected === 0) {
     throw new Error("The Excalidraw board no longer exists.");

@@ -1,11 +1,162 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  isValidElement,
+  type ReactNode,
+} from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import type { AppTheme } from "../../ai/keyStore";
+import type { QuizLanguage } from "../../types/domain";
+import { useNoesisStore } from "../../store/useNoesisStore";
 import { normalizeMathMarkdown } from "./normalizeMathMarkdown";
 import { renderMermaidDiagram } from "./mermaidRenderer";
 import type { LessonMedia } from "./LessonMediaViewer";
+
+const ReadOnlyCodeEditor = lazy(() =>
+  import("./CodeEditor").then((module) => ({
+    default: module.CodeEditor,
+  }))
+);
+
+const CODE_LANGUAGES: Record<string, QuizLanguage> = {
+  c: "C",
+  cpp: "C++",
+  "c++": "C++",
+  cxx: "C++",
+  cs: "C#",
+  csharp: "C#",
+  py: "Python",
+  python: "Python",
+  python3: "Python",
+  java: "Java",
+  js: "JavaScript",
+  javascript: "JavaScript",
+  jsx: "JavaScript",
+  ts: "TypeScript",
+  typescript: "TypeScript",
+  tsx: "TypeScript",
+  rust: "Rust",
+  rs: "Rust",
+  sql: "SQL",
+  go: "Go",
+  golang: "Go",
+};
+
+const PLAIN_TEXT_LANGUAGES = new Set([
+  "none",
+  "nohighlight",
+  "plain",
+  "plaintext",
+  "text",
+  "txt",
+]);
+
+function getCodeLanguage(className?: string): {
+  label: string;
+  language: QuizLanguage | null;
+} | null {
+  const languageClass = className
+    ?.split(/\s+/)
+    .find((name) => name.startsWith("language-"));
+  if (!languageClass) return null;
+
+  const label = languageClass.slice("language-".length);
+  const normalizedLabel = label.toLowerCase();
+  return {
+    label,
+    language: PLAIN_TEXT_LANGUAGES.has(normalizedLabel)
+      ? null
+      : CODE_LANGUAGES[normalizedLabel] ?? "auto",
+  };
+}
+
+function getTextContent(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(getTextContent).join("");
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return getTextContent(node.props.children);
+  }
+  return "";
+}
+
+function findCodeElement(
+  node: ReactNode
+): { className?: string; children?: ReactNode } | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const codeElement = findCodeElement(child);
+      if (codeElement) return codeElement;
+    }
+    return null;
+  }
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) {
+    return null;
+  }
+  if (
+    node.type === "code" ||
+    node.props.className?.split(/\s+/).some((name) =>
+      name.startsWith("language-")
+    ) ||
+    typeof node.props.children === "string"
+  ) {
+    return node.props;
+  }
+  return findCodeElement(node.props.children);
+}
+
+function containsMermaidBlock(node: ReactNode): boolean {
+  if (Array.isArray(node)) return node.some(containsMermaidBlock);
+  if (!isValidElement<{ children?: ReactNode }>(node)) return false;
+  return (
+    node.type === MermaidBlock || containsMermaidBlock(node.props.children)
+  );
+}
+
+function LessonCodeBlock({
+  code,
+  label,
+  language,
+  theme,
+}: {
+  code: string;
+  label: string;
+  language: QuizLanguage;
+  theme: AppTheme;
+}) {
+  return (
+    <div className="my-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]">
+      <div className="border-b border-[var(--color-border)] px-3 py-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+        {label || "code"}
+      </div>
+      <Suspense
+        fallback={
+          <pre className="max-h-[420px] overflow-auto p-3">
+            <code>{code}</code>
+          </pre>
+        }
+      >
+        <ReadOnlyCodeEditor
+          language={language}
+          theme={theme}
+          value={code}
+          readOnly
+          compact
+          onChange={() => undefined}
+        />
+      </Suspense>
+    </div>
+  );
+}
 
 const INLINE_COMPONENTS: Components = {
   p: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -19,7 +170,8 @@ function MermaidBlock({
   onOpenMedia?: (media: LessonMedia) => void;
 }) {
   const [svg, setSvg] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isRendering, setIsRendering] = useState(true);
   const [themeKey, setThemeKey] = useState(
     () =>
       document
@@ -39,18 +191,26 @@ function MermaidBlock({
 
   useEffect(() => {
     let active = true;
+    setSvg(null);
+    setErrorMessage(null);
+    setIsRendering(true);
     void (async () => {
       try {
         const id = `rich-mermaid-${crypto.randomUUID().replace(/-/g, "")}`;
         const rendered = await renderMermaidDiagram(code, id);
         if (active) {
           setSvg(rendered);
-          setFailed(false);
         }
-      } catch {
+      } catch (error) {
         if (active) {
           setSvg(null);
-          setFailed(true);
+          setErrorMessage(
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+      } finally {
+        if (active) {
+          setIsRendering(false);
         }
       }
     })();
@@ -83,10 +243,26 @@ function MermaidBlock({
     );
   }
   return (
-    <pre className="my-3 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
-      {failed && <span className="mb-2 block text-[10px] text-[var(--color-warning)]">Diagram could not be rendered.</span>}
-      <code className="text-xs">{code}</code>
-    </pre>
+    <div className="my-3">
+      <p
+        role={errorMessage ? "alert" : "status"}
+        aria-live={errorMessage ? "assertive" : "polite"}
+        className={`mb-2 text-[10px] ${
+          errorMessage
+            ? "text-[var(--color-warning)]"
+            : "text-[var(--color-muted)]"
+        }`}
+      >
+        {errorMessage
+          ? `Diagram could not be rendered: ${errorMessage}. Mermaid source is shown below.`
+          : isRendering
+            ? "Rendering diagram…"
+            : "Mermaid source"}
+      </p>
+      <pre className="overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
+        <code className="text-xs">{code}</code>
+      </pre>
+    </div>
   );
 }
 
@@ -103,6 +279,7 @@ export function RichContent({
   inline = false,
   onOpenMedia,
 }: RichContentProps) {
+  const theme = useNoesisStore((state) => state.preferences.theme);
   const markdown = useMemo(
     () => normalizeMathMarkdown(children ?? ""),
     [children]
@@ -119,6 +296,35 @@ export function RichContent({
           );
         }
         return <code className={codeClassName}>{codeChildren}</code>;
+      },
+      pre: ({ className: preClassName, children }) => {
+        if (containsMermaidBlock(children)) return <>{children}</>;
+
+        const codeElement = findCodeElement(children);
+        if (codeElement) {
+          const codeLanguage = getCodeLanguage(codeElement.className);
+          const code = getTextContent(codeElement.children).replace(
+            /\n$/,
+            ""
+          );
+          if (codeLanguage?.label.toLowerCase() === "mermaid") {
+            return (
+              <MermaidBlock code={code} onOpenMedia={onOpenMedia} />
+            );
+          }
+          if (codeLanguage?.language === null) {
+            return <pre className={preClassName}>{children}</pre>;
+          }
+          return (
+            <LessonCodeBlock
+              code={code}
+              label={codeLanguage?.label ?? "code"}
+              language={codeLanguage?.language ?? "auto"}
+              theme={theme}
+            />
+          );
+        }
+        return <pre className={preClassName}>{children}</pre>;
       },
       img: ({ src, alt, title }) => {
         if (!src) return null;
@@ -152,7 +358,7 @@ export function RichContent({
         );
       },
     }),
-    [onOpenMedia]
+    [onOpenMedia, theme]
   );
   const rendered = (
     <ReactMarkdown

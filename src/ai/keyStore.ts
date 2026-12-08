@@ -1,3 +1,9 @@
+import {
+  getAiCredential,
+  hasNativeCredentialStore,
+  setAiCredential,
+} from "../services/tauri/credentialIpc.ts";
+
 export type OpenAiCompatiblePresetId =
   | "openai"
   | "openrouter"
@@ -129,16 +135,20 @@ export interface AiSettings {
   openAiApiKeys: Partial<Record<OpenAiCompatiblePresetId, string>>;
   openAiFastModel: string;
   openAiSynthesisModel: string;
+  openCodeBaseUrl: string;
+  openCodeModel: string;
+  openCodeUsername: string;
+  openCodePassword: string;
   localBaseUrl: string;
   localModel: string;
   localContextWindowTokens: number;
   localMaxOutputTokens: number;
   localTemperature: number;
   localTopP: number;
-  lessonDepth: "concise" | "standard" | "comprehensive";
+  lessonDepth: "quick" | "standard" | "detailed";
 }
 
-export type AiProvider = "gemini" | "openai-compatible";
+export type AiProvider = "gemini" | "openai-compatible" | "opencode";
 export const LOCAL_CONTEXT_WINDOW_MIN = 1024;
 export const LOCAL_CONTEXT_WINDOW_MAX = 131072;
 export const LOCAL_OUTPUT_TOKENS_MIN = 128;
@@ -180,9 +190,29 @@ export type FontFamily =
   | "editorial"
   | "hyperlegible"
   | "monospace";
-export type ReadingScale = "compact" | "default" | "comfortable";
+export const READING_SCALE_OPTIONS = [
+  85, 90, 95, 100, 105, 110, 115, 120,
+] as const;
+export type ReadingScale = (typeof READING_SCALE_OPTIONS)[number];
 
 const STORAGE_KEY = "noesis.ai.settings.v1";
+const EMPTY_AI_CREDENTIALS: AiCredentialValues = {
+  apiKey: "",
+  openAiApiKeys: {},
+  openCodePassword: "",
+};
+
+interface AiCredentialValues {
+  apiKey: string;
+  openAiApiKeys: Partial<Record<OpenAiCompatiblePresetId, string>>;
+  openCodePassword: string;
+}
+
+let aiCredentials = { ...EMPTY_AI_CREDENTIALS };
+let aiCredentialsInitialized = false;
+let aiCredentialsSecurelyStored = false;
+let aiCredentialsInitialization: Promise<void> | null = null;
+let aiCredentialsInitializationError: string | null = null;
 const PREFERENCES_STORAGE_KEY = "noesis.preferences.v1";
 const REVIEW_COUNT_PREFIX = "noesis.review-count.";
 
@@ -196,13 +226,17 @@ const DEFAULT_SETTINGS: AiSettings = {
   openAiApiKeys: {},
   openAiFastModel: "",
   openAiSynthesisModel: "",
+  openCodeBaseUrl: "http://127.0.0.1:4096",
+  openCodeModel: "",
+  openCodeUsername: "opencode",
+  openCodePassword: "",
   localBaseUrl: "http://localhost:11434/v1",
   localModel: "",
   localContextWindowTokens: 4096,
   localMaxOutputTokens: 2048,
   localTemperature: 0.4,
   localTopP: 0.9,
-  lessonDepth: "standard",
+  lessonDepth: "quick",
 };
 
 export function getOpenAiPreset(
@@ -270,8 +304,10 @@ export interface UserPreferences {
   reduceMotion: boolean;
   profileName: string;
   profileFocus: string;
+  profileLearningLevel: string;
   profileAvatar: string;
   profilePromptSeen: boolean;
+  privacyAcknowledged: boolean;
   kokoroVoice: KokoroVoiceId;
   kokoroSpeed: number;
   webSpeechRate: number;
@@ -284,7 +320,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   lastDarkThemeId: "mica-dark",
   lastLightThemeId: "daylight",
   fontFamily: "system",
-  readingScale: "default",
+  readingScale: 100,
   highContrastText: false,
   showCanvasDots: true,
   edgeRouting: "curved",
@@ -296,8 +332,10 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   reduceMotion: false,
   profileName: "",
   profileFocus: "",
+  profileLearningLevel: "",
   profileAvatar: "",
   profilePromptSeen: false,
+  privacyAcknowledged: false,
   kokoroVoice: "af_heart",
   kokoroSpeed: 1,
   webSpeechRate: 1,
@@ -361,8 +399,15 @@ function sanitizeOpenAiApiKeys(
 export function loadAiSettings(): AiSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<AiSettings>;
+    if (!raw) {
+      return {
+        ...DEFAULT_SETTINGS,
+        ...(aiCredentialsInitialized ? aiCredentials : EMPTY_AI_CREDENTIALS),
+      };
+    }
+    const parsed = JSON.parse(raw) as Omit<Partial<AiSettings>, "lessonDepth"> & {
+      lessonDepth?: string;
+    };
     const localBaseUrl =
       typeof parsed.localBaseUrl === "string" && parsed.localBaseUrl.trim()
         ? parsed.localBaseUrl.trim()
@@ -378,6 +423,31 @@ export function loadAiSettings(): AiSettings {
       parsed.openAiSynthesisModel.trim()
         ? parsed.openAiSynthesisModel.trim()
         : openAiFastModel || legacyLocalModel;
+    const openCodeBaseUrl =
+      typeof parsed.openCodeBaseUrl === "string" &&
+      parsed.openCodeBaseUrl.trim()
+        ? parsed.openCodeBaseUrl.trim()
+        : DEFAULT_SETTINGS.openCodeBaseUrl;
+    const openCodeModel =
+      typeof parsed.openCodeModel === "string"
+        ? parsed.openCodeModel.trim().slice(0, 240)
+        : DEFAULT_SETTINGS.openCodeModel;
+    const openCodeUsername =
+      typeof parsed.openCodeUsername === "string" &&
+      parsed.openCodeUsername.trim()
+        ? parsed.openCodeUsername.trim()
+        : DEFAULT_SETTINGS.openCodeUsername;
+    const storedCredentials = aiCredentialsInitialized
+      ? aiCredentials
+      : {
+          apiKey:
+            typeof parsed.apiKey === "string" ? parsed.apiKey : "",
+          openAiApiKeys: sanitizeOpenAiApiKeys(parsed.openAiApiKeys),
+          openCodePassword:
+            typeof parsed.openCodePassword === "string"
+              ? parsed.openCodePassword
+              : "",
+        };
     const hasValidPreset = OPENAI_COMPATIBLE_PRESETS.some(
       (preset) => preset.id === parsed.openAiPreset
     );
@@ -386,10 +456,10 @@ export function loadAiSettings(): AiSettings {
       : inferOpenAiPresetFromUrl(localBaseUrl);
     return {
       provider:
-        parsed.provider === "openai-compatible"
-          ? "openai-compatible"
+        parsed.provider === "openai-compatible" || parsed.provider === "opencode"
+          ? parsed.provider
           : "gemini",
-      apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
+      apiKey: storedCredentials.apiKey,
       fastModel: loadModelPreference(
         parsed.fastModel,
         DEFAULT_SETTINGS.fastModel
@@ -404,9 +474,13 @@ export function loadAiSettings(): AiSettings {
           ? parsed.creativityPreset
           : "balanced",
       openAiPreset,
-      openAiApiKeys: sanitizeOpenAiApiKeys(parsed.openAiApiKeys),
+      openAiApiKeys: storedCredentials.openAiApiKeys,
       openAiFastModel,
       openAiSynthesisModel,
+      openCodeBaseUrl,
+      openCodeModel,
+      openCodeUsername,
+      openCodePassword: storedCredentials.openCodePassword,
       localBaseUrl,
       localModel: openAiFastModel || legacyLocalModel,
       localContextWindowTokens: boundedInteger(
@@ -435,33 +509,241 @@ export function loadAiSettings(): AiSettings {
       ),
       lessonDepth:
         parsed.lessonDepth === "concise" ||
-        parsed.lessonDepth === "comprehensive"
-          ? parsed.lessonDepth
-          : "standard",
+        parsed.lessonDepth === "quick"
+          ? "quick"
+          : parsed.lessonDepth === "comprehensive" ||
+              parsed.lessonDepth === "detailed"
+            ? "detailed"
+            : "standard",
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
 
-export function saveAiSettings(settings: AiSettings): void {
+function getCredentialPairs(
+  credentials: AiCredentialValues
+): Array<[string, string]> {
+  return [
+    ["gemini-api-key", credentials.apiKey],
+    ...OPENAI_COMPATIBLE_PRESETS.map(
+      (preset): [string, string] => [
+        `openai-api-key-${preset.id}`,
+        credentials.openAiApiKeys[preset.id] ?? "",
+      ]
+    ),
+    ["opencode-password", credentials.openCodePassword],
+  ];
+}
+
+function getCredentialValues(
+  settings: Pick<AiSettings, "apiKey" | "openAiApiKeys" | "openCodePassword">
+): AiCredentialValues {
+  return {
+    apiKey: settings.apiKey.trim(),
+    openAiApiKeys: sanitizeOpenAiApiKeys(settings.openAiApiKeys),
+    openCodePassword: settings.openCodePassword,
+  };
+}
+
+export function getAiCredentialStorageError(
+  credential?: string
+): string | null {
+  if (!credential || !hasNativeCredentialStore() || aiCredentialsSecurelyStored) {
+    return null;
+  }
+  const isKnownLegacyCredential =
+    aiCredentials.apiKey === credential ||
+    aiCredentials.openCodePassword === credential ||
+    Object.values(aiCredentials.openAiApiKeys).some(
+      (savedCredential) => savedCredential === credential
+    );
+  if (
+    !aiCredentialsInitialized ||
+    aiCredentialsInitializationError ||
+    isKnownLegacyCredential
+  ) {
+    const detail = aiCredentialsInitializationError
+      ? ` Secure storage reported: ${aiCredentialsInitializationError}`
+      : "";
+    return `Saved AI credentials are not yet protected.${detail} Save AI settings again before using them.`;
+  }
+  return null;
+}
+
+function removeLegacyCredentialsFromStorage(): void {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return;
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  delete parsed.apiKey;
+  delete parsed.openAiApiKeys;
+  delete parsed.openCodePassword;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+}
+
+export function initializeAiSettingsCredentials(): Promise<void> {
+  if (aiCredentialsInitialization) return aiCredentialsInitialization;
+  aiCredentialsInitialization = initializeAiSettingsCredentialsOnce().catch(
+    (error: unknown) => {
+      aiCredentialsInitializationError =
+        error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  );
+  return aiCredentialsInitialization;
+}
+
+async function initializeAiSettingsCredentialsOnce(): Promise<void> {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  let legacy: AiCredentialValues = { ...EMPTY_AI_CREDENTIALS };
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      legacy = {
+        apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey.trim() : "",
+        openAiApiKeys: sanitizeOpenAiApiKeys(parsed.openAiApiKeys),
+        openCodePassword:
+          typeof parsed.openCodePassword === "string"
+            ? parsed.openCodePassword
+            : "",
+      };
+    } catch {
+      aiCredentialsInitialized = true;
+      aiCredentials = { ...EMPTY_AI_CREDENTIALS };
+      return;
+    }
+  }
+
+  if (!hasNativeCredentialStore()) {
+    aiCredentials = legacy;
+    aiCredentialsInitialized = true;
+    return;
+  }
+
+  const pairs = getCredentialPairs(legacy);
+  const loaded = new Map<string, string>();
+  try {
+    for (const [key] of pairs) {
+      const saved = await getAiCredential(key);
+      if (saved !== null) loaded.set(key, saved);
+    }
+
+    for (const [key, oldValue] of pairs) {
+      if (loaded.has(key) || !oldValue) continue;
+      await setAiCredential(key, oldValue);
+    }
+
+    const verified: Array<[string, string]> = [];
+    for (const [key, oldValue] of pairs) {
+      const expected = loaded.get(key) ?? oldValue;
+      const saved = await getAiCredential(key);
+      if (saved !== expected && (saved || expected)) {
+        throw new Error(
+          "A saved AI credential could not be verified after migration."
+        );
+      }
+      verified.push([key, saved ?? ""]);
+    }
+
+    const verifiedMap = new Map(verified);
+    aiCredentials = {
+      apiKey: verifiedMap.get("gemini-api-key") ?? "",
+      openAiApiKeys: Object.fromEntries(
+        OPENAI_COMPATIBLE_PRESETS.flatMap((preset) => {
+          const value =
+            verifiedMap.get(`openai-api-key-${preset.id}`) ?? "";
+          return value ? [[preset.id, value]] : [];
+        })
+      ),
+      openCodePassword: verifiedMap.get("opencode-password") ?? "",
+    };
+    aiCredentialsInitialized = true;
+    aiCredentialsSecurelyStored = true;
+    aiCredentialsInitializationError = null;
+    removeLegacyCredentialsFromStorage();
+  } catch (error) {
+    const loadedMap = new Map(loaded);
+    aiCredentials = {
+      apiKey: loadedMap.get("gemini-api-key") ?? legacy.apiKey,
+      openAiApiKeys: Object.fromEntries(
+        OPENAI_COMPATIBLE_PRESETS.flatMap((preset) => {
+          const value =
+            loadedMap.get(`openai-api-key-${preset.id}`) ??
+            legacy.openAiApiKeys[preset.id] ??
+            "";
+          return value ? [[preset.id, value]] : [];
+        })
+      ),
+      openCodePassword:
+        loadedMap.get("opencode-password") ?? legacy.openCodePassword,
+    };
+    aiCredentialsInitialized = true;
+    aiCredentialsSecurelyStored = false;
+    throw error;
+  }
+}
+
+export async function saveAiSettings(settings: AiSettings): Promise<void> {
+  const nextCredentials = getCredentialValues(settings);
+  const previousCredentials = aiCredentialsInitialized
+    ? aiCredentials
+    : getCredentialValues(loadAiSettings());
+  const updates = getCredentialPairs(nextCredentials);
+  const changed: Array<[string, string]> = [];
+
+  if (hasNativeCredentialStore()) {
+    try {
+      const previousPairs = new Map(getCredentialPairs(previousCredentials));
+      for (const [key, secret] of updates) {
+        if (
+          aiCredentialsSecurelyStored &&
+          previousPairs.get(key) === secret
+        ) {
+          continue;
+        }
+        await setAiCredential(key, secret);
+        changed.push([key, previousPairs.get(key) ?? ""]);
+      }
+    } catch (error) {
+      const rollbackErrors: string[] = [];
+      for (const [key, previousSecret] of changed.reverse()) {
+        try {
+          await setAiCredential(key, previousSecret);
+        } catch (rollbackError) {
+          rollbackErrors.push(
+            rollbackError instanceof Error
+              ? rollbackError.message
+              : String(rollbackError)
+          );
+        }
+      }
+      if (rollbackErrors.length > 0) {
+        throw new Error(
+          `Could not save AI credentials, and restoring the previous credentials also failed: ${rollbackErrors.join("; ")}`
+        );
+      }
+      throw error;
+    }
+  }
+
   const openAiFastModel =
     settings.openAiFastModel.trim() || settings.localModel.trim();
   const openAiSynthesisModel =
     settings.openAiSynthesisModel.trim() || openAiFastModel;
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({
+  const persistedSettings = JSON.stringify({
       provider: settings.provider,
-      apiKey: settings.apiKey.trim(),
       fastModel: settings.fastModel.trim() || DEFAULT_SETTINGS.fastModel,
       synthesisModel:
         settings.synthesisModel.trim() || DEFAULT_SETTINGS.synthesisModel,
       creativityPreset: settings.creativityPreset,
       openAiPreset: settings.openAiPreset,
-      openAiApiKeys: sanitizeOpenAiApiKeys(settings.openAiApiKeys),
       openAiFastModel,
       openAiSynthesisModel,
+      openCodeBaseUrl:
+        settings.openCodeBaseUrl.trim() || DEFAULT_SETTINGS.openCodeBaseUrl,
+      openCodeModel: settings.openCodeModel.trim().slice(0, 240),
+      openCodeUsername:
+        settings.openCodeUsername.trim() || DEFAULT_SETTINGS.openCodeUsername,
       localBaseUrl:
         settings.localBaseUrl.trim() || DEFAULT_SETTINGS.localBaseUrl,
       localModel: openAiFastModel,
@@ -490,15 +772,45 @@ export function saveAiSettings(settings: AiSettings): void {
         DEFAULT_SETTINGS.localTopP
       ),
       lessonDepth: settings.lessonDepth,
-    })
-  );
+    });
+  try {
+    localStorage.setItem(STORAGE_KEY, persistedSettings);
+  } catch (error) {
+    if (hasNativeCredentialStore()) {
+      const rollbackErrors: string[] = [];
+      for (const [key, previousSecret] of changed.reverse()) {
+        try {
+          await setAiCredential(key, previousSecret);
+        } catch (rollbackError) {
+          rollbackErrors.push(
+            rollbackError instanceof Error
+              ? rollbackError.message
+              : String(rollbackError)
+          );
+        }
+      }
+      if (rollbackErrors.length > 0) {
+        throw new Error(
+          `Settings could not be saved, and restoring the previous credentials also failed: ${rollbackErrors.join("; ")}`
+        );
+      }
+    }
+    throw error;
+  }
+  aiCredentials = nextCredentials;
+  aiCredentialsInitialized = true;
+  aiCredentialsSecurelyStored = hasNativeCredentialStore();
+  aiCredentialsInitializationError = null;
 }
 
 export function loadUserPreferences(): UserPreferences {
   try {
     const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PREFERENCES };
-    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    const parsed = JSON.parse(raw) as Omit<
+      Partial<UserPreferences>,
+      "readingScale"
+    > & { readingScale?: unknown };
     const savedTheme = APP_THEME_OPTIONS.find(
       (option) => option.id === parsed.theme
     );
@@ -524,6 +836,13 @@ export function loadUserPreferences(): UserPreferences {
         : appearanceMode === "dark"
           ? lastDarkThemeId
           : lastLightThemeId;
+    const readingScale =
+      READING_SCALE_OPTIONS.find((scale) => scale === parsed.readingScale) ??
+      (parsed.readingScale === "compact"
+        ? 95
+        : parsed.readingScale === "comfortable"
+          ? 110
+          : 100);
     return {
       theme,
       appearanceMode,
@@ -536,10 +855,7 @@ export function loadUserPreferences(): UserPreferences {
         parsed.fontFamily === "monospace"
           ? parsed.fontFamily
           : "system",
-      readingScale:
-        parsed.readingScale === "compact" || parsed.readingScale === "comfortable"
-          ? parsed.readingScale
-          : "default",
+      readingScale,
       highContrastText:
         typeof parsed.highContrastText === "boolean"
           ? parsed.highContrastText
@@ -582,6 +898,10 @@ export function loadUserPreferences(): UserPreferences {
         typeof parsed.profileFocus === "string"
           ? parsed.profileFocus.slice(0, 120)
           : DEFAULT_PREFERENCES.profileFocus,
+      profileLearningLevel:
+        typeof parsed.profileLearningLevel === "string"
+          ? parsed.profileLearningLevel.slice(0, 80)
+          : DEFAULT_PREFERENCES.profileLearningLevel,
       profileAvatar:
         typeof parsed.profileAvatar === "string" &&
         parsed.profileAvatar.startsWith("data:image/") &&
@@ -592,6 +912,10 @@ export function loadUserPreferences(): UserPreferences {
         typeof parsed.profilePromptSeen === "boolean"
           ? parsed.profilePromptSeen
           : DEFAULT_PREFERENCES.profilePromptSeen,
+      privacyAcknowledged:
+        typeof parsed.privacyAcknowledged === "boolean"
+          ? parsed.privacyAcknowledged
+          : DEFAULT_PREFERENCES.privacyAcknowledged,
       kokoroVoice: KOKORO_VOICE_OPTIONS.some(
         (voice) => voice.id === parsed.kokoroVoice
       )
@@ -680,6 +1004,9 @@ export function recordCompletedReview(): number {
 
 export function hasConfiguredApiKey(): boolean {
   const settings = loadAiSettings();
+  if (settings.provider === "opencode") {
+    return Boolean(settings.openCodeBaseUrl.trim());
+  }
   if (settings.provider === "openai-compatible") {
     const hasModel = Boolean(
       settings.openAiFastModel.trim() ||

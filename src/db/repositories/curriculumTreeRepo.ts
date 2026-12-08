@@ -22,6 +22,24 @@ export async function listCurriculumTrees(): Promise<CurriculumTree[]> {
   );
 }
 
+export async function setCurriculumTreePinned(
+  treeId: string,
+  pinned: boolean
+): Promise<number | null> {
+  const db = await getDb();
+  const pinnedAt = pinned ? Date.now() : null;
+  const result = await serializeDbWrite(() =>
+    db.execute(
+      "UPDATE curriculum_trees SET pinned_at = $1 WHERE id = $2",
+      [pinnedAt, treeId]
+    )
+  );
+  if (result.rowsAffected === 0) {
+    throw new Error("The curriculum map is no longer available to pin.");
+  }
+  return pinnedAt;
+}
+
 export async function listArchivedCurriculumTrees(): Promise<CurriculumTree[]> {
   const db = await getDb();
   return db.select<CurriculumTree[]>(

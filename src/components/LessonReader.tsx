@@ -15,6 +15,7 @@ import {
   LocateFixed,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   PanelRightClose,
   Plus,
   RefreshCw,
@@ -45,6 +46,7 @@ import {
   generateWorkedExample,
   type WorkedExampleTool,
 } from "../ai/curriculumService";
+import { stripLeadingLessonTitle } from "../ai/lessonResponse";
 import {
   deleteLessonExample,
   listLessonExamples,
@@ -54,6 +56,7 @@ import {
 } from "../db/repositories/lessonExampleRepo";
 import { RichContent } from "./ui/RichContent";
 import { renderMermaidDiagram } from "./ui/mermaidRenderer";
+import { normalizeMermaidSource } from "../utils/mermaid";
 import {
   LessonMediaViewer,
   type LessonMedia,
@@ -139,7 +142,8 @@ export function LessonReader({
   const [isExpanded, setIsExpanded] = useState(false);
   const mermaidRef = useRef<HTMLDivElement>(null);
   const [mermaidSvg, setMermaidSvg] = useState<string | null>(null);
-  const [mermaidError, setMermaidError] = useState(false);
+  const [mermaidError, setMermaidError] = useState<string | null>(null);
+  const [isMermaidRendering, setIsMermaidRendering] = useState(false);
   const [activeMedia, setActiveMedia] = useState<LessonMedia | null>(null);
   const [examples, setExamples] = useState<LessonExample[]>([]);
   const [exampleToDelete, setExampleToDelete] =
@@ -150,6 +154,7 @@ export function LessonReader({
   const [isRegenerationConfirmationOpen, setIsRegenerationConfirmationOpen] =
     useState(false);
   const [isGeneratingExample, setIsGeneratingExample] = useState(false);
+  const [isLessonToolsOpen, setIsLessonToolsOpen] = useState(false);
   const [isOpeningVisualBoard, setIsOpeningVisualBoard] = useState(false);
   const [isSpeakingLesson, setIsSpeakingLesson] = useState(false);
   const [isFollowingSpeech, setIsFollowingSpeech] = useState(true);
@@ -158,6 +163,12 @@ export function LessonReader({
   const [speechSectionIndex, setSpeechSectionIndex] = useState(0);
   const speechRunRef = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const regenerationConfirmationRef = useRef<HTMLDivElement | null>(null);
+  const examplesSectionRef = useRef<HTMLElement | null>(null);
+  const examplePromptRef = useRef<HTMLTextAreaElement | null>(null);
+  const exampleComposerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const lessonToolsContainerRef = useRef<HTMLDivElement | null>(null);
+  const lessonToolsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const sectionRefs = useRef<Array<HTMLDivElement | null>>([]);
   const domWordsRef = useRef<DomWordEntry[]>([]);
   const wordCursorRef = useRef(0);
@@ -190,6 +201,7 @@ export function LessonReader({
 
   useEffect(() => {
     setIsRegenerationConfirmationOpen(false);
+    setIsLessonToolsOpen(false);
     speechRunRef.current += 1;
     stopSpeaking();
     clearWordHighlight();
@@ -197,6 +209,21 @@ export function LessonReader({
     setIsSpeakingLesson(false);
     setSpeechSectionIndex(0);
   }, [node.id]);
+
+  useEffect(() => {
+    if (!isOpen || !isLessonToolsOpen) return;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !lessonToolsContainerRef.current?.contains(event.target)
+      ) {
+        setIsLessonToolsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutsidePointerDown);
+    return () =>
+      document.removeEventListener("pointerdown", handleOutsidePointerDown);
+  }, [isLessonToolsOpen, isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -382,6 +409,48 @@ export function LessonReader({
     }
   };
 
+  const openExampleComposer = () => {
+    setIsExampleComposerOpen(true);
+    window.requestAnimationFrame(() => {
+      examplesSectionRef.current?.scrollIntoView({
+        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+      window.requestAnimationFrame(() =>
+        examplePromptRef.current?.focus({ preventScroll: true })
+      );
+    });
+  };
+
+  const closeExampleComposer = () => {
+    setIsExampleComposerOpen(false);
+    window.requestAnimationFrame(() =>
+      exampleComposerTriggerRef.current?.focus({ preventScroll: true })
+    );
+  };
+
+  const toggleRegenerationConfirmation = () => {
+    const shouldOpen = !isRegenerationConfirmationOpen;
+    setIsRegenerationConfirmationOpen(shouldOpen);
+    if (shouldOpen) {
+      window.requestAnimationFrame(() => {
+        const confirmation = regenerationConfirmationRef.current;
+        confirmation?.scrollIntoView({
+          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+          block: "center",
+        });
+        confirmation?.focus({ preventScroll: true });
+      });
+    } else {
+      lessonToolsTriggerRef.current?.focus({ preventScroll: true });
+    }
+  };
+
   const removeExample = async () => {
     if (!exampleToDelete) return;
     await deleteLessonExample(exampleToDelete.id);
@@ -400,10 +469,7 @@ export function LessonReader({
     }
   };
 
-  const mermaidCode = (node.mermaid_diagram ?? "")
-    .replace(/^```mermaid\s*/i, "")
-    .replace(/```$/g, "")
-    .trim();
+  const mermaidCode = normalizeMermaidSource(node.mermaid_diagram ?? "");
 
   const openVisualBoard = async () => {
     if (!onOpenVisualBoard || isOpeningVisualBoard) return;
@@ -426,10 +492,13 @@ export function LessonReader({
     async function renderDiagram() {
       if (!mermaidCode) {
         setMermaidSvg(null);
-        setMermaidError(false);
+        setMermaidError(null);
+        setIsMermaidRendering(false);
         return;
       }
-      setMermaidError(false);
+      setMermaidSvg(null);
+      setMermaidError(null);
+      setIsMermaidRendering(true);
       try {
         const id = `mermaid-${node.id.replace(
           /[^a-z0-9]/gi,
@@ -438,12 +507,17 @@ export function LessonReader({
         const svg = await renderMermaidDiagram(mermaidCode, id);
         if (!cancelled) {
           setMermaidSvg(svg);
-          setMermaidError(false);
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
           setMermaidSvg(null);
-          setMermaidError(true);
+          setMermaidError(
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsMermaidRendering(false);
         }
       }
     }
@@ -480,9 +554,10 @@ export function LessonReader({
   const lessonMarkdown = normalizeEscapedMarkdownLineBreaks(
     node.lesson_markdown ?? ""
   );
+  const displayLessonMarkdown = stripLeadingLessonTitle(lessonMarkdown);
   const speechSections =
-    lessonMarkdown && !isHydrating
-      ? splitMarkdownIntoSpeechSections(node.title, lessonMarkdown)
+    displayLessonMarkdown && !isHydrating
+      ? splitMarkdownIntoSpeechSections(node.title, displayLessonMarkdown)
       : [];
   const clampedSectionIndex = Math.min(
     speechSectionIndex,
@@ -620,13 +695,13 @@ export function LessonReader({
       aria-hidden={!isOpen}
       inert={!isOpen}
       data-tutor-open={companionOpen}
-      className={`lesson-reader-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] shadow-[-12px_0_30px_rgba(35,51,60,0.12)] ${
+      className={`lesson-reader-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] ${
         isExpanded ? "lesson-reader-panel-expanded" : ""
       } ${
         isVisible ? "lesson-reader-panel-visible" : ""
       }`}
     >
-      <div className="border-b border-[var(--color-border)] px-5 py-4 sm:px-6 sm:py-5">
+      <div className="relative z-20 border-b border-[var(--color-border)] px-3 py-3 sm:px-6 sm:py-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--color-accent)]">
             <BookOpen className="h-3.5 w-3.5 shrink-0" />
@@ -645,7 +720,7 @@ export function LessonReader({
                 aria-label={companionOpen ? "Tutor is open" : "Open tutor"}
                 aria-pressed={companionOpen}
                 title={companionOpen ? "Tutor is open" : "Ask the tutor about this lesson"}
-                className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
+                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
                   companionOpen
                     ? "bg-[var(--color-accent)] text-white shadow-sm"
                     : "bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white"
@@ -658,7 +733,7 @@ export function LessonReader({
             <button
               type="button"
               onClick={() => setIsExpanded((expanded) => !expanded)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               aria-label={isExpanded ? "Restore lesson panel size" : "Expand lesson panel"}
               aria-pressed={isExpanded}
               title={isExpanded ? "Restore panel size" : "Expand panel"}
@@ -672,7 +747,7 @@ export function LessonReader({
             <button
               type="button"
               onClick={onClose}
-              className="group/close flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+              className="group/close flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
               aria-label="Close lesson"
               title="Collapse lesson"
             >
@@ -681,17 +756,25 @@ export function LessonReader({
           </div>
         </div>
 
-        <h2 className="mt-2 font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-ink)]">
+        <h2 className="mt-3 font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-ink)]">
           {node.title}
         </h2>
         <p className="mt-1.5 max-w-[60ch] text-[13px] leading-5 text-[var(--color-muted)]">
           <RichContent inline>{node.summary_hint}</RichContent>
         </p>
 
-        {((isTtsSupported() && speechSections.length > 0) || onOpenVisualBoard) && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        {((isTtsSupported() && speechSections.length > 0) ||
+          onOpenVisualBoard ||
+          isHydrating ||
+          node.is_hydrated === 1 ||
+          Boolean(hydrationError)) && (
+          <div className="mt-3 flex flex-nowrap items-center gap-1.5">
             {isTtsSupported() && speechSections.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Lesson playback and section navigation"
+                className="flex min-w-0 shrink items-center gap-1"
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -704,7 +787,7 @@ export function LessonReader({
                   aria-pressed={isSpeakingLesson}
                   aria-label={isSpeakingLesson ? "Stop reading lesson" : "Listen to lesson"}
                   title={isSpeakingLesson ? "Stop reading" : "Listen to lesson"}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                  className={`inline-flex h-10 min-h-0 w-10 shrink-0 items-center justify-center rounded-xl border p-0 text-xs font-semibold transition ${
                     isSpeakingLesson
                       ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                       : "border-[var(--color-border)] text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
@@ -715,16 +798,18 @@ export function LessonReader({
                   ) : (
                     <Volume2 className="h-3.5 w-3.5" />
                   )}
-                  <span>{isSpeakingLesson ? "Stop" : "Listen"}</span>
+                  <span className="sr-only">
+                    {isSpeakingLesson ? "Stop reading" : "Listen"}
+                  </span>
                 </button>
 
                 {speechSections.length > 1 && (
-                  <div className="inline-flex h-9 items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-1">
+                  <div className="inline-flex h-10 min-w-0 shrink items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-1">
                     <button
                       type="button"
                       onClick={() => speakLessonSection(clampedSectionIndex - 1)}
                       disabled={clampedSectionIndex <= 0}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-35"
+                      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-35 sm:flex"
                       aria-label="Previous lesson section"
                       title="Previous section"
                     >
@@ -737,7 +822,7 @@ export function LessonReader({
                       }
                       aria-label="Jump to lesson section"
                       title="Jump to section"
-                      className="max-w-[150px] cursor-pointer select-none truncate bg-transparent px-1.5 text-[11px] font-medium text-[var(--color-ink)] outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                      className="w-[100px] min-w-0 cursor-pointer select-none self-stretch truncate bg-transparent px-1.5 text-[11px] font-medium text-[var(--color-ink)] outline-none focus:outline-none focus-visible:outline-none focus:ring-0 sm:w-[112px]"
                     >
                       {speechSections.map((section, index) => (
                         <option key={section.id} value={index}>
@@ -749,7 +834,7 @@ export function LessonReader({
                       type="button"
                       onClick={() => speakLessonSection(clampedSectionIndex + 1)}
                       disabled={clampedSectionIndex >= speechSections.length - 1}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-35"
+                      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-35 sm:flex"
                       aria-label="Next lesson section"
                       title="Next section"
                     >
@@ -760,19 +845,135 @@ export function LessonReader({
               </div>
             )}
 
-            {onOpenVisualBoard && (
+            <div
+              role="group"
+              aria-label="Lesson actions"
+              className="ml-auto flex shrink-0 items-center gap-1"
+            >
               <button
+                ref={exampleComposerTriggerRef}
                 type="button"
-                onClick={() => void openVisualBoard()}
-                disabled={isHydrating || isOpeningVisualBoard}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--color-border)] px-3 text-xs font-semibold text-[var(--color-accent)] transition hover:bg-[var(--color-accent-soft)] disabled:cursor-wait disabled:opacity-50"
-                aria-label="Open or create this lesson's visual board"
-                title="Open or create this lesson's visual board"
+                onClick={openExampleComposer}
+                disabled={isHydrating || isGeneratingExample}
+                aria-controls={
+                  !isHydrating || node.is_hydrated === 1
+                    ? "lesson-worked-examples"
+                    : undefined
+                }
+                aria-expanded={isExampleComposerOpen}
+                aria-label={
+                  isGeneratingExample
+                    ? "Generating worked example"
+                    : "Generate a worked example"
+                }
+                className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-[var(--color-accent)] px-2 text-[11px] font-semibold text-[var(--color-panel)] transition hover:brightness-95 disabled:cursor-wait disabled:opacity-50 sm:gap-1.5 sm:px-2.5 sm:text-xs"
               >
-                <ExcalidrawIcon className="h-3.5 w-3.5" />
-                <span>Visual board</span>
+                {isGeneratingExample ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                <span className="sm:hidden">
+                  {isGeneratingExample ? "Generating…" : "Example"}
+                </span>
+                <span className="hidden sm:inline">
+                  {isGeneratingExample ? "Generating example…" : "Generate example"}
+                </span>
               </button>
-            )}
+              {(onOpenVisualBoard || node.is_hydrated === 1) && (
+                <div
+                  ref={lessonToolsContainerRef}
+                  className="relative"
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !isLessonToolsOpen) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setIsLessonToolsOpen(false);
+                    lessonToolsTriggerRef.current?.focus({
+                      preventScroll: true,
+                    });
+                  }}
+                >
+                  <button
+                    type="button"
+                    ref={lessonToolsTriggerRef}
+                    onClick={() => setIsLessonToolsOpen((open) => !open)}
+                    aria-label={
+                      isOpeningVisualBoard
+                        ? "Opening visual board"
+                        : "More lesson tools"
+                    }
+                    aria-expanded={isLessonToolsOpen}
+                    aria-controls={
+                      isLessonToolsOpen ? "lesson-more-tools" : undefined
+                    }
+                    title={
+                      isOpeningVisualBoard
+                        ? "Opening visual board"
+                        : "More lesson tools"
+                    }
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--color-border)] transition ${
+                      isLessonToolsOpen
+                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    }`}
+                  >
+                    {isOpeningVisualBoard ? (
+                      <RefreshCw
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                  {isLessonToolsOpen && (
+                    <div
+                      id="lesson-more-tools"
+                      role="group"
+                      aria-label="More lesson tools"
+                      className="absolute right-0 top-full z-40 mt-2 flex min-w-52 flex-col gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 text-[var(--color-ink)] shadow-xl"
+                    >
+                      {onOpenVisualBoard && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsLessonToolsOpen(false);
+                            void openVisualBoard();
+                          }}
+                          disabled={isHydrating || isOpeningVisualBoard}
+                          className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
+                        >
+                          <ExcalidrawIcon className="h-4 w-4 text-[var(--color-accent)]" />
+                          {isOpeningVisualBoard ? "Opening visual board…" : "Visual board"}
+                        </button>
+                      )}
+                      {node.is_hydrated === 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsLessonToolsOpen(false);
+                            toggleRegenerationConfirmation();
+                          }}
+                          disabled={isHydrating}
+                          aria-expanded={isRegenerationConfirmationOpen}
+                          aria-controls={
+                            isRegenerationConfirmationOpen
+                              ? "lesson-regeneration-confirmation"
+                              : undefined
+                          }
+                          title="Replace the lesson, diagram, and references. Saved examples, quizzes, and study progress are kept."
+                          className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          Regenerate lesson
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -793,7 +994,7 @@ export function LessonReader({
           isExpanded ? "lesson-reader-content-expanded" : ""
         }`}
       >
-        {isHydrating ? (
+        {isHydrating && node.is_hydrated !== 1 ? (
           <div className="flex min-h-64 flex-col items-center justify-center text-center">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
             <p className="mt-3 text-sm font-medium text-[var(--color-ink)]">
@@ -810,6 +1011,19 @@ export function LessonReader({
           </div>
         ) : (
           <>
+            {isHydrating && node.is_hydrated === 1 && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-lg border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/50 px-3 py-2.5 text-xs text-[var(--color-ink)]"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--color-accent)]" />
+                <span>
+                  Updating this lesson. Your current version stays available
+                  until the new one is ready.
+                </span>
+              </div>
+            )}
             {hydrationError && (
               <div
                 role="alert"
@@ -821,9 +1035,9 @@ export function LessonReader({
                 <button
                   type="button"
                   onClick={onRetryHydration}
-                  className="shrink-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+                  className="min-h-11 shrink-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
                 >
-                  Retry
+                  Retry generation
                 </button>
               </div>
             )}
@@ -852,14 +1066,24 @@ export function LessonReader({
                 </button>
               </div>
             )}
+            {isMermaidRendering && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]"
+              >
+                Rendering concept diagram…
+              </p>
+            )}
             {mermaidError && (
               <div
                 role="alert"
                 className="rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-[11px] text-[var(--color-ink)]"
               >
-                <p>
+                <p className="break-words">
                   The concept diagram could not be rendered, so its Mermaid
                   source is shown as a fallback.
+                  {mermaidError ? ` ${mermaidError}` : ""}
                 </p>
                 <pre className="mt-2 max-h-56 overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 font-mono text-[10px] leading-5 text-[var(--color-ink)]">
                   <code>{mermaidCode}</code>
@@ -867,71 +1091,13 @@ export function LessonReader({
               </div>
             )}
 
-            {node.is_hydrated === 1 && (
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                  Lesson
-                </h3>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setIsRegenerationConfirmationOpen((open) => !open)
-                  }
-                  disabled={isHydrating}
-                  aria-expanded={isRegenerationConfirmationOpen}
-                  aria-controls="lesson-regeneration-confirmation"
-                  title="Replace the lesson, diagram, and references. Saved examples, quizzes, and study progress are kept."
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
-                  aria-label="Regenerate lesson"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Regenerate lesson
-                </button>
-              </div>
-            )}
-            {flashcardsEnabled && node.is_hydrated === 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[var(--color-ink)]">
-                    Optional study cards
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-4 text-[var(--color-muted)]">
-                    Generate flashcards separately when you’re ready to review.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onGenerateFlashcards}
-                  disabled={
-                    isHydrating ||
-                    isGeneratingFlashcards ||
-                    flashcardCount === null ||
-                    flashcardCount > 0
-                  }
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent)] transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isGeneratingFlashcards ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                  ) : flashcardCount !== null && flashcardCount > 0 ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  {isGeneratingFlashcards
-                    ? "Generating…"
-                    : flashcardCount === null
-                      ? "Checking…"
-                      : flashcardCount > 0
-                        ? "Flashcards ready"
-                        : "Generate flashcards"}
-                </button>
-              </div>
-            )}
             {isRegenerationConfirmationOpen && (
               <div
+                ref={regenerationConfirmationRef}
                 id="lesson-regeneration-confirmation"
                 role="group"
                 aria-label="Confirm lesson regeneration"
+                tabIndex={-1}
                 className="space-y-3 rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3"
               >
                 <p className="text-xs leading-5 text-[var(--color-ink)]">
@@ -945,7 +1111,7 @@ export function LessonReader({
                     onClick={() =>
                       setIsRegenerationConfirmationOpen(false)
                     }
-                    className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
                   >
                     Cancel
                   </button>
@@ -955,7 +1121,7 @@ export function LessonReader({
                       setIsRegenerationConfirmationOpen(false);
                       onRegenerateLesson();
                     }}
-                    className="rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-panel)] transition hover:brightness-95"
+                    className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-panel)] transition hover:brightness-95"
                   >
                     Confirm regenerate
                   </button>
@@ -989,13 +1155,24 @@ export function LessonReader({
                   );
                 })}
               </div>
-            ) : (
+            ) : displayLessonMarkdown.trim() ? (
               <RichContent
                 className="prose lesson-prose prose-sm max-w-[72ch] select-text"
                 onOpenMedia={setActiveMedia}
               >
-                {lessonMarkdown || "_No lesson content generated yet._"}
+                {displayLessonMarkdown}
               </RichContent>
+            ) : (
+              <div className="rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-6 text-center">
+                <BookOpen className="mx-auto h-5 w-5 text-[var(--color-muted)]" />
+                <p className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
+                  Lesson not ready yet
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[var(--color-muted)]">
+                  No lesson has been saved for this concept. Retry generation
+                  above; your study progress is preserved.
+                </p>
+              </div>
             )}
 
             {isSpeakingLesson && !isFollowingSpeech && (
@@ -1003,7 +1180,7 @@ export function LessonReader({
                 <button
                   type="button"
                   onClick={() => setIsFollowingSpeech(true)}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--color-accent)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg transition hover:brightness-105"
+                  className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--color-accent)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg transition hover:brightness-105"
                   aria-label="Follow along with spoken lesson section"
                 >
                   <LocateFixed className="h-3.5 w-3.5" />
@@ -1012,26 +1189,61 @@ export function LessonReader({
               </div>
             )}
 
-            <section className="space-y-3 border-t border-[var(--color-border)] pt-4">
+            {flashcardsEnabled && node.is_hydrated === 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[var(--color-ink)]">
+                    Optional study cards
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-4 text-[var(--color-muted)]">
+                    Generate flashcards separately when you’re ready to review.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onGenerateFlashcards}
+                  disabled={
+                    isHydrating ||
+                    isGeneratingFlashcards ||
+                    flashcardCount === null ||
+                    flashcardCount > 0
+                  }
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent)] transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isGeneratingFlashcards ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : flashcardCount !== null && flashcardCount > 0 ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {isGeneratingFlashcards
+                    ? "Generating…"
+                    : flashcardCount === null
+                      ? "Checking…"
+                      : flashcardCount > 0
+                        ? "Flashcards ready"
+                        : "Generate flashcards"}
+                </button>
+              </div>
+            )}
+
+            <section
+              ref={examplesSectionRef}
+              id="lesson-worked-examples"
+              className="space-y-3 border-t border-[var(--color-border)] pt-4"
+            >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                   Worked Examples
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsExampleComposerOpen((open) => !open)}
-                  disabled={isGeneratingExample}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-hover)]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Generate Example
-                </button>
               </div>
               {isExampleComposerOpen && (
                 <div className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
                   <label className="block text-[11px] font-semibold">
                     Scenario / focus
                     <textarea
+                      ref={examplePromptRef}
                       value={examplePrompt}
                       onChange={(event) => setExamplePrompt(event.target.value)}
                       placeholder="e.g., Trace a DFA accepting strings with an even number of 0s, or leave blank for an automatic example..."
@@ -1055,7 +1267,7 @@ export function LessonReader({
                                 : [...current, tool.id]
                             )
                           }
-                          className={`rounded-full border px-2.5 py-1.5 text-[10px] ${
+                          className={`min-h-11 rounded-full border px-3 py-2 text-[10px] ${
                             selected
                               ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                               : "border-[var(--color-border)] text-[var(--color-muted)]"
@@ -1071,19 +1283,28 @@ export function LessonReader({
                       <button
                         type="button"
                         onClick={() => exampleAbortRef.current?.abort()}
-                        className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold"
+                        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold"
                       >
-                        Cancel
+                        Stop generation
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => void generateExample()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[11px] font-semibold text-[var(--color-panel)]"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        Generate & Append
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={closeExampleComposer}
+                          className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold text-[var(--color-ink)]"
+                        >
+                          Close
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void generateExample()}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[11px] font-semibold text-[var(--color-panel)]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          Generate &amp; append
+                        </button>
+                      </>
                     )}
                   </div>
                   {streamedExample && (
@@ -1117,25 +1338,28 @@ export function LessonReader({
                       <button
                         type="button"
                         aria-label="Copy worked example"
+                        title="Copy worked example"
                         onClick={() => void copyExample(example.content_markdown)}
-                        className="rounded-md p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                        className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         aria-label="Regenerate worked example"
+                        title="Regenerate worked example"
                         disabled={isGeneratingExample}
                         onClick={() => void generateExample(example)}
-                        className="rounded-md p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:opacity-50"
+                        className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:opacity-50"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         aria-label="Delete worked example"
+                        title="Delete worked example"
                         onClick={() => setExampleToDelete(example)}
-                        className="rounded-md p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                        className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

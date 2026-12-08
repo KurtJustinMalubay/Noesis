@@ -13,7 +13,8 @@ const MAX_LOCAL_AI_BODY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_SSE_FRAME_BYTES: usize = 1024 * 1024;
 
 fn validate_local_ai_url(url: &str) -> AppResult<reqwest::Url> {
-    let parsed_url = reqwest::Url::parse(url).map_err(|error| AppError::validation(error.to_string()))?;
+    let parsed_url =
+        reqwest::Url::parse(url).map_err(|error| AppError::validation(error.to_string()))?;
     if !matches!(parsed_url.scheme(), "http" | "https") {
         return Err(AppError::validation(
             "Local AI endpoint must use HTTP or HTTPS.",
@@ -27,10 +28,14 @@ fn add_headers(
     headers: HashMap<String, String>,
 ) -> AppResult<reqwest::RequestBuilder> {
     for (name, value) in headers {
-        let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
-            .map_err(|error| AppError::validation(format!("Invalid request header name: {error}")))?;
-        let header_value = reqwest::header::HeaderValue::from_bytes(value.as_bytes())
-            .map_err(|error| AppError::validation(format!("Invalid request header value: {error}")))?;
+        let header_name =
+            reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|error| {
+                AppError::validation(format!("Invalid request header name: {error}"))
+            })?;
+        let header_value =
+            reqwest::header::HeaderValue::from_bytes(value.as_bytes()).map_err(|error| {
+                AppError::validation(format!("Invalid request header value: {error}"))
+            })?;
         request = request.header(header_name, header_value);
     }
     Ok(request)
@@ -61,9 +66,9 @@ fn emit_sse_frame(frame: &[u8], channel: &Channel<String>) -> AppResult<()> {
         .collect::<Vec<_>>()
         .join("\n");
     if !data.is_empty() {
-        channel
-            .send(data)
-            .map_err(|error| AppError::internal(format!("Could not forward local AI stream chunk: {error}")))?;
+        channel.send(data).map_err(|error| {
+            AppError::internal(format!("Could not forward local AI stream chunk: {error}"))
+        })?;
     }
     Ok(())
 }
@@ -72,8 +77,9 @@ async fn read_limited_response_body(response: reqwest::Response) -> AppResult<St
     let mut stream = response.bytes_stream();
     let mut body = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk
-            .map_err(|error| AppError::network(format!("Could not read the local AI response: {error}")))?;
+        let chunk = chunk.map_err(|error| {
+            AppError::network(format!("Could not read the local AI response: {error}"))
+        })?;
         if body.len().saturating_add(chunk.len()) > MAX_LOCAL_AI_BODY_BYTES {
             return Err(AppError::validation(
                 "Local AI response exceeded the 32 MiB safety limit.",
@@ -101,18 +107,26 @@ pub async fn local_ai_request(
         ));
     }
     let parsed_url = validate_local_ai_url(&url)?;
-    let method = reqwest::Method::from_bytes(method.as_bytes())
-        .map_err(|error| AppError::validation(format!("Unsupported local AI request method: {error}")))?;
-    if method != reqwest::Method::GET && method != reqwest::Method::POST {
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|error| {
+        AppError::validation(format!("Unsupported local AI request method: {error}"))
+    })?;
+    if method != reqwest::Method::GET
+        && method != reqwest::Method::POST
+        && method != reqwest::Method::DELETE
+    {
         return Err(AppError::validation(
-            "Only GET and POST are supported for local AI requests.",
+            "Only GET, POST, and DELETE are supported for local AI requests.",
         ));
     }
 
     let client = reqwest::Client::builder()
         .timeout(LOCAL_AI_TIMEOUT)
         .build()
-        .map_err(|error| AppError::network(format!("Could not create the local AI HTTP client: {error}")))?;
+        .map_err(|error| {
+            AppError::network(format!(
+                "Could not create the local AI HTTP client: {error}"
+            ))
+        })?;
     let mut request = add_headers(client.request(method, parsed_url), headers)?;
     if let Some(body) = body {
         request = request.body(body);
@@ -148,12 +162,15 @@ pub async fn local_ai_stream(
     let client = reqwest::Client::builder()
         .timeout(LOCAL_AI_TIMEOUT)
         .build()
-        .map_err(|error| AppError::network(format!("Could not create the local AI HTTP client: {error}")))?;
+        .map_err(|error| {
+            AppError::network(format!(
+                "Could not create the local AI HTTP client: {error}"
+            ))
+        })?;
     let request = add_headers(client.post(parsed_url).body(body), headers)?;
-    let response = request
-        .send()
-        .await
-        .map_err(|error| AppError::network(format!("Local AI streaming request failed: {error}")))?;
+    let response = request.send().await.map_err(|error| {
+        AppError::network(format!("Local AI streaming request failed: {error}"))
+    })?;
     let status = response.status();
     let status_text = status.canonical_reason().unwrap_or("").to_string();
     if !status.is_success() {
@@ -169,7 +186,8 @@ pub async fn local_ai_stream(
     let mut pending = Vec::new();
     let mut complete_body = Vec::new();
     while let Some(chunk) = response_stream.next().await {
-        let chunk = chunk.map_err(|error| AppError::network(format!("Local AI stream failed: {error}")))?;
+        let chunk =
+            chunk.map_err(|error| AppError::network(format!("Local AI stream failed: {error}")))?;
         if complete_body.len().saturating_add(chunk.len()) > MAX_LOCAL_AI_BODY_BYTES {
             return Err(AppError::validation(
                 "Local AI stream exceeded the 32 MiB safety limit.",

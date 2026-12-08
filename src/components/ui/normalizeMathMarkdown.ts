@@ -3,6 +3,8 @@ import { normalizeEscapedMarkdownLineBreaks } from "../../utils/normalizeEscaped
 const FENCED_CODE_PATTERN =
   /(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\2[ \t]*(?=\n|$)/g;
 const INLINE_CODE_PATTERN = /(`+)(?!`)([^\r\n]*?)\1(?!`)/g;
+const MATH_FOR_SPACING_PATTERN =
+  /\\\[[\s\S]*?(?:\\\]|\$\$)|\$\$[\s\S]*?(?:\$\$|\\\])|\\\([\s\S]*?\\\)|(?<!\\)\$(?!\$)[^$\n]+(?<!\\)\$(?!\$)/g;
 
 function normalizeLatexCommands(expression: string): string {
   return expression.replace(/\\\\(?=[A-Za-z])/g, "\\");
@@ -134,6 +136,88 @@ function closeUnclosedCodeFences(markdown: string): string {
   return `${markdown.replace(/\n+$/, "")}\n${openFence}`;
 }
 
+function removeEmptyCodeFences(markdown: string): string {
+  return markdown
+    .replace(
+      /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n(?:[ \t]*\n)*[ \t]*\2[ \t]*(?=\n|$)/g,
+      (_match, prefix: string) => `${prefix}\n`
+    )
+    .replace(/\n{3,}/g, "\n\n");
+}
+
+function isMarkdownLikeBlock(content: string): boolean {
+  const lines = content.trim().split("\n");
+  const hasBlockMarkdown = lines.some((line) =>
+    /^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s+|---+\s*$)/.test(line)
+  );
+  const hasInlineMarkdown =
+    /(?:\*\*[^*\n]+\*\*|`[^`\n]+`|_[^_\n]+_)/.test(content);
+  return hasBlockMarkdown && hasInlineMarkdown;
+}
+
+function unwrapMarkdownFences(markdown: string): string {
+  return markdown.replace(
+    /(^|\n)([ \t]*)(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\n|$)/g,
+    (
+      match,
+      prefix: string,
+      indent: string,
+      _fence: string,
+      info: string,
+      body: string
+    ) => {
+      const language = info.trim().toLowerCase();
+      if (
+        (language === "" || language === "md" || language === "markdown") &&
+        isMarkdownLikeBlock(body)
+      ) {
+        return `${prefix}${indent}${body}`;
+      }
+      return match;
+    }
+  );
+}
+
+function wrapUnfencedCodeParagraphs(markdown: string): string {
+  return markdown
+    .split(/(\n{2,})/)
+    .map((paragraph) => {
+      if (
+        !paragraph.trim() ||
+        /^\n+$/.test(paragraph) ||
+        /NOESIS(?:BLOCK)?CODEREF\d+END|^#{1,6}\s|^\s*(?:[-*+]\s|\d+[.)]\s|>)/m.test(
+          paragraph
+        )
+      ) {
+        return paragraph;
+      }
+
+      const assignments =
+        paragraph.match(
+          /(?:^|\s)(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*=/g
+        ) ?? [];
+      const calls =
+        paragraph.match(
+          /(?:^|\s)(?:print|console\.log|[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)\s*\(/g
+        ) ?? [];
+      if (
+        assignments.length + calls.length < 2 ||
+        !/(?:=|;|#|\b(?:print|console\.log)\s*\()/.test(paragraph)
+      ) {
+        return paragraph;
+      }
+
+      const code = paragraph
+        .trim()
+        .replace(
+          /(?<!=)[ \t]+(?=(?:(?:const|let|var)\s+)?(?:print|console\.log|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*(?:=|\())/g,
+          "\n"
+        );
+      return `\`\`\`text\n${code}\n\`\`\``;
+    })
+    .join("");
+}
+
 function fixBrokenInlineEmphasis(markdown: string): string {
   return markdown
     .split("\n")
@@ -148,6 +232,35 @@ function fixBrokenInlineEmphasis(markdown: string): string {
       return next;
     })
     .join("\n");
+}
+
+function repairInlineMarkdownSpacing(markdown: string): string {
+  const inlineMarkupPattern =
+    /NOESISCODEREF\d+END|`+[^`\n]+`+|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_/g;
+  return markdown.replace(
+    inlineMarkupPattern,
+    (markup, offset: number, source: string) => {
+      const previous = source[offset - 1] ?? "";
+      const rest = source.slice(offset + markup.length);
+      const next = rest[0] ?? "";
+      const needsParentheticalSpace =
+        next === "(" &&
+        /^\([^()]{1,40}\)(?:\s+(?:and|or|that|which|is|are)\b|[.,;:!?]|$)/i.test(
+          rest
+        );
+      const before = /[\p{L}\p{N}]/u.test(previous) ? " " : "";
+      const after =
+        /[\p{L}\p{N}]/u.test(next) || needsParentheticalSpace ? " " : "";
+      return `${before}${markup}${after}`;
+    }
+  );
+}
+
+function escapeCurrencyMarkers(markdown: string): string {
+  return markdown.replace(
+    /(?<![\\$])\$(?!\$)(?=\{|\d{1,3}(?:,\d{3})*(?:\.\d{2})\b)/g,
+    String.raw`\$`
+  );
 }
 
 function closeUnclosedDisplayMath(markdown: string): string {
@@ -190,14 +303,39 @@ export function normalizeMathMarkdown(markdown: string): string {
   const protectedCode: string[] = [];
   const protectCode = (code: string) => {
     const index = protectedCode.push(code) - 1;
-    return `NOESIS_CODE_PLACEHOLDER_${index}_END`;
+    return `NOESISCODEREF${index}END`;
   };
+  const protectBlockCode = (code: string) => {
+    const index = protectedCode.push(code) - 1;
+    return `NOESISBLOCKCODEREF${index}END`;
+  };
+  const protectFencedCode = (value: string) =>
+    value.replace(
+      FENCED_CODE_PATTERN,
+      (match, prefix: string) =>
+        `${prefix}${protectBlockCode(match.slice(prefix.length))}`
+    );
 
-  let normalized = closeUnclosedCodeFences(
-    normalizeEscapedMarkdownLineBreaks(markdown)
-  )
-    .replace(FENCED_CODE_PATTERN, protectCode)
-    .replace(INLINE_CODE_PATTERN, protectCode);
+  const preparedMarkdown = closeUnclosedCodeFences(
+    unwrapMarkdownFences(
+      removeEmptyCodeFences(normalizeEscapedMarkdownLineBreaks(markdown))
+    )
+  );
+  let normalized = protectFencedCode(preparedMarkdown).replace(
+    INLINE_CODE_PATTERN,
+    protectCode
+  );
+  normalized = protectFencedCode(wrapUnfencedCodeParagraphs(normalized));
+  normalized = escapeCurrencyMarkers(normalized);
+  const spacingProtectedMath: string[] = [];
+  normalized = normalized.replace(MATH_FOR_SPACING_PATTERN, (math) => {
+    const index = spacingProtectedMath.push(math) - 1;
+    return `NOESISMATHREF${index}END`;
+  });
+  normalized = repairInlineMarkdownSpacing(normalized).replace(
+    /NOESISMATHREF(\d+)END/g,
+    (_match, index: string) => spacingProtectedMath[Number(index)] ?? ""
+  );
 
   normalized = repairMismatchedDisplayMath(normalized)
     .replace(
@@ -236,19 +374,19 @@ export function normalizeMathMarkdown(markdown: string): string {
     /(?<!\\)(\${1,2})([\s\S]*?)(?<!\\)\1/g,
     (block) => {
       const index = protectedMath.push(block) - 1;
-      return `NOESIS_MATH_PLACEHOLDER_${index}_END`;
+      return `NOESISMATHREF${index}END`;
     }
   );
 
   normalized = fixBrokenInlineEmphasis(normalized);
 
   normalized = normalized.replace(
-    /NOESIS_MATH_PLACEHOLDER_(\d+)_END/g,
+    /NOESISMATHREF(\d+)END/g,
     (_match, index: string) => protectedMath[Number(index)] ?? ""
   );
 
   return normalized.replace(
-    /NOESIS_CODE_PLACEHOLDER_(\d+)_END/g,
+    /NOESIS(?:BLOCK)?CODEREF(\d+)END/g,
     (_match, index: string) => protectedCode[Number(index)] ?? ""
   );
 }

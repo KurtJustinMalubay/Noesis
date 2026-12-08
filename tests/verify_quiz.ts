@@ -1,11 +1,16 @@
 import {
   getDifficultyQuotas,
+  getDifficultySequence,
   getLocalQuizBatches,
   generateNodeQuiz,
   loadQuizPreferences,
   gradeSubjectiveBatch,
   parseQuizPayload,
 } from "../src/ai/quizService.ts";
+import {
+  gradeObjectiveQuizAnswer,
+  normalizeQuizQuestions,
+} from "../src/ai/diagnosticQuiz.ts";
 import type { GraphNode } from "../src/types/domain.ts";
 
 function assert(condition: boolean, message: string): void {
@@ -137,6 +142,15 @@ async function run(): Promise<void> {
       progressiveTen.hard === 3,
     "progressive hybrid mode should distribute ten questions across easy, medium, and hard"
   );
+  assert(
+    getDifficultySequence({
+      formats: ["mcq"],
+      count: 3,
+      language: "auto",
+      difficultyMode: "progressive",
+    }).join(",") === "easy,medium,hard",
+    "progressive quiz difficulty should advance from easy through medium to hard"
+  );
   const compactLocalBatches = getLocalQuizBatches(
     new Map([["mcq", 10]]),
     1200
@@ -177,7 +191,8 @@ async function run(): Promise<void> {
   const maxQuizPreferences = loadQuizPreferences();
   assert(
     maxQuizPreferences.count === 12 &&
-      maxQuizPreferences.difficultyMode === "balanced",
+      maxQuizPreferences.difficultyMode === "balanced" &&
+      maxQuizPreferences.formatMode === "custom",
     "saved quiz configuration should accept the supported 12-question maximum and hybrid mode"
   );
   storedQuizPreferences = JSON.stringify({
@@ -188,6 +203,133 @@ async function run(): Promise<void> {
   assert(
     loadQuizPreferences().count <= 12,
     "persisted quiz preferences must not exceed the 12-question maximum"
+  );
+  assert(
+    loadQuizPreferences().formats.includes("matching") &&
+      loadQuizPreferences().formats.includes("open_ended"),
+    "legacy single-format quiz preferences should migrate to the balanced student quiz"
+  );
+
+  let strictQuestionRejected = false;
+  try {
+    normalizeQuizQuestions(
+      {
+        questions: [
+          {
+            type: "mcq",
+            prompt: "Which answer is correct?",
+            options: ["A", "A", "B", "C"],
+            explanation: "Check the lesson.",
+            answerIndex: 0,
+          },
+        ],
+      },
+      "strict-node",
+      { strict: true }
+    );
+  } catch {
+    strictQuestionRejected = true;
+  }
+  const validDiagramTask = normalizeQuizQuestions(
+    {
+      questions: [
+        {
+          type: "diagram",
+          prompt: "Draw a DFA that accepts binary strings ending in 1.",
+          explanation: "The accepting state tracks the final input symbol.",
+          referenceAnswer: "Two states; transition to the accepting state on 1.",
+          rubric: "Check states, transition labels, and accepting state.",
+        },
+      ],
+    },
+    "diagram-node",
+    { strict: true }
+  );
+  const diagramInterpretationTask = normalizeQuizQuestions(
+    {
+      questions: [
+        {
+          type: "diagram",
+          prompt:
+            "Given the provided diagram, explain what the accepting state indicates.",
+          explanation: "This asks for a written interpretation.",
+          referenceAnswer:
+            "The accepting state marks strings accepted by the machine.",
+          rubric:
+            "Correctly explains the role of the accepting state.",
+          diagram: "stateDiagram-v2\n  q0 --> q1",
+        },
+      ],
+    },
+    "diagram-node",
+    { strict: true }
+  );
+  assert(
+    strictQuestionRejected &&
+      validDiagramTask.length === 1 &&
+      validDiagramTask[0].type === "diagram" &&
+      diagramInterpretationTask.length === 1 &&
+      diagramInterpretationTask[0].type === "open_ended" &&
+      diagramInterpretationTask[0].diagram === "stateDiagram-v2\n  q0 --> q1",
+    "generation validation should retain construction tasks and route diagram interpretation to open-ended"
+  );
+
+  const variedQuestions = normalizeQuizQuestions(
+    {
+      questions: [
+        {
+          type: "true_false",
+          prompt: "Water freezes at 0°C under standard conditions.",
+          answerIndex: 0,
+        },
+        {
+          type: "multi_select",
+          prompt: "Select the even numbers.",
+          options: ["1", "2", "3", "4"],
+          answerIndices: [1, 3],
+        },
+        {
+          type: "fill_blank",
+          prompt: "The process by which plants make food is called ____.",
+          referenceAnswer: "photosynthesis",
+        },
+        {
+          type: "matching",
+          prompt: "Match each term to its meaning.",
+          matchingPairs: [
+            { prompt: "Evaporation", answer: "Liquid to gas" },
+            { prompt: "Condensation", answer: "Gas to liquid" },
+          ],
+        },
+        {
+          type: "ordering",
+          prompt: "Put the stages in order.",
+          orderItems: ["Mature plant", "Seed", "Seedling"],
+          correctOrder: [1, 2, 0],
+          diagram: "flowchart TD\n  A[Seed] --> B[Seedling]",
+        },
+      ],
+    },
+    "varied-node"
+  );
+  assert(
+    variedQuestions.length === 5 &&
+      variedQuestions[0].answerIndex === 0 &&
+      variedQuestions[1].answerIndices?.join(",") === "1,3" &&
+      variedQuestions[2].type === "fill_blank" &&
+      variedQuestions[3].matchingAnswerIndices?.length === 2 &&
+      variedQuestions[4].correctOrder?.join(",") === "1,2,0" &&
+      variedQuestions[4].diagram?.includes("flowchart") === true,
+    "quiz normalization should preserve objective, written, matching, ordering, and diagram data"
+  );
+  assert(
+    gradeObjectiveQuizAnswer(variedQuestions[0], 0) === 1 &&
+      gradeObjectiveQuizAnswer(variedQuestions[1], [1, 3]) === 1 &&
+      gradeObjectiveQuizAnswer(variedQuestions[1], [1, 2]) === 0 &&
+      gradeObjectiveQuizAnswer(variedQuestions[3], [1, 0]) === 1 &&
+      gradeObjectiveQuizAnswer(variedQuestions[3], [0, 0]) === 0.5 &&
+      gradeObjectiveQuizAnswer(variedQuestions[4], [1, 2, 0]) === 1,
+    "objective quiz grading should score selections, matching, and sequences accurately"
   );
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     requestCount += 1;
@@ -204,16 +346,12 @@ async function run(): Promise<void> {
                       {
                         id: "open-1",
                         score: 0.9,
-                        passed: true,
                         feedback: "Clear explanation.",
-                        optimalSolution: "Reference answer.",
                       },
                       {
                         id: "code-1",
                         score: 0.8,
-                        passed: true,
                         feedback: "Correct approach.",
-                        optimalSolution: "Reference implementation.",
                       },
                     ],
                   }),
@@ -252,6 +390,18 @@ async function run(): Promise<void> {
   const schema = generationConfig?.responseSchema as
     | Record<string, unknown>
     | undefined;
+  const schemaProperties = schema?.properties as
+    | Record<string, unknown>
+    | undefined;
+  const resultSchema = schemaProperties?.results as
+    | {
+        type?: string;
+        items?: {
+          required?: string[];
+          properties?: Record<string, unknown>;
+        };
+      }
+    | undefined;
   assert(
     requestCount === 1 && results.length === 2,
     "all subjective responses should be graded in one network request"
@@ -260,6 +410,218 @@ async function run(): Promise<void> {
     generationConfig?.responseMimeType === "application/json" &&
       schema?.type === "OBJECT",
     "batch grading should enforce a root JSON object schema"
+  );
+  assert(
+    resultSchema?.type === "ARRAY" &&
+      resultSchema.items?.required?.join(",") === "id,score,feedback" &&
+      !("optimalSolution" in (resultSchema.items?.properties ?? {})),
+    "grading should request only compact model-generated fields and use the quiz's reference answer"
+  );
+  assert(
+    results[0].passed &&
+      results[0].optimalSolution === "The loop preserves the invariant." &&
+      results[1].optimalSolution === "A standard binary search.",
+    "grading should derive pass state from score and retain each question's reference solution"
+  );
+
+  let partialGradeCalls = 0;
+  const partialGradePrompts: string[] = [];
+  const gradingProgress: Array<Array<{ id: string; score: number }>> = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    partialGradeCalls += 1;
+    const body = JSON.parse(String(init?.body)) as {
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
+    };
+    partialGradePrompts.push(body.contents?.[0]?.parts?.[0]?.text ?? "");
+    const result =
+      partialGradeCalls === 1
+        ? {
+            id: "retry-open",
+            score: 0.8,
+            feedback: "Correctly identified the invariant.",
+          }
+        : {
+            id: "retry-code",
+            score: 0.6,
+            feedback: "The search needs a shrinking interval.",
+          };
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: JSON.stringify({ results: [result] }) }],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+  const retriedGrades = await gradeSubjectiveBatch(
+    [
+      {
+        id: "retry-open",
+        type: "open_ended",
+        prompt: "Explain the invariant.",
+        answer: "It remains true throughout the loop.",
+        rubric: "Names and explains the invariant.",
+        referenceAnswer: "The loop preserves the invariant.",
+      },
+      {
+        id: "retry-code",
+        type: "coding",
+        prompt: "Implement a binary search.",
+        answer: "function search() {}",
+        rubric: "Correct logarithmic search.",
+        referenceAnswer: "A standard binary search.",
+        language: "JavaScript",
+      },
+    ],
+    [],
+    (progress) => {
+      gradingProgress.push(
+        progress.map(({ id, score }) => ({ id, score }))
+      );
+    }
+  );
+  assert(
+    partialGradeCalls === 2 &&
+      retriedGrades.length === 2 &&
+      retriedGrades[0].score === 0.8 &&
+      retriedGrades[1].score === 0.6 &&
+      partialGradePrompts[1].includes('"id":"retry-code"') &&
+      !partialGradePrompts[1].includes('"id":"retry-open"'),
+    "grading should retry only omitted answers and merge them with valid first-pass grades"
+  );
+  assert(
+    gradingProgress.length === 2 &&
+      gradingProgress[0].length === 1 &&
+      gradingProgress[0][0].id === "retry-open" &&
+      gradingProgress[1].length === 2,
+    "grading should report each successfully completed result before retrying omissions"
+  );
+
+  let resumedGradeCalls = 0;
+  let resumedGradePrompt = "";
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    resumedGradeCalls += 1;
+    const body = JSON.parse(String(init?.body)) as {
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
+    };
+    resumedGradePrompt = body.contents?.[0]?.parts?.[0]?.text ?? "";
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    results: [
+                      {
+                        id: "retry-code",
+                        score: 0.6,
+                        feedback: "The search needs a shrinking interval.",
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+  const resumedGrades = await gradeSubjectiveBatch(
+    [
+      {
+        id: "retry-open",
+        type: "open_ended",
+        prompt: "Explain the invariant.",
+        answer: "It remains true throughout the loop.",
+        rubric: "Names and explains the invariant.",
+        referenceAnswer: "The loop preserves the invariant.",
+      },
+      {
+        id: "retry-code",
+        type: "coding",
+        prompt: "Implement a binary search.",
+        answer: "function search() {}",
+        rubric: "Correct logarithmic search.",
+        referenceAnswer: "A standard binary search.",
+        language: "JavaScript",
+      },
+    ],
+    [
+      {
+        id: "retry-open",
+        score: 0.8,
+        passed: true,
+        feedback: "Correctly identified the invariant.",
+        optimalSolution: "The loop preserves the invariant.",
+      },
+    ]
+  );
+  assert(
+    resumedGradeCalls === 1 &&
+      resumedGrades.length === 2 &&
+      resumedGrades[0].score === 0.8 &&
+      resumedGrades[1].score === 0.6 &&
+      resumedGradePrompt.includes('"id":"retry-code"') &&
+      !resumedGradePrompt.includes('"id":"retry-open"'),
+    "a retry submission should reuse saved grades and send only ungraded answers"
+  );
+
+  let repeatedOmissionCalls = 0;
+  globalThis.fetch = (async () => {
+    repeatedOmissionCalls += 1;
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    results: [
+                      {
+                        id: "unexpected-id",
+                        score: 1,
+                        feedback: "Not requested.",
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+  let incompleteGradeWasReported = false;
+  try {
+    await gradeSubjectiveBatch([
+      {
+        id: "retry-stuck",
+        type: "open_ended",
+        prompt: "Explain the invariant.",
+        answer: "It remains true throughout the loop.",
+        rubric: "Names and explains the invariant.",
+        referenceAnswer: "The loop preserves the invariant.",
+      },
+    ]);
+  } catch (error) {
+    incompleteGradeWasReported =
+      error instanceof Error && error.message.includes("incomplete");
+  }
+  assert(
+    repeatedOmissionCalls === 2 && incompleteGradeWasReported,
+    "grading should fail explicitly after a targeted retry still omits an answer"
   );
 
   const firstBatch = [
@@ -270,6 +632,7 @@ async function run(): Promise<void> {
       options: ["BFS", "DFS", "Dijkstra", "Prim"],
       answerIndex: 0,
       explanation: "Breadth-first traversal uses a queue.",
+      diagram: "flowchart TD\n  A[Queue] --> B[Visit]",
     },
     {
       id: "generated-open",
@@ -304,44 +667,58 @@ async function run(): Promise<void> {
     pos_y: 0,
     is_hydrated: 1,
     lesson_markdown: "## Key Takeaways\n- Visit each vertex once.",
-    mermaid_diagram: null,
+    mermaid_diagram: "flowchart TD\n  A[Queue] --> B[Visit]",
     source_citations: null,
     updated_at: 0,
   };
   let generationCalls = 0;
   const generationPrompts: string[] = [];
+  const generationSystemInstructions: string[] = [];
   const generationBudgets: number[] = [];
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     generationCalls += 1;
     const body = JSON.parse(String(init?.body)) as {
       contents?: Array<{ parts?: Array<{ text?: string }> }>;
+      systemInstruction?: { parts?: Array<{ text?: string }> };
       generationConfig?: {
         maxOutputTokens?: number;
         responseMimeType?: string;
         responseSchema?: {
           type?: string;
           properties?: {
-            questions?: { items?: { required?: string[] } };
+            questions?: {
+              items?: {
+                required?: string[];
+                properties?: Record<string, unknown>;
+              };
+            };
           };
         };
       };
     };
     generationPrompts.push(body.contents?.[0]?.parts?.[0]?.text ?? "");
+    generationSystemInstructions.push(
+      body.systemInstruction?.parts?.[0]?.text ?? ""
+    );
     generationBudgets.push(body.generationConfig?.maxOutputTokens ?? 0);
     if (generationCalls === 1) {
       const required =
         body.generationConfig?.responseSchema?.properties?.questions?.items
           ?.required ?? [];
+      const properties =
+        body.generationConfig?.responseSchema?.properties?.questions?.items
+          ?.properties ?? {};
       assert(
         body.generationConfig?.responseMimeType === "application/json" &&
           body.generationConfig.responseSchema?.type === "OBJECT" &&
-          required.includes("options") &&
-          required.includes("answerIndex") &&
-          required.includes("referenceAnswer") &&
-          required.includes("starterCode") &&
+          required.join(",") === "type,prompt,explanation" &&
+          "options" in properties &&
+          "answerIndex" in properties &&
+          "referenceAnswer" in properties &&
+          "starterCode" in properties &&
           !required.includes("difficulty") &&
           !required.includes("id"),
-        "structured quiz schema should require only question fields and leave difficulty assignment to the app"
+        "mixed-format schema should require common fields while defining optional type-specific properties"
       );
     }
     const questions = generationCalls === 1 ? firstBatch : [codingQuestion];
@@ -365,14 +742,84 @@ async function run(): Promise<void> {
       generationCalls === 2 &&
       generated.some((question) => question.type === "coding") &&
       generated.some((question) => question.type === "open_ended") &&
+      generated.some((question) => question.diagram?.includes("Queue")) &&
       generated.map((question) => question.difficulty).join(",") ===
         "easy,medium,hard" &&
       generationPrompts[0].includes(
         "Required questions: 1 mcq, 1 open_ended, 1 coding"
       ) &&
+      generationPrompts[0].includes("Learner context:") &&
+      generationPrompts[0].includes(
+        "Difficulty order: easy, medium, hard"
+      ) &&
+      generationPrompts[0].includes("Source lesson diagram (Mermaid)") &&
+      generationPrompts[0].includes("optional visual stimulus") &&
+      generationPrompts[0].includes("never diagram") &&
+      generationSystemInstructions[0].includes(
+        "Diagram questions must ask the learner to create"
+      ) &&
+      generationSystemInstructions[0].includes(
+        "those belong to open_ended"
+      ) &&
       generationPrompts[1].includes("Missing question counts: 1 coding") &&
       generationBudgets[0] >= 1300,
     "quiz generation should use a concise format request, then merge valid missing questions"
+  );
+
+  const existingQuizQuestion = {
+    id: "node-1-question-1",
+    type: "mcq" as const,
+    prompt: "Which traversal uses a queue?",
+    options: ["BFS", "DFS", "Dijkstra", "Prim"],
+    answerIndex: 0,
+    explanation: "Breadth-first traversal uses a queue.",
+    sourceNodeId: "node-1",
+  };
+  let appendGenerationCalls = 0;
+  const appendGenerationPrompts: string[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    appendGenerationCalls += 1;
+    const body = JSON.parse(String(init?.body)) as {
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
+    };
+    appendGenerationPrompts.push(body.contents?.[0]?.parts?.[0]?.text ?? "");
+    const candidate =
+      appendGenerationCalls === 1
+        ? { ...firstBatch[0], id: existingQuizQuestion.id }
+        : {
+            ...firstBatch[0],
+            id: existingQuizQuestion.id,
+            prompt: "How does breadth-first search use a queue?",
+          };
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          { content: { parts: [{ text: JSON.stringify({ questions: [candidate] }) }] } },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+  const appendedQuestions = await generateNodeQuiz(
+    quizNode,
+    {
+      formats: ["mcq"],
+      count: 1,
+      language: "auto",
+    },
+    undefined,
+    undefined,
+    [existingQuizQuestion]
+  );
+  assert(
+    appendGenerationCalls === 2 &&
+      appendedQuestions.length === 1 &&
+      appendedQuestions[0].prompt !== existingQuizQuestion.prompt &&
+      appendedQuestions[0].id !== existingQuizQuestion.id &&
+      appendGenerationPrompts[0].includes(
+        "Questions already in this quiz (do not repeat or paraphrase)"
+      ),
+    "append generation should exclude existing prompts and produce unique question ids"
   );
 
   let tolerantGenerationCalls = 0;
@@ -480,10 +927,10 @@ async function run(): Promise<void> {
   assert(
     rateLimitCalls === 1 &&
       rateLimitSchemaKeys.sort().join(",") ===
-        "answerIndex,explanation,options,prompt,type" &&
+        "answerIndex,diagram,explanation,options,prompt,type" &&
       rateLimitMessage.includes("rate limit") &&
       rateLimitMessage.includes("try fewer questions"),
-    "multiple-choice quizzes should use a minimal schema and stop after one rate-limited request with free-tier guidance"
+    "multiple-choice quizzes should include valid answer fields and optional diagrams, then stop after one rate-limited request with free-tier guidance"
   );
 
   storedAiSettings = JSON.stringify({

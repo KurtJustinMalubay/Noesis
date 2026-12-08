@@ -1,10 +1,13 @@
 mod ai;
+mod backup;
 mod calendar;
 mod commands;
 mod db;
+mod drawio;
 mod error;
 mod kokoro;
 mod models;
+mod secure_storage;
 mod store_distribution;
 
 pub(crate) use db::get_sqlite_pool;
@@ -26,6 +29,9 @@ pub fn run() {
     }
 
     builder
+        .register_uri_scheme_protocol("drawio", |context, request| {
+            drawio::serve_asset(request, context.app_handle())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::system::greet,
             calendar::get_calendar_events,
@@ -44,12 +50,22 @@ pub fn run() {
             ai::local_client::local_ai_request,
             ai::local_client::local_ai_stream,
             store_distribution::is_microsoft_store_install,
+            drawio::drawio_runtime_status,
+            drawio::drawio_download_runtime,
             kokoro::kokoro_model_status,
             kokoro::kokoro_download_model,
             kokoro::kokoro_delete_models,
             kokoro::kokoro_speak,
             kokoro::kokoro_stop,
-            kokoro::kokoro_warmup
+            kokoro::kokoro_warmup,
+            secure_storage::get_ai_credential,
+            secure_storage::set_ai_credential,
+            backup::create_local_backup,
+            backup::inspect_local_backup,
+            backup::stage_local_backup_restore,
+            backup::get_pending_backup_settings,
+            backup::apply_pending_local_backup_restore,
+            backup::cancel_pending_local_backup_restore
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

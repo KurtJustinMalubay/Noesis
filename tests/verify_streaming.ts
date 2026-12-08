@@ -1,9 +1,12 @@
 import {
+  fetchOpenCodeModels,
   fetchLocalModels,
   generateGeminiJson,
   generateGeminiText,
   getLocalOutputTokenBudget,
+  isRateLimitApiError,
   parseGeminiJson,
+  parseOrRepairGeminiJson,
   streamGeminiText,
 } from "../src/ai/geminiClient.ts";
 import {
@@ -216,6 +219,48 @@ async function run(): Promise<void> {
         structuredConfig?.responseSchema !== undefined,
       "Gemini structured requests should enforce JSON MIME type and schema"
     );
+    let validationRequestCount = 0;
+    globalThis.fetch = (async () => {
+      validationRequestCount += 1;
+      const text =
+        validationRequestCount === 1
+          ? '{"value":"invalid"}'
+          : '{"value":"valid"}';
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+    const validated = await generateGeminiJson<{ value: string }>(
+      {
+        tier: "fast",
+        apiKey: "test-key",
+        systemInstruction: "Return JSON.",
+        userPrompt: "Validated output",
+        jsonSchema: {
+          type: "OBJECT",
+          properties: { value: { type: "STRING" } },
+          required: ["value"],
+        },
+      },
+      (value) => {
+        if (
+          !value ||
+          typeof value !== "object" ||
+          !("value" in value) ||
+          value.value !== "valid"
+        ) {
+          throw new Error("value must be valid");
+        }
+        return { value: value.value };
+      }
+    );
+    assert(
+      validated.value === "valid" && validationRequestCount === 2,
+      "structured responses should be runtime-validated and receive at most one repair"
+    );
 
     storedAiSettings = JSON.stringify({
       provider: "gemini",
@@ -335,9 +380,10 @@ async function run(): Promise<void> {
       assert(
         error instanceof Error &&
           error.message.includes(
-            "Gemini API Error (404) [gemini-4-hydrogen]: Model not found"
-          ),
-        "API failures should surface status, model ID, and Google message"
+            'Gemini model "gemini-4-hydrogen" isn\'t available for this API project'
+          ) &&
+          error.message.includes("choose another supported model"),
+        "API failures should explain model access problems and what to do next"
       );
     }
 
@@ -357,11 +403,175 @@ async function run(): Promise<void> {
       assert(
         error instanceof Error &&
           error.message.includes(
-            "Gemini API Error (404) [gemini-4-hydrogen]: Model not found"
-          ),
-        "stream failures should surface status, model ID, and Google message"
+            'Gemini model "gemini-4-hydrogen" isn\'t available for this API project'
+          ) &&
+          error.message.includes("choose another supported model"),
+        "stream failures should explain model access problems and what to do next"
       );
     }
+
+    storedAiSettings = JSON.stringify({
+      provider: "gemini",
+      apiKey: "test-key",
+      fastModel: "gemini-4-hydrogen",
+      synthesisModel: "gemini-3.5-flash-lite",
+    });
+    let quotaRequestCount = 0;
+    globalThis.fetch = (async () => {
+      quotaRequestCount += 1;
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 429,
+            status: "RESOURCE_EXHAUSTED",
+            message: "You exceeded your current quota.",
+          },
+        }),
+        {
+          status: 429,
+          statusText: "Too Many Requests",
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }) as typeof fetch;
+    try {
+      await streamGeminiText(
+        {
+          tier: "fast",
+          provider: "gemini",
+          apiKey: "test-key",
+          rateLimitMode: "fail-fast",
+          systemInstruction: "Test",
+          userPrompt: "Quota",
+        },
+        () => {}
+      );
+      throw new Error("Expected Gemini quota failure.");
+    } catch (error) {
+      assert(
+        error instanceof Error &&
+          error.message.includes("You've reached your Gemini API quota") &&
+          error.message.includes("Google AI Studio") &&
+          error.message.includes("subscription limits are separate") &&
+          !error.message.includes("RESOURCE_EXHAUSTED") &&
+          quotaRequestCount === 1,
+        "fail-fast Gemini quota failures should be surfaced after one request without fallback attempts"
+      );
+    }
+    quotaRequestCount = 0;
+    try {
+      await parseOrRepairGeminiJson(
+        {
+          tier: "fast",
+          provider: "gemini",
+          apiKey: "test-key",
+          rateLimitMode: "fail-fast",
+          systemInstruction: "Test",
+          userPrompt: "Repair this response",
+          jsonSchema: {
+            type: "OBJECT",
+            properties: { lessonMarkdown: { type: "STRING" } },
+            required: ["lessonMarkdown"],
+          },
+        },
+        "not JSON"
+      );
+      throw new Error("Expected Gemini quota failure during JSON repair.");
+    } catch (error) {
+      assert(
+        isRateLimitApiError(error) && quotaRequestCount === 1,
+        "JSON repair should preserve quota errors instead of hiding them as parse failures"
+      );
+    }
+    assert(
+      isRateLimitApiError(
+        new Error("Gemini API quota exceeded while repairing JSON")
+      ),
+      "wrapped quota messages should be recognized as rate-limit failures"
+    );
+    let invalidRepairRequestCount = 0;
+    globalThis.fetch = (async () => {
+      invalidRepairRequestCount += 1;
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "still not JSON" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+    try {
+      await parseOrRepairGeminiJson(
+        {
+          tier: "fast",
+          provider: "gemini",
+          apiKey: "test-key",
+          rateLimitMode: "fail-fast",
+          systemInstruction: "Test",
+          userPrompt: "Repair this response",
+          jsonSchema: {
+            type: "OBJECT",
+            properties: { lessonMarkdown: { type: "STRING" } },
+            required: ["lessonMarkdown"],
+          },
+        },
+        "also not JSON"
+      );
+      throw new Error("Expected invalid JSON repair failure.");
+    } catch (error) {
+      assert(
+        error instanceof Error &&
+          error.message.includes("automatic repair failed") &&
+          error.message.includes("initial parse error") &&
+          invalidRepairRequestCount === 1,
+        "JSON repair failures should report both parse stages without making extra repair requests"
+      );
+    }
+    storedAiSettings = JSON.stringify({
+      provider: "gemini",
+      apiKey: "test-key",
+      fastModel: "gemini-4-neon",
+      synthesisModel: "gemini-3.1-flash-lite",
+    });
+    const rateLimitFallbackModels: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      rateLimitFallbackModels.push(url);
+      if (url.includes("/models/gemini-4-neon:")) {
+        return new Response(
+          JSON.stringify({
+            error: { code: 429, message: "Too many requests." },
+          }),
+          { status: 429, statusText: "Too Many Requests" }
+        );
+      }
+      return makeResponse(
+        `data: ${JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "Alternate model worked" }] } }],
+        })}\n\n`
+      );
+    }) as typeof fetch;
+    const rateLimitFallbackReply = await streamGeminiText(
+      {
+        tier: "fast",
+        provider: "gemini",
+        apiKey: "test-key",
+        rateLimitMode: "fallback",
+        systemInstruction: "Test",
+        userPrompt: "Recover once on a rate limit",
+      },
+      () => {}
+    );
+    assert(
+      rateLimitFallbackReply === "Alternate model worked" &&
+        rateLimitFallbackModels.length === 2 &&
+        rateLimitFallbackModels[0].includes(
+          "/models/gemini-4-neon:"
+        ) &&
+        rateLimitFallbackModels[1].includes(
+          "/models/gemini-3.1-flash-lite:"
+        ),
+      `bounded Gemini rate-limit fallback should try one alternate model without retrying the primary; reply=${rateLimitFallbackReply}; urls=${rateLimitFallbackModels.join(", ")}`
+    );
 
     globalThis.fetch = (async () =>
       new Response(
@@ -387,9 +597,9 @@ async function run(): Promise<void> {
       assert(
         error instanceof Error &&
           error.message.includes(
-            "Gemini API Error (505) [custom/synthesis model]: Unsupported HTTP version"
+            "Gemini couldn't complete the request. Try again."
           ),
-        "HTTP 505 diagnostics should preserve exact status, model, and API message"
+        "unclassified provider errors should use plain language and a next step"
       );
     }
 
@@ -466,8 +676,10 @@ async function run(): Promise<void> {
       throw new Error("Expected the AI request to time out.");
     } catch (error) {
       assert(
-        error instanceof Error && error.message.includes("timed out after"),
-        "non-responsive AI endpoints should fail with a bounded timeout"
+        error instanceof Error &&
+          error.message.includes("took too long to respond") &&
+          error.message.includes("Try again"),
+        "non-responsive AI endpoints should fail with a clear, bounded timeout message"
       );
     }
 
@@ -799,6 +1011,335 @@ async function run(): Promise<void> {
     assert(
       repairedGemini.repaired && geminiRepairCalls === 2,
       "malformed Gemini structured output should receive one bounded repair request"
+    );
+
+    storedAiSettings = JSON.stringify({
+      provider: "opencode",
+      openCodeBaseUrl: "http://127.0.0.1:4096",
+      openCodeModel: "google/gemini-2.0-flash",
+      openCodeUsername: "opencode",
+      openCodePassword: "test-password",
+      localContextWindowTokens: 4096,
+      localMaxOutputTokens: 512,
+    });
+    const openCodeRequests: Array<{
+      url: string;
+      method: string;
+      headers: Headers;
+      body?: Record<string, unknown>;
+    }> = [];
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as Record<string, unknown>)
+          : undefined;
+      openCodeRequests.push({
+        url,
+        method,
+        headers: new Headers(init?.headers),
+        body,
+      });
+      if (url.endsWith("/api/session") && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: "ses_noesis_test",
+              permissions: [{ action: "*", resource: "*", effect: "deny" }],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/prompt") && method === "POST") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/wait") && method === "POST") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/message?") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                type: "assistant",
+                content: [{ type: "text", text: "OpenCode answer" }],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/ses_noesis_test") && method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected OpenCode request: ${method} ${url}`);
+    }) as typeof fetch;
+    const openCodeChunks: string[] = [];
+    const openCodeAnswer = await streamGeminiText(
+      {
+        provider: "opencode",
+        tier: "fast",
+        systemInstruction: "Teach the concept clearly.",
+        userPrompt: "Explain fractions.",
+        maxOutputTokens: 128,
+        jsonSchema: {
+          type: "OBJECT",
+          properties: { answer: { type: "STRING" } },
+        },
+      },
+      (chunk) => openCodeChunks.push(chunk)
+    );
+    const openCodeCreate = openCodeRequests.find(
+      (request) => request.url.endsWith("/api/session")
+    );
+    const openCodePrompt = openCodeRequests.find(
+      (request) => request.url.endsWith("/prompt")
+    );
+    const openCodePermissions = openCodeCreate?.body?.permissions as
+      | Array<{ action?: string; resource?: string; effect?: string }>
+      | undefined;
+    const openCodeSelectedModel = openCodeCreate?.body?.model as
+      | { providerID?: string; id?: string }
+      | undefined;
+    const openCodePromptText = String(openCodePrompt?.body?.text ?? "");
+    assert(
+      openCodeAnswer === "OpenCode answer" &&
+        openCodeChunks.join("") === openCodeAnswer &&
+        openCodeRequests.some((request) => request.url.endsWith("/wait")) &&
+        openCodeRequests.some(
+          (request) =>
+            request.url.endsWith("/ses_noesis_test") &&
+            request.method === "DELETE"
+        ),
+      "OpenCode should wait for a text response, emit it, and delete its temporary session"
+    );
+    assert(
+      openCodePermissions?.length === 1 &&
+        openCodePermissions[0].action === "*" &&
+        openCodePermissions[0].resource === "*" &&
+        openCodePermissions[0].effect === "deny",
+      "OpenCode sessions must deny all agent tools"
+    );
+    assert(
+      openCodePromptText.includes("Teach the concept clearly.") &&
+        openCodePromptText.includes("Explain fractions.") &&
+        openCodePromptText.includes('"answer"') &&
+        openCodePromptText.includes("approximately 128 tokens") &&
+          openCodePrompt?.headers.get("Authorization")?.startsWith("Basic ") &&
+          openCodeSelectedModel?.providerID === "google" &&
+          openCodeSelectedModel.id === "gemini-2.0-flash",
+      "OpenCode requests should forward instructions, schema, output guidance, and Basic Auth"
+    );
+
+    let openCodeModelHeaders: Headers | undefined;
+    globalThis.fetch = (async (
+        input: RequestInfo | URL,
+        init?: RequestInit
+    ) => {
+        assert(
+          String(input) === "http://127.0.0.1:4096/api/model" &&
+            init?.method === "GET",
+          "OpenCode model discovery should call GET /api/model"
+        );
+        openCodeModelHeaders = new Headers(init?.headers);
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                providerID: "google",
+                id: "gemini-2.0-flash",
+                name: "Gemini 2.0 Flash",
+                enabled: true,
+                type: "chat",
+              },
+              {
+                providerID: "disabled",
+                id: "model",
+                name: "Disabled model",
+                enabled: false,
+                type: "chat",
+              },
+              {
+                providerID: "google",
+                id: "image-model",
+                name: "Image model",
+                enabled: true,
+                type: "image",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+    }) as typeof fetch;
+    const openCodeModels = await fetchOpenCodeModels(
+        "http://127.0.0.1:4096",
+        "student",
+        "server-password"
+    );
+    assert(
+        openCodeModels.length === 1 &&
+          openCodeModels[0].reference === "google/gemini-2.0-flash" &&
+          openCodeModelHeaders?.get("Authorization") ===
+            "Basic c3R1ZGVudDpzZXJ2ZXItcGFzc3dvcmQ=",
+        "OpenCode model discovery should include enabled chat models and authenticate with Basic Auth"
+    );
+
+    let unconfirmedToolPromptSent = false;
+    let unconfirmedToolSessionDeleted = false;
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/session") && method === "POST") {
+        return new Response(
+          JSON.stringify({ data: { id: "ses_noesis_unconfirmed" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/prompt") && method === "POST") {
+        unconfirmedToolPromptSent = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/ses_noesis_unconfirmed") && method === "DELETE") {
+        unconfirmedToolSessionDeleted = true;
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected OpenCode safety request: ${method} ${url}`);
+    }) as typeof fetch;
+    let unconfirmedToolError = "";
+    try {
+      await generateGeminiText({
+        provider: "opencode",
+        tier: "fast",
+        systemInstruction: "Reply briefly.",
+        userPrompt: "Do not send unless tools are denied.",
+      });
+    } catch (error) {
+      unconfirmedToolError =
+        error instanceof Error ? error.message : String(error);
+    }
+    assert(
+      unconfirmedToolError.includes("did not confirm") &&
+        !unconfirmedToolPromptSent &&
+        unconfirmedToolSessionDeleted,
+      "OpenCode must confirm deny-all session permissions before receiving a prompt"
+    );
+
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/session") && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: "ses_noesis_cleanup_error",
+              permissions: [{ action: "*", resource: "*", effect: "deny" }],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/prompt") && method === "POST") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/wait") && method === "POST") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/message?") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                type: "assistant",
+                content: [{ type: "text", text: "Temporary answer" }],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/ses_noesis_cleanup_error") && method === "DELETE") {
+        return new Response(
+          JSON.stringify({ error: { message: "temporary failure" } }),
+          { status: 500, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`Unexpected OpenCode cleanup request: ${method} ${url}`);
+    }) as typeof fetch;
+    let openCodeCleanupError = "";
+    try {
+      await generateGeminiText({
+        provider: "opencode",
+        tier: "fast",
+        systemInstruction: "Reply briefly.",
+        userPrompt: "Check session cleanup.",
+      });
+    } catch (error) {
+      openCodeCleanupError =
+        error instanceof Error ? error.message : String(error);
+    }
+    assert(
+      openCodeCleanupError.includes("could not delete temporary OpenCode session") &&
+        openCodeCleanupError.includes("ses_noesis_cleanup_error"),
+      "OpenCode must surface a failed temporary-session deletion instead of returning success"
+    );
+
+    let openCodeErrorSessionDeleted = false;
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/session") && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: "ses_noesis_error",
+              permissions: [{ action: "*", resource: "*", effect: "deny" }],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/prompt") && method === "POST") {
+        return new Response(
+          JSON.stringify({ error: { message: "unauthorized" } }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/ses_noesis_error") && method === "DELETE") {
+        openCodeErrorSessionDeleted = true;
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected OpenCode error request: ${method} ${url}`);
+    }) as typeof fetch;
+    let openCodeAuthError = "";
+    try {
+      await generateGeminiText({
+        provider: "opencode",
+        tier: "fast",
+        systemInstruction: "Reply briefly.",
+        userPrompt: "Test authentication.",
+      });
+    } catch (error) {
+      openCodeAuthError =
+        error instanceof Error ? error.message : String(error);
+    }
+    assert(
+      openCodeAuthError.includes("Check the username and password") &&
+        openCodeErrorSessionDeleted,
+      "OpenCode authentication failures should be clear and still delete the temporary session"
     );
 
     storedAiSettings = JSON.stringify({

@@ -435,7 +435,7 @@ export function ReviewQueueModal({
                 <h3 className="mt-3 text-lg font-bold text-[var(--color-ink)]">
                   {reviewedCount > 0
                     ? "Nice work. Session complete."
-                    : "Youâ€™re all caught up"}
+                    : "You’re all caught up"}
                 </h3>
                 <p className="mt-1 max-w-md text-sm leading-5 text-[var(--color-muted)]">
                   {reviewedCount > 0
@@ -646,7 +646,7 @@ export function ReviewQueueModal({
                   </label>
                 )}
                 <label className="block text-sm font-semibold text-[var(--color-ink)]">
-                  Front Â· prompt
+                  Front · prompt
                   <textarea
                     autoFocus
                     rows={4}
@@ -657,7 +657,7 @@ export function ReviewQueueModal({
                   />
                 </label>
                 <label className="block text-sm font-semibold text-[var(--color-ink)]">
-                  Back Â· answer
+                  Back · answer
                   <textarea
                     rows={5}
                     value={backDraft}
@@ -688,7 +688,7 @@ export function ReviewQueueModal({
                     className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 text-sm font-bold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
                   >
                     {isSavingCard
-                      ? "Savingâ€¦"
+                      ? "Saving…"
                       : editingCard
                         ? "Save changes"
                         : "Add flashcard"}
@@ -743,7 +743,7 @@ export function ReviewQueueModal({
                           {availableNodes.map((node) => (
                             <option key={node.id} value={node.id}>
                               {node.title}
-                              {node.is_hydrated === 1 ? "" : " Â· lesson not generated"}
+                              {node.is_hydrated === 1 ? "" : " · lesson not generated"}
                             </option>
                           ))}
                         </select>
@@ -760,7 +760,7 @@ export function ReviewQueueModal({
                       </label>
                     </div>
                     <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
-                      Uses the lesson and searches this workspaceâ€™s notes for the topic.
+                      Uses the lesson and searches this workspace’s notes for the topic.
                     </p>
                     {aiGenerationError && (
                       <p role="alert" className="mt-2 text-[11px] text-rose-700">
@@ -786,7 +786,7 @@ export function ReviewQueueModal({
                         ) : (
                           <Sparkles className="h-3 w-3" />
                         )}
-                        {isGeneratingAi ? "Generatingâ€¦" : "Generate cards"}
+                        {isGeneratingAi ? "Generating…" : "Generate cards"}
                       </button>
                     </div>
                   </form>
@@ -822,7 +822,7 @@ export function ReviewQueueModal({
                 )}
                 {isLoadingLibrary ? (
                   <div className="py-16 text-center text-sm text-[var(--color-muted)]">
-                    Loading your cardsâ€¦
+                    Loading your cards…
                   </div>
                 ) : libraryError ? null : filteredCards.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[var(--color-border-strong)] bg-[var(--color-panel-subtle)] px-5 py-12 text-center">

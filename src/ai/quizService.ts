@@ -8,6 +8,18 @@ import {
 import { loadAiSettings } from "./keyStore.ts";
 import { minifyContextText } from "./tokenOptimizer.ts";
 import { normalizeQuizQuestions } from "./diagnosticQuiz.ts";
+import { parseExcalidrawScene } from "../utils/excalidrawScene.ts";
+import {
+  parseQuizDiagramAnswer,
+  validateQuizDiagramGraph,
+} from "../utils/quizDiagramAnswer.ts";
+import { getDrawioSemantics } from "../utils/drawioDiagram.ts";
+import { parseLessonQuizBlueprint } from "./lessonResponse.ts";
+import {
+  hasMermaidTransition,
+  validateMermaidDiagram,
+} from "../utils/mermaid.ts";
+import { formatLearnerLevelContext } from "./learnerProfile.ts";
 import type {
   GraphNode,
   QuizGenerationConfig,
@@ -21,10 +33,11 @@ import type {
 const QUIZ_PREFERENCES_KEY = "noesis.quiz-preferences.v1";
 
 export const DEFAULT_QUIZ_CONFIG: QuizGenerationConfig = {
-  formats: ["mcq"],
+  formats: ["mcq", "matching", "open_ended"],
   count: 5,
   language: "auto",
   difficultyMode: "medium",
+  formatMode: "recommended",
 };
 
 function getQuestionSchema(
@@ -36,17 +49,45 @@ function getQuestionSchema(
     prompt: { type: "STRING" },
     explanation: { type: "STRING" },
   };
-  const required = ["type", "prompt", "explanation"];
-
   if (selectedFormats.includes("mcq")) {
     properties.options = { type: "ARRAY", items: { type: "STRING" } };
     properties.answerIndex = { type: "INTEGER" };
-    required.push("options", "answerIndex");
+  }
+  if (selectedFormats.includes("true_false")) {
+    properties.answerIndex = { type: "INTEGER" };
+  }
+  if (selectedFormats.includes("multi_select")) {
+    properties.options = { type: "ARRAY", items: { type: "STRING" } };
+    properties.answerIndices = { type: "ARRAY", items: { type: "INTEGER" } };
+  }
+  if (selectedFormats.includes("fill_blank")) {
+    properties.rubric = { type: "STRING" };
+    properties.referenceAnswer = { type: "STRING" };
+  }
+  if (selectedFormats.includes("matching")) {
+    properties.matchingPairs = {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          prompt: { type: "STRING" },
+          answer: { type: "STRING" },
+        },
+        required: ["prompt", "answer"],
+      },
+    };
+  }
+  if (selectedFormats.includes("ordering")) {
+    properties.orderItems = { type: "ARRAY", items: { type: "STRING" } };
+    properties.correctOrder = { type: "ARRAY", items: { type: "INTEGER" } };
   }
   if (selectedFormats.includes("open_ended")) {
     properties.rubric = { type: "STRING" };
     properties.referenceAnswer = { type: "STRING" };
-    required.push("rubric", "referenceAnswer");
+  }
+  if (selectedFormats.includes("diagram")) {
+    properties.rubric = { type: "STRING" };
+    properties.referenceAnswer = { type: "STRING" };
   }
   if (selectedFormats.includes("coding")) {
     properties.rubric = { type: "STRING" };
@@ -55,22 +96,40 @@ function getQuestionSchema(
     properties.starterCode = { type: "STRING" };
     properties.testCases = { type: "ARRAY", items: { type: "STRING" } };
     properties.hints = { type: "ARRAY", items: { type: "STRING" } };
-    required.push(
-      "rubric",
-      "referenceAnswer",
-      "language",
-      "starterCode",
-      "testCases",
-      "hints"
-    );
   }
+  properties.diagram = { type: "STRING" };
+
+  const requiredByFormat: Partial<Record<QuizQuestionType, string[]>> = {
+    mcq: ["options", "answerIndex"],
+    true_false: ["answerIndex"],
+    multi_select: ["options", "answerIndices"],
+    fill_blank: ["rubric", "referenceAnswer"],
+    matching: ["matchingPairs"],
+    ordering: ["orderItems", "correctOrder"],
+    open_ended: ["rubric", "referenceAnswer"],
+    diagram: ["rubric", "referenceAnswer"],
+    coding: ["rubric", "referenceAnswer", "language", "starterCode", "testCases"],
+  };
+  const requiredQuestionFields =
+    selectedFormats.length === 1
+      ? requiredByFormat[selectedFormats[0]] ?? []
+      : [];
 
   return {
     type: "OBJECT",
     properties: {
       questions: {
         type: "ARRAY",
-        items: { type: "OBJECT", properties, required },
+        items: {
+          type: "OBJECT",
+          properties,
+          required: [
+            "type",
+            "prompt",
+            "explanation",
+            ...requiredQuestionFields,
+          ],
+        },
       },
     },
     required: ["questions"],
@@ -86,7 +145,13 @@ export function loadQuizPreferences(): QuizGenerationConfig {
       ? value.formats.filter(
           (format): format is QuizQuestionType =>
             format === "mcq" ||
+            format === "true_false" ||
+            format === "multi_select" ||
+            format === "fill_blank" ||
+            format === "matching" ||
+            format === "ordering" ||
             format === "open_ended" ||
+            format === "diagram" ||
             format === "coding"
         )
       : [];
@@ -113,13 +178,30 @@ export function loadQuizPreferences(): QuizGenerationConfig {
       languages.includes(value.language)
         ? value.language
         : "auto";
+    const savedFormats =
+      formats.length === 1 && formats[0] === "mcq"
+        ? DEFAULT_QUIZ_CONFIG.formats
+        : formats;
     return {
-      formats: formats.length > 0 ? [...new Set(formats)] : ["mcq"],
+      formats:
+        savedFormats.length > 0
+          ? [...new Set(savedFormats)]
+          : DEFAULT_QUIZ_CONFIG.formats,
       count,
       language: language as QuizGenerationConfig["language"],
       difficultyMode: isDifficultyMode(value.difficultyMode)
         ? value.difficultyMode
         : DEFAULT_QUIZ_CONFIG.difficultyMode,
+      formatMode:
+        value.formatMode === "custom" ||
+        (!value.formatMode &&
+          savedFormats.length > 0 &&
+          (savedFormats.length !== DEFAULT_QUIZ_CONFIG.formats.length ||
+            DEFAULT_QUIZ_CONFIG.formats.some(
+              (format) => !savedFormats.includes(format)
+            )))
+          ? "custom"
+          : "recommended",
     };
   } catch {
     return DEFAULT_QUIZ_CONFIG;
@@ -168,19 +250,39 @@ export function getDifficultyQuotas(
 
 function assignDifficultyPlan(
   questions: QuizQuestion[],
-  config: QuizGenerationConfig
+  config: QuizGenerationConfig,
+  generatedOffset = 0
 ): QuizQuestion[] {
+  const plan = getDifficultySequence(config);
+  return questions.map((question, index) => ({
+    ...question,
+    difficulty:
+      index < generatedOffset
+        ? question.difficulty ?? "medium"
+        : plan[index - generatedOffset] ?? question.difficulty ?? "medium",
+  }));
+}
+
+export function getDifficultySequence(
+  config: QuizGenerationConfig
+): QuizDifficulty[] {
   const quotas = getDifficultyQuotas(
     config.count,
     config.difficultyMode ?? "medium"
   );
-  const plan = (["easy", "medium", "hard"] as const).flatMap((difficulty) =>
+  return (["easy", "medium", "hard"] as const).flatMap((difficulty) =>
     Array.from({ length: quotas[difficulty] }, () => difficulty)
   );
-  return questions.map((question, index) => ({
-    ...question,
-    difficulty: plan[index] ?? "medium",
-  }));
+}
+
+function describeDifficultySequence(
+  config: QuizGenerationConfig,
+  offset: number,
+  count: number
+): string {
+  const sequence = getDifficultySequence(config).slice(offset, offset + count);
+  if (sequence.length === 0) return "";
+  return `Difficulty order: ${sequence.join(", ")}. Return questions in this exact order; difficulty is assigned by position. Make the actual challenge match: easy is direct recall or one step, medium applies a familiar concept, and hard requires multi-step reasoning or transfer. Avoid trick wording.`;
 }
 
 export function saveQuizPreferences(
@@ -284,11 +386,10 @@ function getExpectedFormatCounts(
   const counts = new Map<QuizQuestionType, number>();
   const formats = [...new Set(config.formats)];
   formats.forEach((format, index) => {
-    counts.set(
-      format,
+    const count =
       Math.floor(config.count / formats.length) +
-        (index < config.count % formats.length ? 1 : 0)
-    );
+      (index < config.count % formats.length ? 1 : 0);
+    if (count > 0) counts.set(format, count);
   });
   return counts;
 }
@@ -305,7 +406,13 @@ function getGenerationTokenBudget(
 ): number {
   const tokensPerQuestion: Record<QuizQuestionType, number> = {
     mcq: 220,
+    true_false: 150,
+    multi_select: 240,
+    fill_blank: 240,
+    matching: 260,
+    ordering: 240,
     open_ended: 300,
+    diagram: 520,
     coding: 650,
   };
   let total = 200;
@@ -360,12 +467,21 @@ function getMissingQuestionCounts(
 }
 
 function appendWithUniqueIds(
-  existing: QuizQuestion[],
+  existing: readonly QuizQuestion[],
   additions: QuizQuestion[],
   attempt: number
 ): QuizQuestion[] {
   const usedIds = new Set(existing.map((question) => question.id));
-  return additions.map((question, index) => {
+  const usedPrompts = new Set(
+    existing.map((question) =>
+      question.prompt.trim().replace(/\s+/g, " ").toLowerCase()
+    )
+  );
+  return additions.flatMap((question, index) => {
+    const promptKey = question.prompt.trim().replace(/\s+/g, " ").toLowerCase();
+    if (usedPrompts.has(promptKey)) return [];
+    usedPrompts.add(promptKey);
+
     let id = question.id;
     if (usedIds.has(id)) {
       id = `${id}-supplement-${attempt}-${index + 1}`;
@@ -375,7 +491,7 @@ function appendWithUniqueIds(
       }
     }
     usedIds.add(id);
-    return id === question.id ? question : { ...question, id };
+    return [id === question.id ? question : { ...question, id }];
   });
 }
 
@@ -405,10 +521,31 @@ export interface QuizBatchProgress {
   total: number;
 }
 
-function getRateLimitMessage(error: unknown): Error {
-  const details = error instanceof Error ? error.message : String(error);
+function normalizeValidQuizQuestions(
+  value: unknown,
+  nodeId: string,
+  codingLanguage?: string
+): QuizQuestion[] {
+  return normalizeQuizQuestions(value, nodeId, {
+    codingLanguage,
+    strict: true,
+  });
+}
+
+function getRateLimitMessage(
+  error: unknown,
+  operation: "generation" | "grading" = "generation"
+): Error {
+  const reason =
+    error instanceof Error && error.message.trim()
+      ? error.message
+      : "Your AI provider is temporarily limiting requests.";
+  const guidance =
+    operation === "grading"
+      ? "Please wait for the quota to reset, or use another available provider."
+      : "Please try fewer questions, wait for the quota to reset, or use another available provider.";
   return new Error(
-    `The AI provider rate limit was reached during quiz generation. Wait for the limit to reset, try fewer questions, or use a local AI model. Details: ${details}`
+    `Quiz ${operation} couldn't finish because of a rate limit or quota. ${guidance} ${reason}`
   );
 }
 
@@ -419,11 +556,18 @@ export function getLocalQuizBatches(
   const batches: Array<Map<QuizQuestionType, number>> = [];
   const tokensPerQuestion: Record<QuizQuestionType, number> = {
     mcq: 220,
+    true_false: 150,
+    multi_select: 240,
+    fill_blank: 240,
+    matching: 260,
+    ordering: 240,
     open_ended: 300,
+    diagram: 520,
     coding: 650,
   };
   for (const [type, count] of expectedCounts) {
-    const maxPerBatch = type === "mcq" ? 5 : 2;
+    const maxPerBatch =
+      type === "mcq" || type === "true_false" ? 5 : 2;
     const batchSize = Math.max(
       1,
       Math.min(
@@ -442,34 +586,72 @@ export async function generateNodeQuiz(
   node: GraphNode,
   config: QuizGenerationConfig,
   onProgress?: (progress: QuizBatchProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  previousQuestions: readonly QuizQuestion[] = []
 ): Promise<QuizQuestion[]> {
-  if (config.formats.length === 0) {
+  const generationConfig =
+    config.formatMode === "recommended"
+      ? {
+          ...config,
+          formats: parseLessonQuizBlueprint(node.quiz_blueprint_json)
+            .recommendedFormats,
+        }
+      : config;
+  if (generationConfig.formats.length === 0) {
     throw new Error("Select at least one question format.");
   }
 
   const lesson = minifyContextText(
     node.lesson_markdown ?? `${node.title}\n${node.summary_hint}`
-  ).slice(0, 1600);
+  ).slice(0, 4000);
   const keyTakeaways =
     lesson.match(
       /(?:^|\n)#{1,3}\s*(?:key takeaways|takeaways)\s*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i
     )?.[1]?.trim() ?? node.summary_hint;
-  const expectedCounts = getExpectedFormatCounts(config);
+  const lessonDiagram =
+    node.mermaid_diagram?.trim() ||
+    node.lesson_markdown
+      ?.match(/```mermaid[ \t]*\r?\n([\s\S]*?)\r?\n```/i)?.[1]
+      ?.trim() ||
+    "";
+  const quizBlueprint = parseLessonQuizBlueprint(node.quiz_blueprint_json);
+  const expectedCounts = getExpectedFormatCounts(generationConfig);
   const requestedLanguage =
-    config.language === "auto"
+    generationConfig.language === "auto"
       ? "Auto-detect from the lesson, then return the chosen language explicitly."
-      : config.language;
-  const prompt = `Lesson: ${node.title}\nRequired questions: ${formatCountsDescription(
+      : generationConfig.language;
+  const difficultyGuidance = describeDifficultySequence(
+    generationConfig,
+    0,
+    generationConfig.count
+  );
+  const prompt = `Lesson: ${node.title}\nLearner context: ${formatLearnerLevelContext()}\nRequired questions: ${formatCountsDescription(
     expectedCounts
-  )} (total ${config.count})\nTarget language: ${requestedLanguage}\nKey takeaways: ${keyTakeaways.slice(
+  )} (total ${generationConfig.count})\nTarget language: ${requestedLanguage}\nKey takeaways: ${keyTakeaways.slice(
     0,
     500
-  )}\nLesson reference:\n${lesson}`;
+  )}\n${difficultyGuidance}\nLesson quiz blueprint:\nRecommended formats: ${quizBlueprint.recommendedFormats.join(
+    ", "
+  )}\nDiagram guidance: ${
+    quizBlueprint.diagramFocus || "Use diagrams only when they materially help."
+  }\nLesson reference:\n${lesson}${
+    lessonDiagram
+      ? `\nSource lesson diagram (Mermaid):\n${lessonDiagram}\nUse this as an optional visual stimulus only for a suitable non-diagram question. If asking learners to explain or interpret it, use open_ended or another suitable format, never diagram.`
+      : ""
+  }${
+    previousQuestions.length
+      ? `\nQuestions already in this quiz (do not repeat or paraphrase):\n${previousQuestions
+          .map(
+            (question) =>
+              `- ${question.type}: ${question.prompt.slice(0, 180)}`
+          )
+          .join("\n")}`
+      : ""
+  }`;
   const maxOutputTokens = getGenerationTokenBudget(expectedCounts);
   const questionSchema = getQuestionSchema(expectedCounts.keys());
   const systemInstruction =
-    "Return one JSON object matching the schema, grounded in the lesson. Follow the requested format counts exactly. MCQs need four distinct options and a correct answerIndex. Keep explanations, rubrics, and reference answers concise. Coding questions need a small starterCode and 1-3 testCases. Use no Markdown.";
+    "Return one JSON object matching the schema, grounded in the lesson. Follow the requested format counts exactly. Include only fields relevant to each question type. MCQs need exactly four distinct options and an explicit correct answerIndex from 0 to 3. True/false questions use answerIndex 0 for True and 1 for False. Multi-select questions need exactly four distinct options and at least two valid answerIndices. Fill-in questions need concise reference answers and rubrics. Matching questions need at least three distinct prompt-answer pairs. Ordering questions need at least three orderItems shuffled from the intended sequence and correctOrder as their original zero-based indices in the intended sequence. Open-ended questions need concise reference answers and rubrics. Diagram questions must ask the learner to create, draw, construct, design, complete, modify, or convert a diagram as the answer; use Mermaid source or a visual graph with appropriate nodes and labeled directed connections, plus a rubric and concise reference description. Never use type diagram for a prompt that only asks learners to explain, describe, trace, or interpret a supplied diagram; those belong to open_ended or another suitable non-diagram format. A diagram field is a supplied visual stimulus, not the required response; include a starter diagram for a diagram question only when the prompt explicitly asks learners to complete or modify it. Do not require unsupported pixel-perfect freeform drawing. Other questions may include a valid Mermaid diagram only when a visual materially helps. Coding questions need a small starterCode, a supported language, and 1-3 testCases plus rubric and referenceAnswer. Never invent answer keys, filler options, missing fields, or unavailable lesson facts. Keep explanations, rubrics, and reference answers concise. Use no Markdown outside diagram source.";
   let questions: QuizQuestion[] = [];
   let lastError = "The generated quiz did not contain valid questions.";
   const throwIfAborted = () => {
@@ -480,8 +662,9 @@ export async function generateNodeQuiz(
 
   const providerSettings = loadAiSettings();
   if (
-    providerSettings.provider === "openai-compatible" &&
-    isLocalAiEndpoint(providerSettings.localBaseUrl)
+    (providerSettings.provider === "openai-compatible" &&
+      isLocalAiEndpoint(providerSettings.localBaseUrl)) ||
+    providerSettings.provider === "opencode"
   ) {
     const batches = getLocalQuizBatches(
       expectedCounts,
@@ -497,7 +680,11 @@ export async function generateNodeQuiz(
         throwIfAborted();
         const missing = getMissingQuestionCounts(batchQuestions, batchCounts);
         if (missing.size === 0) break;
-        const existingQuestions = [...questions, ...batchQuestions]
+        const existingQuestions = [
+          ...previousQuestions,
+          ...questions,
+          ...batchQuestions,
+        ]
           .map(
             (question) =>
               `- ${question.type}: ${question.prompt.slice(0, 180)}`
@@ -507,7 +694,7 @@ export async function generateNodeQuiz(
           (total, count) => total + count,
           0
         );
-        const batchPrompt = `${prompt}\n\nBatch ${batchIndex + 1} of ${batches.length}: generate exactly ${missingCount} question(s), only in these formats/counts: ${formatCountsDescription(missing)}.\nPreviously generated prompts (do not repeat):\n${existingQuestions || "(none)"}${attempt > 0 ? `\nThe prior batch response was incomplete: ${lastError}. Return only the missing questions.` : ""}`;
+        const batchPrompt = `${prompt}\n\nBatch ${batchIndex + 1} of ${batches.length}: generate exactly ${missingCount} question(s), only in these formats/counts: ${formatCountsDescription(missing)}.\n${describeDifficultySequence(generationConfig, questions.length + batchQuestions.length, missingCount)}\nPreviously generated prompts (do not repeat):\n${existingQuestions || "(none)"}${attempt > 0 ? `\nThe prior batch response was incomplete: ${lastError}. Return only the missing questions.` : ""}`;
 
         try {
           const raw = await generateGeminiJson<unknown>({
@@ -521,15 +708,18 @@ export async function generateNodeQuiz(
             signal,
           });
           const additions = selectQuestionsForCounts(
-            normalizeQuizQuestions(raw, node.id, {
-              codingLanguage:
-                config.language === "auto" ? undefined : config.language,
-            }),
+            normalizeValidQuizQuestions(
+              raw,
+              node.id,
+              generationConfig.language === "auto"
+                ? undefined
+                : generationConfig.language
+            ),
             missing,
-            config.language
+            generationConfig.language
           );
           const uniqueAdditions = appendWithUniqueIds(
-            [...questions, ...batchQuestions],
+            [...previousQuestions, ...questions, ...batchQuestions],
             additions,
             batchIndex * 2 + attempt + 1
           );
@@ -541,7 +731,7 @@ export async function generateNodeQuiz(
           batchQuestions = selectQuestionsForCounts(
             [...batchQuestions, ...uniqueAdditions],
             batchCounts,
-            config.language
+            generationConfig.language
           );
         } catch (error) {
           if (signal?.aborted) throw error;
@@ -564,11 +754,15 @@ export async function generateNodeQuiz(
       questions = selectQuestionsForCounts(
         [...questions, ...batchQuestions],
         expectedCounts,
-        config.language
+        generationConfig.language
       );
       onProgress?.({ completed: batchIndex + 1, total: batches.length });
     }
-    return assignDifficultyPlan(questions, config);
+    return assignDifficultyPlan(
+      appendWithUniqueIds(previousQuestions, questions, 1),
+      generationConfig,
+      previousQuestions.length
+    );
   }
 
   for (let attempt = 0; attempt < 2 && questions.length === 0; attempt += 1) {
@@ -582,18 +776,25 @@ export async function generateNodeQuiz(
         userPrompt:
           attempt === 0
             ? prompt
-            : `${prompt}\n\nThe previous response could not be used: ${lastError} Return one complete JSON object with exactly ${config.count} valid questions and the requested format counts.`,
+            : `${prompt}\n\nThe previous response could not be used: ${lastError} Return one complete JSON object with exactly ${generationConfig.count} valid questions and the requested format counts.`,
         jsonSchema: questionSchema,
         rateLimitMode: "fail-fast",
         signal,
       });
       questions = selectQuestionsForCounts(
-        normalizeQuizQuestions(raw, node.id, {
-          codingLanguage:
-            config.language === "auto" ? undefined : config.language,
-        }),
+        appendWithUniqueIds(
+          previousQuestions,
+          normalizeValidQuizQuestions(
+            raw,
+            node.id,
+            generationConfig.language === "auto"
+              ? undefined
+              : generationConfig.language
+          ),
+          attempt + 1
+        ),
         expectedCounts,
-        config.language
+        generationConfig.language
       );
       if (questions.length === 0) {
         throw new Error("The model returned no valid requested question formats.");
@@ -615,17 +816,21 @@ export async function generateNodeQuiz(
     const missing = getMissingQuestionCounts(questions, expectedCounts);
     if (missing.size === 0) {
       onProgress?.({ completed: 1, total: 1 });
-      return assignDifficultyPlan(questions, config);
+      return assignDifficultyPlan(
+        appendWithUniqueIds(previousQuestions, questions, 1),
+        generationConfig,
+        previousQuestions.length
+      );
     }
 
     const missingCount = [...missing.values()].reduce(
       (total, count) => total + count,
       0
     );
-    const existingQuestions = questions
+    const existingQuestions = [...previousQuestions, ...questions]
       .map((question) => `- ${question.type}: ${question.prompt.slice(0, 180)}`)
       .join("\n");
-    const completionPrompt = `${prompt}\n\nValid questions already generated:\n${existingQuestions}\nMissing question counts: ${formatCountsDescription(missing)}.\n${
+    const completionPrompt = `${prompt}\n\nValid questions already generated:\n${existingQuestions}\nMissing question counts: ${formatCountsDescription(missing)}.\n${describeDifficultySequence(generationConfig, questions.length, missingCount)}\n${
       attempt > 1 ? `Previous supplement issue: ${lastError}\n` : ""
     }Generate exactly ${missingCount} additional question(s), only in those missing formats. Do not repeat an existing question. Every coding question must include language, starterCode, testCases, rubric, and referenceAnswer. Return one JSON object with a questions array.`;
 
@@ -641,15 +846,18 @@ export async function generateNodeQuiz(
         signal,
       });
       const additions = selectQuestionsForCounts(
-        normalizeQuizQuestions(raw, node.id, {
-          codingLanguage:
-            config.language === "auto" ? undefined : config.language,
-        }),
+        normalizeValidQuizQuestions(
+          raw,
+          node.id,
+          generationConfig.language === "auto"
+            ? undefined
+            : generationConfig.language
+        ),
         missing,
-        config.language
+        generationConfig.language
       );
       const uniqueAdditions = appendWithUniqueIds(
-        questions,
+        [...previousQuestions, ...questions],
         additions,
         attempt
       );
@@ -662,7 +870,7 @@ export async function generateNodeQuiz(
       questions = selectQuestionsForCounts(
         [...questions, ...uniqueAdditions],
         expectedCounts,
-        config.language
+        generationConfig.language
       );
       const remaining = getMissingQuestionCounts(questions, expectedCounts);
       if (remaining.size > 0) {
@@ -678,18 +886,19 @@ export async function generateNodeQuiz(
   const missing = getMissingQuestionCounts(questions, expectedCounts);
   const aiSettings = loadAiSettings();
   const localModelHint =
-    aiSettings.provider === "openai-compatible" &&
-    isLocalAiEndpoint(aiSettings.localBaseUrl)
+    (aiSettings.provider === "openai-compatible" &&
+      isLocalAiEndpoint(aiSettings.localBaseUrl)) ||
+    aiSettings.provider === "opencode"
       ? " For a local model, increase the maximum response tokens in Settings or reduce the question count."
       : "";
   throw new Error(
-    `Quiz generation produced ${questions.length} of ${config.count} valid questions. Missing: ${describeMissingQuestions(missing) || "unknown formats"}. ${lastError}${localModelHint}`
+    `Quiz generation produced ${questions.length} of ${generationConfig.count} valid questions. Missing: ${describeMissingQuestions(missing) || "unknown formats"}. ${lastError}${localModelHint}`
   );
 }
 
 export interface SubjectiveQuizItem {
   id: string;
-  type: "open_ended" | "coding";
+  type: "fill_blank" | "open_ended" | "diagram" | "coding";
   prompt: string;
   answer: string;
   rubric: string;
@@ -698,90 +907,314 @@ export interface SubjectiveQuizItem {
   testCases?: string[];
 }
 
+async function compactDiagramAnswer(
+  answer: string
+): Promise<{ answer: string; validationError?: string }> {
+  const diagram = parseQuizDiagramAnswer(answer);
+  if (diagram?.mode === "mermaid") {
+    try {
+      await validateMermaidDiagram(diagram.mermaidSource);
+    } catch (error) {
+      return {
+        answer: diagram.mermaidSource,
+        validationError:
+          error instanceof Error ? error.message : String(error),
+      };
+    }
+    if (!hasMermaidTransition(diagram.mermaidSource)) {
+      return {
+        answer: diagram.mermaidSource,
+        validationError:
+          "Add at least one transition or connection to the Mermaid diagram.",
+      };
+    }
+    return {
+      answer: JSON.stringify({
+        format: "mermaid",
+        source: diagram.mermaidSource,
+      }),
+    };
+  }
+  if (diagram?.mode === "canvas" || diagram?.mode === "drawio") {
+    let graph = { nodes: diagram.nodes, edges: diagram.edges };
+    if (diagram.mode === "drawio") {
+      if (!diagram.drawioXml?.trim()) {
+        return {
+          answer: "",
+          validationError: "The Draw.io diagram XML is missing.",
+        };
+      }
+      try {
+        graph = await getDrawioSemantics(diagram.drawioXml);
+      } catch (error) {
+        return {
+          answer: "",
+          validationError:
+            error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+
+    const graphValidationError = validateQuizDiagramGraph(
+      graph.nodes,
+      graph.edges
+    );
+    if (graphValidationError) {
+      return {
+        answer: "",
+        validationError: graphValidationError,
+      };
+    }
+    return {
+      answer: JSON.stringify({
+        format: "visual-graph",
+        nodes: graph.nodes.map(({ id, position, data }) => ({
+          id,
+          shape: data.shape,
+          label: data.label,
+          isStart: data.isStart,
+          isAccepting: data.isAccepting,
+          position,
+        })),
+        edges: graph.edges.map(({ id, source, target, label }) => ({
+          id,
+          source,
+          target,
+          label: label ?? "",
+        })),
+      }),
+    };
+  }
+
+  const scene = parseExcalidrawScene(answer);
+  if (!scene) {
+    return {
+      answer,
+      validationError: "The diagram answer could not be interpreted.",
+    };
+  }
+  const elements = scene.elements
+    .filter((element) => element.isDeleted !== true)
+    .map((record) => {
+      const summary: Record<string, unknown> = {};
+      const elementRecord: Record<string, unknown> = { ...record };
+      for (const key of [
+        "id",
+        "type",
+        "text",
+        "originalText",
+        "containerId",
+        "x",
+        "y",
+        "width",
+        "height",
+        "points",
+        "startBinding",
+        "endBinding",
+        "startArrowhead",
+        "endArrowhead",
+      ]) {
+        if (elementRecord[key] !== undefined) {
+          summary[key] = elementRecord[key];
+        }
+      }
+      return summary;
+    });
+  if (elements.length === 0) {
+    return {
+      answer: "[]",
+      validationError: "The diagram contains no elements.",
+    };
+  }
+  return { answer: JSON.stringify({ format: "legacy-excalidraw", elements }) };
+}
+
 export async function gradeSubjectiveBatch(
-  items: SubjectiveQuizItem[]
+  items: SubjectiveQuizItem[],
+  previouslyGraded: readonly QuizGradingResult[] = [],
+  onProgress?: (
+    results: QuizGradingResult[]
+  ) => void | Promise<void>
 ): Promise<QuizGradingResult[]> {
   if (items.length === 0) return [];
 
-  const response = await generateGeminiJson<unknown>({
-    tier: "fast",
-    temperature: 0,
-    maxOutputTokens: Math.min(1400, 240 * items.length),
-    systemInstruction:
-      "Grade every submitted answer against its rubric and reference answer. Do not execute code. Return one result per input id with score from 0 to 1, passed as score >= 0.7, concise feedback, and an optimalSolution. Return a root JSON object.",
-    userPrompt: `Grade these assessment answers:\n${minifyContextText(
-      JSON.stringify(items)
-    )}`,
-    jsonSchema: {
-      type: "OBJECT",
-      properties: {
-        results: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              id: { type: "STRING" },
-              score: { type: "NUMBER" },
-              passed: { type: "BOOLEAN" },
-              feedback: { type: "STRING" },
-              optimalSolution: { type: "STRING" },
-            },
-            required: [
-              "id",
-              "score",
-              "passed",
-              "feedback",
-              "optimalSolution",
-            ],
-          },
-        },
-      },
-      required: ["results"],
-    },
-  });
-
-  if (!response || typeof response !== "object" || !("results" in response)) {
-    throw new Error("Grading response did not contain a results array.");
-  }
-  const results = (response as { results?: unknown }).results;
-  if (!Array.isArray(results)) {
-    throw new Error("Grading response did not contain a results array.");
-  }
-  const byId = new Map<string, QuizGradingResult>();
-  for (const result of results) {
-    if (
-      result &&
-      typeof result === "object" &&
-      "id" in result &&
-      "score" in result &&
-      "passed" in result &&
-      "feedback" in result &&
-      "optimalSolution" in result
-    ) {
-      const item = result as Record<string, unknown>;
-      if (
-        typeof item.id === "string" &&
-        typeof item.score === "number" &&
-        Number.isFinite(item.score) &&
-        item.score >= 0 &&
-        item.score <= 1 &&
-        typeof item.passed === "boolean" &&
-        typeof item.feedback === "string" &&
-        typeof item.optimalSolution === "string"
-      ) {
-        byId.set(item.id, {
-          id: item.id,
-          score: item.score,
-          passed: item.score >= 0.7,
-          feedback: item.feedback,
-          optimalSolution: item.optimalSolution,
-        });
-      }
+  const validationErrors = new Map<string, string>();
+  const gradeableItems: SubjectiveQuizItem[] = [];
+  for (const item of items) {
+    if (item.type !== "diagram") {
+      gradeableItems.push(item);
+      continue;
+    }
+    const compacted = await compactDiagramAnswer(item.answer);
+    if (compacted.validationError) {
+      validationErrors.set(item.id, compacted.validationError);
+    } else {
+      gradeableItems.push({ ...item, answer: compacted.answer });
     }
   }
 
-  if (items.some((item) => !byId.has(item.id))) {
-    throw new Error("Grading response was incomplete. Please retry submission.");
+  if (gradeableItems.length === 0) {
+    const results = items.map((item) => ({
+      id: item.id,
+      score: 0,
+      passed: false,
+      feedback: `Diagram not graded: ${validationErrors.get(item.id) ?? "invalid answer."}`,
+      optimalSolution:
+        item.referenceAnswer || "Submit a valid diagram that meets the rubric.",
+    }));
+    await onProgress?.(results);
+    return results;
   }
-  return items.map((item) => byId.get(item.id)!);
+
+  const gradeableById = new Map(
+    gradeableItems.map((item) => [item.id, item] as const)
+  );
+  const gradedById = new Map<string, QuizGradingResult>();
+  for (const result of previouslyGraded) {
+    const sourceItem = gradeableById.get(result.id);
+    if (
+      !sourceItem ||
+      typeof result.score !== "number" ||
+      !Number.isFinite(result.score) ||
+      result.score < 0 ||
+      result.score > 1 ||
+      typeof result.feedback !== "string" ||
+      !result.feedback.trim()
+    ) {
+      continue;
+    }
+    gradedById.set(result.id, {
+      id: result.id,
+      score: result.score,
+      passed: result.score >= 0.7,
+      feedback: result.feedback,
+      optimalSolution: sourceItem.referenceAnswer,
+    });
+  }
+  const getCompletedResults = () =>
+    items.flatMap((item) => {
+      const validationError = validationErrors.get(item.id);
+      if (validationError) {
+        return [
+          {
+            id: item.id,
+            score: 0,
+            passed: false,
+            feedback: `Diagram not graded: ${validationError}`,
+            optimalSolution:
+              item.referenceAnswer ||
+              "Submit a valid diagram that meets the rubric.",
+          },
+        ];
+      }
+      const result = gradedById.get(item.id);
+      return result ? [result] : [];
+    });
+  let pendingItems = gradeableItems.filter(
+    (item) => !gradedById.has(item.id)
+  );
+  let lastError = "";
+  for (let attempt = 0; attempt < 2 && pendingItems.length > 0; attempt += 1) {
+    const requestedItems = pendingItems;
+    try {
+      const response = await generateGeminiJson<unknown>({
+        tier: "fast",
+        temperature: 0,
+        maxOutputTokens: Math.min(3000, 240 * requestedItems.length),
+        rateLimitMode: "fail-fast",
+        systemInstruction:
+          "Grade every submitted answer strictly against its rubric and reference answer. For diagrams, assess semantic structure: Mermaid syntax and transitions, or graph node shapes, labels, start/accepting states, edge direction, and transition labels. Never infer missing connections. Do not execute code or reward visual polish. Return exactly one result per input id, with score from 0 to 1 and concise, specific feedback of at most 30 words. Do not return passed or a reference solution; those are derived from the quiz. Return a root JSON object.",
+        userPrompt: `${
+          attempt === 0
+            ? "Grade these assessment answers."
+            : "The previous response was incomplete or invalid. Grade only these remaining answers and include each listed id exactly once."
+        }\n${minifyContextText(JSON.stringify(requestedItems))}`,
+        jsonSchema: {
+          type: "OBJECT",
+          properties: {
+            results: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "STRING" },
+                  score: { type: "NUMBER" },
+                  feedback: { type: "STRING" },
+                },
+                required: ["id", "score", "feedback"],
+              },
+            },
+          },
+          required: ["results"],
+        },
+      });
+
+      if (!response || typeof response !== "object" || !("results" in response)) {
+        throw new Error("Grading response did not contain a results array.");
+      }
+      const results = (response as { results?: unknown }).results;
+      if (!Array.isArray(results)) {
+        throw new Error("Grading response did not contain a results array.");
+      }
+
+      const requestedIds = new Set(requestedItems.map((item) => item.id));
+      for (const result of results) {
+        if (!result || typeof result !== "object" || Array.isArray(result)) {
+          continue;
+        }
+        const candidate = result as Record<string, unknown>;
+        if (
+          typeof candidate.id !== "string" ||
+          !requestedIds.has(candidate.id) ||
+          gradedById.has(candidate.id) ||
+          typeof candidate.score !== "number" ||
+          !Number.isFinite(candidate.score) ||
+          candidate.score < 0 ||
+          candidate.score > 1 ||
+          typeof candidate.feedback !== "string" ||
+          !candidate.feedback.trim()
+        ) {
+          continue;
+        }
+        const sourceItem = gradeableById.get(candidate.id);
+        if (!sourceItem) continue;
+        gradedById.set(candidate.id, {
+          id: candidate.id,
+          score: candidate.score,
+          passed: candidate.score >= 0.7,
+          feedback: candidate.feedback,
+          optimalSolution: sourceItem.referenceAnswer,
+        });
+      }
+
+      pendingItems = requestedItems.filter((item) => !gradedById.has(item.id));
+      if (pendingItems.length > 0) {
+        lastError = `The response omitted or returned invalid grades for ${pendingItems.length} answer(s).`;
+      }
+    } catch (error) {
+      if (isRateLimitApiError(error)) {
+        throw getRateLimitMessage(error, "grading");
+      }
+      lastError = error instanceof Error ? error.message : String(error);
+      if (attempt === 1) {
+        throw new Error(`Quiz grading failed after one retry: ${lastError}`);
+      }
+    }
+    await onProgress?.(getCompletedResults());
+  }
+
+  if (pendingItems.length > 0) {
+    throw new Error(
+      `Grading response was incomplete for ${pendingItems.length} answer(s) after one targeted retry. Please retry submission. ${lastError}`
+    );
+  }
+
+  const completedResults = getCompletedResults();
+  if (completedResults.length !== items.length) {
+    const missing = items.filter(
+      (item) => !completedResults.some((result) => result.id === item.id)
+    );
+    throw new Error(`Grading response omitted question ${missing[0]?.id}.`);
+  }
+  return completedResults;
 }

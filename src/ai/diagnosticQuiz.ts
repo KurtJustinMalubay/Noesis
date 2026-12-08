@@ -1,4 +1,5 @@
 import type {
+  QuizAnswer,
   QuizQuestion,
   QuizQuestionType,
 } from "../types/domain";
@@ -9,14 +10,30 @@ const QUESTION_TYPE_ALIASES: Record<string, QuizQuestionType> = {
   multiple_choice: "mcq",
   "multiple-choice": "mcq",
   "multiple choice": "mcq",
+  true_false: "true_false",
+  "true-false": "true_false",
+  "true/false": "true_false",
+  multi_select: "multi_select",
+  "multi-select": "multi_select",
+  "multiple select": "multi_select",
+  fill_blank: "fill_blank",
+  "fill-in-the-blank": "fill_blank",
+  "fill in the blank": "fill_blank",
+  matching: "matching",
+  ordering: "ordering",
+  sequencing: "ordering",
   open_ended: "open_ended",
   "open-ended": "open_ended",
   "open ended": "open_ended",
+  diagram: "diagram",
   coding: "coding",
   code: "coding",
   coding_challenge: "coding",
   "coding challenge": "coding",
 };
+
+const DIAGRAM_CONSTRUCTION_ACTION =
+  /\b(?:draw|create|construct|design|build|make|sketch|complete|finish|extend|modify|edit|convert|transform|produce|generate|visuali[sz]e|model|label|mark|annotate|add|fill(?:\s+in)?)\b/i;
 
 function getQuestionType(
   item: Record<string, unknown>
@@ -51,7 +68,7 @@ function getQuestionType(
   return null;
 }
 
-function normalizeOptions(value: unknown): string[] {
+function normalizeOptions(value: unknown, strict = false): string[] {
   let candidates: unknown[];
   if (Array.isArray(value)) {
     candidates = value;
@@ -79,6 +96,16 @@ function normalizeOptions(value: unknown): string[] {
       ? String(option)
       : "";
   });
+  if (strict) {
+    const unique = new Set<string>();
+    return options.filter((option) => {
+      if (!option) return false;
+      const key = option.toLowerCase();
+      if (unique.has(key)) return false;
+      unique.add(key);
+      return true;
+    }).slice(0, 4);
+  }
   const normalized = options.filter(Boolean).slice(0, 4);
   while (normalized.length < 4) {
     normalized.push(`Option ${String.fromCharCode(65 + normalized.length)}`);
@@ -93,6 +120,33 @@ function normalizeOptions(value: unknown): string[] {
     unique.add(candidate.toLowerCase());
     return candidate;
   });
+}
+
+function normalizeIndexArray(value: unknown, length: number): number[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(
+    value.filter(
+      (index): index is number =>
+        typeof index === "number" &&
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < length
+    )
+  )].sort((left, right) => left - right);
+}
+
+function normalizeIndexSequence(value: unknown, length: number): number[] {
+  if (!Array.isArray(value) || value.length !== length) return [];
+  const sequence = value.filter(
+    (index): index is number =>
+      typeof index === "number" &&
+      Number.isInteger(index) &&
+      index >= 0 &&
+      index < length
+  );
+  return sequence.length === length && new Set(sequence).size === length
+    ? sequence
+    : [];
 }
 
 function normalizeAnswerIndex(
@@ -178,8 +232,9 @@ function normalizeHints(value: unknown): string[] {
 export function normalizeQuizQuestions(
   value: unknown,
   nodeId: string,
-  defaults: { codingLanguage?: string } = {}
+  defaults: { codingLanguage?: string; strict?: boolean } = {}
 ): QuizQuestion[] {
+  const strict = defaults.strict ?? false;
   const rawQuestions = Array.isArray(value)
     ? value
     : value && typeof value === "object"
@@ -203,10 +258,21 @@ export function normalizeQuizQuestions(
 
     const item = rawQuestion as Record<string, unknown>;
     const rawPrompt = getString(item, "prompt", "question", "q", "stem");
-    const type =
+    const rawType = item.type ?? item.format ?? item.questionType;
+    const detectedType =
       getQuestionType(item) ?? (rawPrompt ? "open_ended" : null);
+    const type =
+      detectedType === "diagram" &&
+      rawPrompt &&
+      !DIAGRAM_CONSTRUCTION_ACTION.test(rawPrompt)
+        ? "open_ended"
+        : detectedType;
+    if (strict && (typeof rawType !== "string" || !type || !rawPrompt)) {
+      continue;
+    }
     if (!type) continue;
     const prompt = rawPrompt ?? "Explain the key idea from this lesson.";
+    const explanation = getString(item, "explanation", "rationale");
 
     const requestedId = getString(item, "id", "questionId");
     let id = requestedId ?? `${nodeId}-question-${index + 1}`;
@@ -224,7 +290,7 @@ export function normalizeQuizQuestions(
       type,
       prompt,
       explanation:
-        getString(item, "explanation", "rationale") ??
+        explanation ??
         "Review the lesson section related to this question.",
       sourceNodeId: nodeId,
     };
@@ -236,13 +302,113 @@ export function normalizeQuizQuestions(
         ? rawDifficulty
         : "medium";
 
-    if (type === "mcq") {
-      const options = normalizeOptions(
-        item.options ?? item.choices ?? item.answers
+    if (type === "mcq" || type === "true_false" || type === "multi_select") {
+      if (type === "true_false") {
+        const answer = item.answer ?? item.correctAnswer ?? item.correct;
+        const answerIndex =
+          typeof item.answerIndex === "number" ? item.answerIndex : null;
+        const validAnswer =
+          typeof answer === "boolean" ||
+          answer === 0 ||
+          answer === 1 ||
+          (typeof answer === "string" &&
+            /^(true|false|yes|no|1|0)$/i.test(answer.trim())) ||
+          answer === undefined &&
+            (answerIndex === 0 || answerIndex === 1);
+        if (!validAnswer) continue;
+        const isTrue =
+          answer === true ||
+          answer === 1 ||
+          (answer === undefined && answerIndex === 0) ||
+          (typeof answer === "string" &&
+            /^(true|yes|1)$/i.test(answer.trim()));
+        normalized.options = ["True", "False"];
+        normalized.answerIndex = isTrue ? 0 : 1;
+      } else {
+        const options = normalizeOptions(
+          item.options ?? item.choices ?? item.answers,
+          strict
+        );
+        if (strict && options.length !== 4) continue;
+        normalized.options = options;
+        if (type === "multi_select") {
+          const rawAnswers =
+            item.answerIndices ?? item.correctIndices ?? item.correctAnswers;
+          const indices = normalizeIndexArray(rawAnswers, options.length);
+          if (indices.length < 2) continue;
+          normalized.answerIndices = indices;
+        } else {
+          const answerIndex = normalizeAnswerIndex(item, options);
+          if (answerIndex === null && strict) continue;
+          normalized.answerIndex = answerIndex ?? 0;
+        }
+      }
+    } else if (type === "matching") {
+      const rawPairs = item.matchingPairs ?? item.pairs;
+      const matchingPairs = Array.isArray(rawPairs)
+        ? rawPairs.flatMap((pair) => {
+            if (!pair || typeof pair !== "object" || Array.isArray(pair)) {
+              return [];
+            }
+            const record = pair as Record<string, unknown>;
+            const prompt = getString(record, "prompt", "left", "question");
+            const answer = getString(record, "answer", "right", "match");
+            return prompt && answer ? [{ prompt, answer }] : [];
+          })
+        : [];
+      const matchingOptions = normalizeHints(
+        item.matchingOptions ?? item.options
       );
-      const answerIndex = normalizeAnswerIndex(item, options) ?? 0;
-      normalized.options = options;
-      normalized.answerIndex = answerIndex;
+      const answers = matchingOptions.length
+        ? matchingOptions
+        : [...new Set(matchingPairs.map((pair) => pair.answer))].reverse();
+      const answerIndices = matchingPairs.map((pair) =>
+        answers.findIndex(
+          (answer) => answer.trim().toLowerCase() === pair.answer.toLowerCase()
+        )
+      );
+      const invalidMatching = strict
+        ? matchingPairs.length < 3 ||
+          new Set(matchingPairs.map((pair) => pair.prompt.toLowerCase())).size !==
+            matchingPairs.length ||
+          new Set(matchingPairs.map((pair) => pair.answer.toLowerCase())).size !==
+            matchingPairs.length ||
+          answers.length < 3 ||
+          new Set(answers.map((answer) => answer.toLowerCase())).size !==
+            answers.length ||
+          answerIndices.some((index) => index < 0)
+        : matchingPairs.length < 2 ||
+          answers.length < 2 ||
+          answerIndices.some((index) => index < 0);
+      if (invalidMatching) {
+        continue;
+      }
+      normalized.matchingPairs = matchingPairs;
+      normalized.matchingOptions = answers;
+      normalized.matchingAnswerIndices = answerIndices;
+    } else if (type === "ordering") {
+      const rawItems = item.orderItems ?? item.items;
+      const orderItems = Array.isArray(rawItems)
+        ? rawItems
+            .filter((entry): entry is string => typeof entry === "string")
+            .map((entry) => normalizeMathMarkdown(entry).trim())
+            .filter(Boolean)
+        : [];
+      const correctOrder = normalizeIndexSequence(
+        item.correctOrder ?? item.answerOrder,
+        orderItems.length
+      );
+      if (
+        orderItems.length < 3 ||
+        (strict &&
+          new Set(orderItems.map((entry) => entry.toLowerCase())).size !==
+            orderItems.length) ||
+        correctOrder.length !== orderItems.length
+      ) {
+        continue;
+      }
+      normalized.orderItems = orderItems;
+      normalized.correctOrder = correctOrder;
     } else {
       const referenceAnswer = getString(
         item,
@@ -253,20 +419,24 @@ export function normalizeQuizQuestions(
         "modelAnswer",
         "solution",
         "answer",
-        "explanation"
+        ...(strict ? [] : ["explanation"])
       );
+      const rubric = getString(item, "rubric", "gradingCriteria");
+      if (strict && !referenceAnswer) continue;
       normalized.referenceAnswer =
         referenceAnswer ?? `A correct response should address: ${prompt}`;
       const expectedKeyPoints = normalizeHints(item.expectedKeyPoints).join("; ");
       normalized.rubric =
-        getString(item, "rubric", "gradingCriteria") ??
+        rubric ??
         (expectedKeyPoints ||
           "Assess accuracy, completeness, and whether the response addresses the prompt.");
       if (type === "coding") {
-        normalized.language =
+        const language =
           getString(item, "language", "programmingLanguage") ??
           defaults.codingLanguage ??
-          "auto";
+          (strict ? undefined : "auto");
+        if (!language && strict) continue;
+        normalized.language = language ?? "auto";
         normalized.starterCode =
           (getString(item, "starterCode", "codeTemplate", "template") ?? "")
             .replace(/\\r\\n/g, "\n")
@@ -278,6 +448,11 @@ export function normalizeQuizQuestions(
         normalized.hints = normalizeHints(item.hints);
       }
     }
+    const diagram = getString(item, "diagram", "visualDiagram");
+    normalized.diagram = diagram
+      ?.replace(/^```(?:mermaid)?\s*/i, "")
+      .replace(/```$/g, "")
+      .trim() || undefined;
 
     questions.push(normalized);
   }
@@ -286,4 +461,52 @@ export function normalizeQuizQuestions(
     throw new Error("Quiz response contained no valid questions. Please retry.");
   }
   return questions;
+}
+
+export function gradeObjectiveQuizAnswer(
+  question: QuizQuestion,
+  answer: QuizAnswer | undefined
+): number | null {
+  if (question.type === "mcq" || question.type === "true_false") {
+    return typeof answer === "number"
+      ? Number(answer === question.answerIndex)
+      : null;
+  }
+  if (question.type === "multi_select") {
+    if (!Array.isArray(answer) || !question.answerIndices?.length) return null;
+    const correct = new Set(question.answerIndices);
+    const selected = new Set(answer);
+    const correctSelections = [...selected].filter((value) =>
+      correct.has(value)
+    ).length;
+    const incorrectSelections = [...selected].filter(
+      (value) => !correct.has(value)
+    ).length;
+    return Math.max(
+      0,
+      (correctSelections - incorrectSelections) / correct.size
+    );
+  }
+  if (question.type === "matching") {
+    if (
+      !Array.isArray(answer) ||
+      answer.length !== question.matchingAnswerIndices?.length
+    ) {
+      return null;
+    }
+    const correct = question.matchingAnswerIndices.filter(
+      (expected, index) => answer[index] === expected
+    ).length;
+    return correct / question.matchingAnswerIndices.length;
+  }
+  if (question.type === "ordering") {
+    if (!Array.isArray(answer) || answer.length !== question.correctOrder?.length) {
+      return null;
+    }
+    const correct = question.correctOrder.filter(
+      (expected, index) => answer[index] === expected
+    ).length;
+    return correct / question.correctOrder.length;
+  }
+  return null;
 }

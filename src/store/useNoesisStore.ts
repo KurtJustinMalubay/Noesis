@@ -19,6 +19,7 @@ import {
   listWorkspaces,
   permanentlyDeleteWorkspace as permanentlyDeleteWorkspaceRecord,
   restoreWorkspace as restoreWorkspaceRecord,
+  setWorkspacePinned as setWorkspacePinnedRecord,
   updateWorkspaceLayoutMode,
   type WorkspaceProgressSummary,
 } from "../db/repositories/workspaceRepo";
@@ -64,6 +65,7 @@ import {
   hydrateNodeContent,
 } from "../ai/curriculumService";
 import { serializeLessonGeneration } from "../ai/lessonGenerationQueue";
+import { gradeObjectiveQuizAnswer } from "../ai/diagnosticQuiz";
 import {
   generateNodeQuiz,
   gradeSubjectiveBatch,
@@ -73,6 +75,7 @@ import {
 import {
   getNodeQuiz,
   hasNodeQuiz,
+  appendNodeQuizQuestions,
   resetNodeQuizAttempt,
   saveNodeQuiz,
   saveNodeQuizDraft,
@@ -109,7 +112,8 @@ export type ActiveModal =
   | "diagnostic"
   | "completion"
   | "new_workspace"
-  | "profile";
+  | "profile"
+  | "privacy";
 
 interface GraphSnapshot {
   workspaceId: string;
@@ -145,6 +149,38 @@ function areFlashcardsEnabled(): boolean {
   return usePluginStore
     .getState()
     .enabledPluginIds.includes(FLASHCARDS_PLUGIN_ID);
+}
+
+function areQuizAnswersEqual(
+  left: QuizAnswer | undefined,
+  right: QuizAnswer | undefined
+): boolean {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => value === right[index])
+    );
+  }
+  return left === right;
+}
+
+function discardStaleQuizDraftResults(draft: QuizDraft): QuizDraft {
+  if (!draft.results || !draft.gradingAnswers) return draft;
+  const results = draft.results.filter((result) => {
+    const answer = draft.answers[result.id];
+    const gradedAnswer = draft.gradingAnswers?.[result.id];
+    if (gradedAnswer === undefined && draft.score !== undefined) {
+      return true;
+    }
+    return (
+      answer !== undefined &&
+      gradedAnswer !== undefined &&
+      areQuizAnswersEqual(answer, gradedAnswer)
+    );
+  });
+  return results.length === draft.results.length ? draft : { ...draft, results };
 }
 
 interface NoesisState {
@@ -191,6 +227,7 @@ interface NoesisState {
 
   // Actions
   initAppData: () => Promise<void>;
+  refreshWorkspaces: () => Promise<void>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
   createManualWorkspace: (title: string, rootDomain?: string) => Promise<void>;
   generateNewCurriculum: (
@@ -199,6 +236,7 @@ interface NoesisState {
   ) => Promise<boolean>;
   cancelCurriculumGeneration: () => void;
   archiveWorkspace: (workspaceId: string) => Promise<void>;
+  setWorkspacePinned: (workspaceId: string, pinned: boolean) => Promise<void>;
   restoreWorkspace: (workspaceId: string) => Promise<void>;
   permanentlyDeleteWorkspace: (workspaceId: string) => Promise<void>;
   reconcileDeletedWorkspaces: (workspaceIds: string[]) => Promise<void>;
@@ -242,7 +280,8 @@ interface NoesisState {
   cancelDiagnosticConfiguration: () => void;
   generateConfiguredDiagnostic: (
     nodeId: string,
-    config: QuizGenerationConfig
+    config: QuizGenerationConfig,
+    append?: boolean
   ) => Promise<void>;
   cancelDiagnosticGeneration: () => void;
   saveDiagnosticDraft: (nodeId: string, draft: QuizDraft) => Promise<void>;
@@ -338,6 +377,10 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     }
   },
 
+  refreshWorkspaces: async () => {
+    set({ workspaces: await listWorkspaces() });
+  },
+
   selectWorkspace: async (workspaceId: string) => {
     const workspace = get().workspaces.find(
       (item) => item.id === workspaceId && item.archived_at === null
@@ -346,6 +389,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       throw new Error("The workspace is archived or no longer available.");
     }
     const requestGeneration = ++workspaceSelectionGeneration;
+    if (get().activeWorkspaceId === workspaceId) return;
     const [
       { nodes, edges },
       dueCards,
@@ -399,6 +443,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       created_at: now,
       updated_at: now,
       archived_at: null,
+      pinned_at: null,
     };
     await createWorkspace(workspace);
     set({
@@ -521,6 +566,20 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
         });
       }
     }
+  },
+
+  setWorkspacePinned: async (workspaceId, pinned) => {
+    const pinnedAt = await setWorkspacePinnedRecord(workspaceId, pinned);
+    const update = (items: Workspace[]) =>
+      items
+        .map((item) =>
+          item.id === workspaceId ? { ...item, pinned_at: pinnedAt } : item
+        )
+        .sort((left, right) => right.updated_at - left.updated_at);
+    set({
+      workspaces: update(get().workspaces),
+      archivedWorkspaces: update(get().archivedWorkspaces),
+    });
   },
 
   restoreWorkspace: async (workspaceId) => {
@@ -1091,6 +1150,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
           hydrated.lessonMarkdown,
           hydrated.mermaidDiagram,
           JSON.stringify(hydrated.citations),
+          JSON.stringify(hydrated.quizBlueprint),
           []
         );
         const updatedNodes = get().nodes.map((n) =>
@@ -1100,6 +1160,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
                 is_hydrated: 1,
                 lesson_markdown: hydrated.lessonMarkdown,
                 mermaid_diagram: hydrated.mermaidDiagram,
+                quiz_blueprint_json: JSON.stringify(hydrated.quizBlueprint),
                 source_citations: JSON.stringify(hydrated.citations),
                 status: n.status === "unlocked" ? ("in_progress" as const) : n.status,
               }
@@ -1168,7 +1229,8 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
         nodeId,
         generated.lessonMarkdown,
         generated.mermaidDiagram || null,
-        JSON.stringify(generated.citations)
+        JSON.stringify(generated.citations),
+        JSON.stringify(generated.quizBlueprint)
       );
       set((state) => ({
         nodes: state.nodes.map((item) =>
@@ -1178,6 +1240,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
                 is_hydrated: 1,
                 lesson_markdown: generated.lessonMarkdown,
                 mermaid_diagram: generated.mermaidDiagram || null,
+                quiz_blueprint_json: JSON.stringify(generated.quizBlueprint),
                 source_citations: JSON.stringify(generated.citations),
               }
             : item
@@ -1405,10 +1468,13 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
 
   generateConfiguredDiagnostic: async (
     nodeId: string,
-    config: QuizGenerationConfig
+    config: QuizGenerationConfig,
+    append = false
   ) => {
     const node = get().nodes.find((n) => n.id === nodeId);
     if (!node || get().isLoadingDiagnostic) return;
+    const previousQuestions = append ? get().diagnosticQuestions : [];
+    const previousDraft = append ? get().diagnosticDraft : null;
     const controller = new AbortController();
     set({
       isLoadingDiagnostic: true,
@@ -1418,11 +1484,28 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       diagnosticAbortController: controller,
     });
     try {
-      const questions = await generateNodeQuiz(node, config, (progress) =>
-        set({ diagnosticProgress: progress }),
-        controller.signal
+      const additions = await generateNodeQuiz(
+        node,
+        config,
+        (progress) => set({ diagnosticProgress: progress }),
+        controller.signal,
+        previousQuestions
       );
-      await saveNodeQuiz(nodeId, questions, config);
+      const questions = [...previousQuestions, ...additions];
+      const draft: QuizDraft = append && previousDraft
+        ? {
+            ...previousDraft,
+            currentQuestionIndex: previousQuestions.length,
+            results: undefined,
+            gradingAnswers: undefined,
+            score: undefined,
+          }
+        : { answers: {}, currentQuestionIndex: 0 };
+      if (append && previousDraft) {
+        await appendNodeQuizQuestions(nodeId, questions, config, draft);
+      } else {
+        await saveNodeQuiz(nodeId, questions, config);
+      }
       const quizNodeIds = new Set(get().quizNodeIds);
       quizNodeIds.add(nodeId);
       const checkedQuizNodeIds = new Set(get().checkedQuizNodeIds);
@@ -1430,7 +1513,7 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       set({
         diagnosticQuestions: questions,
         diagnosticConfig: config,
-        diagnosticDraft: { answers: {}, currentQuestionIndex: 0 },
+        diagnosticDraft: draft,
         diagnosticScore: null,
         quizNodeIds,
         checkedQuizNodeIds,
@@ -1463,8 +1546,9 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     get().diagnosticAbortController?.abort(),
 
   saveDiagnosticDraft: async (nodeId, draft) => {
-    await saveNodeQuizDraft(nodeId, draft);
-    set({ diagnosticDraft: draft });
+    const safeDraft = discardStaleQuizDraftResults(draft);
+    await saveNodeQuizDraft(nodeId, safeDraft);
+    set({ diagnosticDraft: safeDraft });
   },
 
   resetDiagnosticAttempt: async (nodeId) => {
@@ -1484,15 +1568,33 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     set({ isSubmittingDiagnostic: true, diagnosticError: null });
     try {
       const subjectiveItems: SubjectiveQuizItem[] = [];
-      let totalScore = 0;
+      const objectiveResults: QuizGradingResult[] = [];
       for (const question of questions) {
         const answer = answers[question.id];
-        if (question.type === "mcq") {
-          totalScore += answer === question.answerIndex ? 1 : 0;
+        const objectiveScore = gradeObjectiveQuizAnswer(question, answer);
+        if (objectiveScore !== null) {
+          objectiveResults.push({
+            id: question.id,
+            score: objectiveScore,
+            passed: objectiveScore >= 0.7,
+            feedback:
+              objectiveScore === 1
+                ? "Correct."
+                : "Review the correct response and explanation.",
+            optimalSolution: "",
+          });
           continue;
         }
         if (typeof answer !== "string" || !answer.trim()) {
           throw new Error("Answer every question before submitting.");
+        }
+        if (
+          question.type !== "fill_blank" &&
+          question.type !== "open_ended" &&
+          question.type !== "diagram" &&
+          question.type !== "coding"
+        ) {
+          throw new Error(`Unsupported question type: ${question.type}`);
         }
         subjectiveItems.push({
           id: question.id,
@@ -1506,19 +1608,66 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
         });
       }
 
-      const results = await gradeSubjectiveBatch(subjectiveItems);
-      const resultById = new Map(results.map((result) => [result.id, result]));
+      const savedDraft = get().diagnosticDraft;
+      const savedResultById = new Map(
+        (savedDraft.results ?? []).map((result) => [result.id, result])
+      );
+      const previouslyGraded = subjectiveItems.flatMap((item) => {
+        const result = savedResultById.get(item.id);
+        return result && savedDraft.gradingAnswers?.[item.id] === item.answer
+          ? [result]
+          : [];
+      });
+      const combineResults = (subjectiveResults: QuizGradingResult[]) => {
+        const resultById = new Map(
+          [...objectiveResults, ...subjectiveResults].map((result) => [
+            result.id,
+            result,
+          ])
+        );
+        return questions.flatMap((question) => {
+          const result = resultById.get(question.id);
+          return result ? [result] : [];
+        });
+      };
+      const persistProgress = async (
+        subjectiveResults: QuizGradingResult[]
+      ) => {
+        const draft = discardStaleQuizDraftResults({
+          ...get().diagnosticDraft,
+          answers: { ...answers },
+          results: combineResults(subjectiveResults),
+          gradingAnswers: { ...answers },
+        });
+        await saveNodeQuizDraft(nodeId, draft);
+        set({ diagnosticDraft: draft });
+      };
+
+      await persistProgress(previouslyGraded);
+      const results = await gradeSubjectiveBatch(
+        subjectiveItems,
+        previouslyGraded,
+        persistProgress
+      );
+      const allResults = combineResults(results);
+      const resultById = new Map(
+        allResults.map((result) => [result.id, result])
+      );
+      let totalScore = 0;
       for (const question of questions) {
-        if (question.type !== "mcq") {
-          totalScore += resultById.get(question.id)?.score ?? 0;
+        const result = resultById.get(question.id);
+        if (!result) {
+          throw new Error(`Grading response omitted question ${question.id}.`);
         }
+        totalScore += result.score;
       }
       const score = totalScore / questions.length;
       const passed = score >= preferences.masteryPassThreshold / 100;
       const draft: QuizDraft = {
         ...get().diagnosticDraft,
-        answers,
-        results,
+        answers: { ...answers },
+        results: allResults,
+        gradingAnswers: { ...answers },
         score,
       };
       await saveNodeQuizScore(nodeId, score, draft);

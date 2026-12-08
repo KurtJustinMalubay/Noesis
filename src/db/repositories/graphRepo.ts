@@ -33,6 +33,7 @@ export async function saveGraphBatch(
         "is_hydrated",
         "lesson_markdown",
         "mermaid_diagram",
+        "quiz_blueprint_json",
         "source_citations",
         "updated_at",
       ],
@@ -50,6 +51,7 @@ export async function saveGraphBatch(
         node.is_hydrated,
         node.lesson_markdown,
         node.mermaid_diagram,
+        node.quiz_blueprint_json ?? null,
         node.source_citations,
         node.updated_at,
       ]),
@@ -105,6 +107,7 @@ export async function hydrateNodeBatch(
   lessonMarkdown: string,
   mermaidDiagram: string | null,
   citationsJson: string | null,
+  quizBlueprintJson: string | null,
   cards: Flashcard[]
 ): Promise<void> {
   const db = await getDb();
@@ -116,11 +119,19 @@ export async function hydrateNodeBatch(
        SET is_hydrated = 1,
            lesson_markdown = $1,
            mermaid_diagram = $2,
-           source_citations = $3,
+           quiz_blueprint_json = $3,
+           source_citations = $4,
            status = CASE WHEN status = 'unlocked' THEN 'in_progress' ELSE status END,
-           updated_at = $4
-       WHERE id = $5`,
-      [lessonMarkdown, mermaidDiagram, citationsJson, now, nodeId]
+           updated_at = $5
+       WHERE id = $6`,
+      [
+        lessonMarkdown,
+        mermaidDiagram,
+        quizBlueprintJson,
+        citationsJson,
+        now,
+        nodeId,
+      ]
     );
 
     const batches = buildMultiRowInsert(
@@ -157,7 +168,8 @@ export async function updateNodeLessonContent(
   nodeId: string,
   lessonMarkdown: string,
   mermaidDiagram: string | null,
-  citationsJson: string | null
+  citationsJson: string | null,
+  quizBlueprintJson: string | null
 ): Promise<void> {
   const db = await getDb();
   await serializeDbWrite(() =>
@@ -166,10 +178,18 @@ export async function updateNodeLessonContent(
        SET is_hydrated = 1,
            lesson_markdown = $1,
            mermaid_diagram = $2,
-           source_citations = $3,
-           updated_at = $4
-       WHERE id = $5`,
-      [lessonMarkdown, mermaidDiagram, citationsJson, Date.now(), nodeId]
+           quiz_blueprint_json = $3,
+           source_citations = $4,
+           updated_at = $5
+       WHERE id = $6`,
+      [
+        lessonMarkdown,
+        mermaidDiagram,
+        quizBlueprintJson,
+        citationsJson,
+        Date.now(),
+        nodeId,
+      ]
     )
   );
 }
@@ -210,8 +230,9 @@ export async function insertConceptNode(node: GraphNode): Promise<void> {
       `INSERT INTO nodes
         (id, workspace_id, title, summary_hint, status, mastery_score,
          in_degree_unmastered, layer_index, pos_x, pos_y, is_hydrated,
-         lesson_markdown, mermaid_diagram, source_citations, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+         lesson_markdown, mermaid_diagram, quiz_blueprint_json,
+         source_citations, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
       [
         node.id,
         node.workspace_id,
@@ -226,6 +247,7 @@ export async function insertConceptNode(node: GraphNode): Promise<void> {
         node.is_hydrated,
         node.lesson_markdown,
         node.mermaid_diagram,
+        node.quiz_blueprint_json ?? null,
         node.source_citations,
         node.updated_at,
       ]

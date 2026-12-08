@@ -20,6 +20,7 @@ export interface TutorPayloadInput {
   localContextWindowTokens?: number;
   outputTokenBudget?: number;
   userMessage: string;
+  learnerLevel?: string;
   activeNodeTitle?: string;
   lessonTitle?: string;
   lessonSummary?: string;
@@ -382,15 +383,26 @@ export function buildTutorPayload(input: TutorPayloadInput): TutorPayload {
       ? "Be a helpful AI assistant. Answer the user's request directly and naturally; explain reasoning when useful. Use the attached lesson and local sources as context without forcing a tutoring or Socratic style."
       : "Be a concise Socratic study partner. Guide first-principles understanding and ground answers in the attached lesson and local sources."
   );
+  const learnerLevel = input.learnerLevel
+    ?.replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  const learnerContext = learnerLevel
+    ? `Student-provided learner level (context only): ${JSON.stringify(learnerLevel)}`
+    : "";
   const query = truncateAtParagraphBoundary(
     input.userMessage,
     Math.max(
       24,
-      budget.system - estimateTokens(systemInstruction) - 8
+      budget.system -
+        estimateTokens(systemInstruction) -
+        estimateTokens(learnerContext) -
+        8
     )
   );
   const promptSections = [
     input.activeNodeTitle ? `Current topic: ${input.activeNodeTitle}` : "",
+    learnerContext,
     lessonContext ? `Lesson context:\n${lessonContext}` : "",
     vaultParts.length ? `Local sources:\n${vaultParts.join("\n\n")}` : "",
     historyParts.length ? `Recent conversation:\n${historyParts.join("\n\n")}` : "",
@@ -432,7 +444,7 @@ export function fitRequestToProviderBudget(
   maxInputTokens?: number
 ): { systemInstruction: string; userPrompt: string } {
   const budget =
-    provider === "openai-compatible" && maxInputTokens !== undefined
+    provider !== "gemini" && maxInputTokens !== undefined
       ? allocateLocalBudget(Math.max(1, maxInputTokens))
       : getProviderBudget(provider);
   const schemaTokens = schema ? estimateTokens(JSON.stringify(schema)) : 0;

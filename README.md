@@ -1,4 +1,4 @@
-# Noesis v1.0.0
+# Noesis v1.6.0
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
@@ -17,13 +17,21 @@ full-text search index are stored locally in SQLite with FTS5.
   app navigation and app-matched dark mode.
 - **Local Document Vault:** Import PDF, Markdown, and TXT notes, index them
   locally with SQLite FTS5, and search them with debounced filtering.
-- **AI lessons and worked examples:** Generate structured lessons with KaTeX
+- **AI lessons and worked examples:** Generate focused lessons with KaTeX
   math and Mermaid diagrams, then append scenario-driven examples using
-  diagrams, math, code, trace tables, or analogies.
-- **Multi-modal assessments:** Practice with multiple-choice, open-ended, and
-  coding questions, with configurable difficulty and mastery progression.
+  diagrams, math, code, trace tables, or analogies. Lesson generation requests
+  Markdown directly rather than serializing lesson text inside JSON; legacy
+  JSON responses are still accepted.
+- **AI tutor and learner profile:** Personalize lessons, quizzes, and tutoring
+  to a learner's self-selected level, and ask questions in the context of
+  study material.
+- **Multi-modal assessments:** Practice with choice, matching, ordering,
+  fill-in, open-ended, coding, and diagram questions, with configurable
+  difficulty, saved drafts, and mastery progression.
 - **SM-2 Review Queue:** Schedule flashcard reviews to reinforce long-term
   recall.
+- **Study calendar and speech:** Plan study sessions and reminders, and listen
+  to lessons using system voices or optional locally downloaded Kokoro voices.
 - **Recoverable Archive:** Move whole workspaces out of Recent or archive
   individual concepts within a workspace; restore them later or permanently
   delete them from their archive.
@@ -31,6 +39,28 @@ full-text search index are stored locally in SQLite with FTS5.
   server such as Ollama, LM Studio, or Foundry Local.
 - **Themes and reading controls:** Choose Dark or Light palettes, fonts, and
   lesson depth.
+
+## Data, credentials, and backups
+
+The app shows a draft Terms & Privacy disclosure on first launch; it remains
+available in **Settings → Terms & Privacy**. The disclosure is not a finalized
+legal policy and needs owner/contact, age/guardian, jurisdiction, and
+retention/deletion details plus legal review before public release.
+
+On Windows, saved AI credentials are migrated to Windows Credential Manager.
+Noesis verifies the migration before removing the old local settings values. If
+the secure store is unavailable, the old values are kept and AI requests using
+them are blocked until they can be saved securely.
+
+Use **Settings → Vault & Data → Create backup** to export study data and local
+preferences. The archive includes the SQLite database (including extracted
+vault text, search data, boards, quizzes, and study progress) and selected
+app-local settings. It excludes AI credentials and device-specific privacy
+acknowledgement. Original imported file bytes are not retained by Noesis, so
+backups contain extracted text rather than the original PDFs. Backup archives
+are not encrypted; store them somewhere private. Restore verifies archive and
+database integrity, then restarts the app; the previous database is retained
+in the app data folder as a recovery copy.
 
 ## Technology
 
@@ -45,6 +75,13 @@ Mermaid, and CodeMirror.
 - An AI provider configured in Noesis Settings. Local OpenAI-compatible
   servers can be used without an API key; start the server locally and select
   its base URL and model in Settings.
+- OpenCode can be connected as an experimental text-only provider by starting
+  `opencode serve` and selecting OpenCode Server in Settings. Fetch available
+  models there and select one, or leave the model set to OpenCode's server
+  default. Noesis uses OpenCode's default agent (its instructions may influence
+  educational answers), denies all session tools, and deletes its temporary
+  session after each request. Responses arrive after the session finishes;
+  OpenCode does not enforce Noesis's suggested output-token cap.
 
 Windows Smart App Control may warn when launching an unsigned local Tauri
 build. Only run builds you created from source you trust; follow your
@@ -57,6 +94,10 @@ to bypass a warning.
 npm install
 npm run tauri dev
 ```
+
+The Rust build cache is retained between Tauri dev runs, so Cargo can reuse
+compiled dependencies and rebuild only what changed. To remove the cache
+manually, run `npm run tauri clean`; the next Rust build will take longer.
 
 In the app, open **Settings → AI & Speed** to configure Gemini or a local
 OpenAI-compatible endpoint. Local model discovery can populate the model
@@ -109,8 +150,12 @@ optional Windows App Certification Kit is deprecated.
 ## Verification
 
 ```powershell
-npx tsc --noEmit
-npm test
 npm run build
-cargo check --manifest-path src-tauri/Cargo.toml
+npm test
+npm run test:excalidraw
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 ```
+
+`npm test` runs the JavaScript regression suite and Rust tests. The standalone
+Excalidraw test covers interaction helpers not included in that script.

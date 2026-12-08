@@ -4,12 +4,15 @@ import {
   AlertTriangle,
   Check,
   GitBranch,
+  LoaderCircle,
+  Pin,
   Plus,
   Shapes,
   X,
 } from "lucide-react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type {
+  ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
   ExcalidrawProps,
 } from "@excalidraw/excalidraw/types";
@@ -17,13 +20,16 @@ import "@excalidraw/excalidraw/index.css";
 import {
   createPluginBoard,
   listPluginBoards,
-  markPluginBoardOpened,
   savePluginBoardScene,
+  setPluginBoardPinned,
   type PluginBoard,
 } from "../db/repositories/pluginBoardRepo";
 import { EXCALIDRAW_PLUGIN_ID } from "../plugins/registry";
 import type { AppearanceMode } from "../ai/keyStore";
 import type { GraphNode } from "../types/domain";
+import { handleExcalidrawTrackpadZoom } from "../utils/excalidrawTrackpadZoom";
+import { SidebarRecentList } from "./SidebarRecentList";
+import { SidebarRecentRow } from "./SidebarRecentRow";
 
 interface ExcalidrawWorkspaceProps {
   workspaceId: string;
@@ -99,15 +105,23 @@ export function ExcalidrawWorkspace({
   const [boardsLoaded, setBoardsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sceneError, setSceneError] = useState<string | null>(null);
+  const [isRecentBoardsCollapsed, setIsRecentBoardsCollapsed] =
+    useState(false);
+  const [updatingPinnedBoardId, setUpdatingPinnedBoardId] = useState<
+    string | null
+  >(null);
   const pendingSceneRef = useRef<{
     boardId: string;
     sceneJson: string;
+    updatedAt: number;
+    contentChanged: boolean;
   } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const initialFollowAppliedRef = useRef(false);
   const lastFollowedNodeIdRef = useRef<string | null>(selectedNode?.id ?? null);
   const handledBoardRequestRef = useRef<number | null>(null);
   const handledCreateBoardRequestRef = useRef(0);
+  const excalidrawAPIRef = useRef<ExcalidrawImperativeAPI | null>(null);
 
   const activeBoard =
     boards.find((board) => board.id === activeBoardId) ?? null;
@@ -118,7 +132,7 @@ export function ExcalidrawWorkspace({
     } catch {
       return null;
     }
-  }, [activeBoard]);
+  }, [activeBoard?.id, activeBoard?.scene_json]);
 
   const savePendingScene = () => {
     const pending = pendingSceneRef.current;
@@ -128,18 +142,65 @@ export function ExcalidrawWorkspace({
     }
     pendingSceneRef.current = null;
     if (!pending) return;
-    void savePluginBoardScene(pending.boardId, pending.sceneJson).catch(
-      (error) => onToast(`Could not save board: ${errorMessage(error)}`)
-    );
+    void savePluginBoardScene(
+      pending.boardId,
+      pending.sceneJson,
+      pending.updatedAt,
+      pending.contentChanged
+    )
+      .then(() =>
+        setBoards((items) =>
+          items
+            .map((item) =>
+              item.id === pending.boardId
+                ? {
+                    ...item,
+                    scene_json: pending.sceneJson,
+                    updated_at: pending.contentChanged
+                      ? pending.updatedAt
+                      : item.updated_at,
+                  }
+                : item
+            )
+            .sort(
+              (left, right) =>
+                right.updated_at - left.updated_at ||
+                right.created_at - left.created_at
+            )
+        )
+      )
+      .catch((error) =>
+        onToast(`Could not save board: ${errorMessage(error)}`)
+      );
   };
 
   const activateBoard = (board: PluginBoard) => {
     savePendingScene();
     setActiveBoardId(board.id);
     setSceneError(null);
-    void markPluginBoardOpened(board.id).catch((error) =>
-      onToast(`Could not update board activity: ${errorMessage(error)}`)
-    );
+  };
+
+  const toggleBoardPin = async (board: PluginBoard, pinned: boolean) => {
+    if (updatingPinnedBoardId) return;
+    setUpdatingPinnedBoardId(board.id);
+    try {
+      const pinnedAt = await setPluginBoardPinned(board.id, pinned);
+      setBoards((items) =>
+        items.map((item) =>
+          item.id === board.id ? { ...item, pinned_at: pinnedAt } : item
+        )
+      );
+      onToast(
+        pinned
+          ? `Pinned "${board.title}".`
+          : `Unpinned "${board.title}".`
+      );
+    } catch (error) {
+      console.error("Unable to update pinned Excalidraw board.", error);
+      onToast(`Couldn't update the pinned board: ${errorMessage(error)}`);
+    } finally {
+      setUpdatingPinnedBoardId(null);
+    }
   };
 
   const activateBoardForNode = (nodeId: string | null) => {
@@ -213,9 +274,6 @@ export function ExcalidrawWorkspace({
         setBoards(loadedBoards);
         setActiveBoardId(board.id);
         setSceneError(null);
-        void markPluginBoardOpened(board.id).catch((error) =>
-          onToast(`Could not update board activity: ${errorMessage(error)}`)
-        );
         onBoardRequestHandled(openBoardRequest.requestId);
       })
       .catch((error) => {
@@ -243,8 +301,13 @@ export function ExcalidrawWorkspace({
         window.clearTimeout(saveTimerRef.current);
       }
       if (pending) {
-        void savePluginBoardScene(pending.boardId, pending.sceneJson).catch(
-          (error) => onToast(`Could not save board: ${errorMessage(error)}`)
+        void savePluginBoardScene(
+          pending.boardId,
+          pending.sceneJson,
+          pending.updatedAt,
+          pending.contentChanged
+        ).catch((error) =>
+          onToast(`Could not save board: ${errorMessage(error)}`)
         );
       }
     },
@@ -281,9 +344,6 @@ export function ExcalidrawWorkspace({
       }
       setActiveBoardId(createdBoard.id);
       setSceneError(null);
-      void markPluginBoardOpened(createdBoard.id).catch((error) =>
-        onToast(`Could not update board activity: ${errorMessage(error)}`)
-      );
     } catch (error) {
       onToast(`Could not create board: ${errorMessage(error)}`);
     }
@@ -311,6 +371,19 @@ export function ExcalidrawWorkspace({
     appState: Parameters<NonNullable<ExcalidrawProps["onChange"]>>[1],
     files: Parameters<NonNullable<ExcalidrawProps["onChange"]>>[2]
   ) => {
+    const updatedAt = Date.now();
+    const savedBoard = boards.find((board) => board.id === boardId);
+    let contentChanged = true;
+    if (savedBoard) {
+      try {
+        const savedScene = parseScene(savedBoard.scene_json);
+        contentChanged =
+          JSON.stringify(savedScene.elements) !== JSON.stringify(elements) ||
+          JSON.stringify(savedScene.files ?? {}) !== JSON.stringify(files);
+      } catch {
+        contentChanged = true;
+      }
+    }
     const sceneJson = JSON.stringify({
       elements,
       appState: {
@@ -322,14 +395,19 @@ export function ExcalidrawWorkspace({
       },
       files,
     });
-    pendingSceneRef.current = { boardId, sceneJson };
+    pendingSceneRef.current = {
+      boardId,
+      sceneJson,
+      updatedAt,
+      contentChanged,
+    };
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
     }
     saveTimerRef.current = window.setTimeout(savePendingScene, 500);
   };
 
-  const nodeBoards = boards.filter((board) => board.node_id !== null);
+  const workspaceBoards = boards;
   const normalizedBoardSearch = boardSearchQuery.trim().toLocaleLowerCase();
   const [isNewBoardModalOpen, setIsNewBoardModalOpen] = useState(false);
   const [newBoardNodeId, setNewBoardNodeId] = useState<string>(
@@ -368,7 +446,55 @@ export function ExcalidrawWorkspace({
     `${board.title} ${board.node_title ?? ""}`
       .toLocaleLowerCase()
       .includes(normalizedBoardSearch);
-  const visibleNodeBoards = nodeBoards.filter(matchesBoardSearch);
+  const visibleBoards = workspaceBoards.filter(matchesBoardSearch);
+  const pinnedBoards = visibleBoards
+    .filter((board) => board.pinned_at !== null)
+    .sort(
+      (left, right) =>
+        (right.pinned_at ?? 0) - (left.pinned_at ?? 0) ||
+        right.updated_at - left.updated_at
+    );
+  const recentBoards = visibleBoards
+    .filter((board) => board.pinned_at === null)
+    .sort(
+      (left, right) =>
+        right.updated_at - left.updated_at ||
+        right.created_at - left.created_at
+    );
+  const renderBoardRow = (board: PluginBoard) => {
+    const subtitle =
+      board.node_title ??
+      (board.node_id === null ? "Workspace board" : "Deleted concept");
+    const isPinned = board.pinned_at !== null;
+    return (
+      <SidebarRecentRow
+        title={board.title}
+        subtitle={subtitle}
+        active={board.id === activeBoardId}
+        collapsed={sidebarCollapsed}
+        pinned={isPinned}
+        onSelect={() => activateBoard(board)}
+        actions={
+          <button
+            type="button"
+            disabled={updatingPinnedBoardId !== null}
+            onClick={() => void toggleBoardPin(board, !isPinned)}
+            title={isPinned ? "Unpin board" : "Pin board"}
+            aria-label={`${isPinned ? "Unpin" : "Pin"} ${board.title}`}
+            className={`rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+              isPinned ? "opacity-100 text-[var(--color-accent)]" : ""
+            }`}
+          >
+            {updatingPinnedBoardId === board.id ? (
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Pin className="h-3.5 w-3.5" />
+            )}
+          </button>
+        }
+      />
+    );
+  };
 
   return (
     <>
@@ -398,39 +524,34 @@ export function ExcalidrawWorkspace({
                 Could not load boards: {loadError}
               </p>
             ))}
-          {!sidebarCollapsed && boardsLoaded && !loadError && nodeBoards.length === 0 && (
+          {!sidebarCollapsed &&
+            boardsLoaded &&
+            !loadError &&
+            workspaceBoards.length === 0 && (
             <p className="px-2.5 text-[11px] leading-5 text-[var(--color-muted)]">
-              Press + New board to create a concept board.
+              Press + New board to create a board.
             </p>
           )}
           {!sidebarCollapsed &&
             boardsLoaded &&
             !loadError &&
-            nodeBoards.length > 0 &&
-            visibleNodeBoards.length === 0 && (
+            workspaceBoards.length > 0 &&
+            visibleBoards.length === 0 && (
               <p className="px-2.5 py-3 text-[11px] text-[var(--color-muted)]">
-              No boards match "{boardSearchQuery.trim()}".
+                No boards match "{boardSearchQuery.trim()}".
               </p>
             )}
-          {visibleNodeBoards.length > 0 && (
-            <section>
-              {!sidebarCollapsed && (
-                <h3 className="mb-1 px-2.5 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                  Concept boards
-                </h3>
-              )}
-              {visibleNodeBoards.map((board) => (
-                <BoardButton
-                  key={board.id}
-                  board={board}
-                  active={board.id === activeBoardId}
-                  collapsed={sidebarCollapsed}
-                  onSelect={() => activateBoard(board)}
-                  subtitle={board.node_title ?? "Deleted concept"}
+              <div className="space-y-0">
+                <SidebarRecentList
+                  items={[...pinnedBoards, ...recentBoards]}
+                  getKey={(board) => board.id}
+                  isPinned={(board) => board.pinned_at !== null}
+                  sidebarCollapsed={sidebarCollapsed}
+                  recentCollapsed={isRecentBoardsCollapsed}
+                  onRecentCollapsedChange={setIsRecentBoardsCollapsed}
+                  renderItem={renderBoardRow}
                 />
-              ))}
-            </section>
-          )}
+              </div>
             </div>
           </aside>,
           sidebarPortalTarget
@@ -439,11 +560,19 @@ export function ExcalidrawWorkspace({
       <div
         className="excalidraw-workspace flex h-full min-h-0 min-w-0 flex-1 bg-[var(--color-panel)]"
       >
-        <div className="relative h-full min-h-0 min-w-0 w-full flex-1">
+        <div
+          className="relative h-full min-h-0 min-w-0 w-full flex-1"
+          onWheelCapture={(event) =>
+            handleExcalidrawTrackpadZoom(event, excalidrawAPIRef.current)
+          }
+        >
           {activeBoard && initialData ? (
             <Excalidraw
               key={activeBoard.id}
               initialData={initialData}
+              excalidrawAPI={(api) => {
+                excalidrawAPIRef.current = api;
+              }}
               theme={appearanceMode}
               onChange={(elements, appState, files) =>
                 handleSceneChange(
@@ -592,56 +721,6 @@ export function ExcalidrawWorkspace({
         </div>
       )}
     </>
-  );
-}
-
-function BoardButton({
-  board,
-  active,
-  collapsed,
-  onSelect,
-  subtitle,
-}: {
-  board: PluginBoard;
-  active: boolean;
-  collapsed: boolean;
-  onSelect: () => void;
-  subtitle?: string;
-}) {
-  const Icon = GitBranch;
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      title={subtitle ? `${board.title} · ${subtitle}` : board.title}
-      aria-label={subtitle ? `${board.title}, ${subtitle}` : board.title}
-      aria-current={active ? "page" : undefined}
-      className={`mb-0.5 flex items-start rounded-lg text-left transition-colors ${
-        collapsed
-          ? "mx-auto h-10 w-10 items-center justify-center px-0"
-          : "w-full gap-2 px-2.5 py-2"
-      } ${
-        active
-          ? "bg-[var(--color-selected)] text-[var(--color-ink)]"
-          : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-      }`}
-    >
-      <Icon
-        className={`h-3.5 w-3.5 shrink-0 text-[var(--color-muted)] ${
-          collapsed ? "" : "mt-0.5"
-        }`}
-      />
-      <span className={collapsed ? "sr-only" : "min-w-0 flex-1"}>
-        <span className="block truncate text-[11px] font-medium">
-          {board.title}
-        </span>
-        {subtitle && (
-          <span className="mt-0.5 block truncate text-[9px] text-[var(--color-muted)]">
-            {subtitle}
-          </span>
-        )}
-      </span>
-    </button>
   );
 }
 

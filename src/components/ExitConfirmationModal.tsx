@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LoaderCircle, LogOut } from "lucide-react";
+import { DoorOpen, LoaderCircle, X } from "lucide-react";
 
 interface ExitConfirmationModalProps {
   onCancel: () => void;
@@ -75,7 +75,7 @@ export function ExitConfirmationModal({
 
   return createPortal(
     <div
-      className="exit-confirmation-backdrop fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+      className="exit-confirmation-backdrop fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
       onClick={(event) => {
         if (event.target === event.currentTarget && !isExitingRef.current) {
           onCancelRef.current();
@@ -89,28 +89,41 @@ export function ExitConfirmationModal({
         aria-modal="true"
         aria-labelledby="exit-confirmation-title"
         aria-describedby="exit-confirmation-description"
-        className="exit-confirmation-panel w-full max-w-[360px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)] shadow-[0_24px_80px_rgba(0,0,0,0.28)]"
+        className="exit-confirmation-panel relative w-full max-w-[360px] rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 text-[var(--color-ink)] shadow-[0_24px_64px_-12px_rgba(15,23,42,0.3)]"
       >
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-            <LogOut className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 pt-0.5">
-            <h2
-              id="exit-confirmation-title"
-              className="text-sm font-semibold tracking-tight"
-            >
-              Exit Noesis?
-            </h2>
-            <p
-              id="exit-confirmation-description"
-              className="mt-1 text-xs leading-5 text-[var(--text-secondary)]"
-            >
-              You'll lose unsaved changes. Active generation or imports will
-              stop.
-            </p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <DoorOpen className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 pt-0.5">
+              <h2
+                id="exit-confirmation-title"
+                className="text-sm font-semibold tracking-tight text-[var(--color-ink)]"
+              >
+                Are you sure you want to leave?
+              </h2>
+              <p
+                id="exit-confirmation-description"
+                className="mt-1 text-xs leading-5 text-[var(--color-muted)]"
+              >
+                Unsaved changes or active generation will stop.
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isExitingRef.current) onCancelRef.current();
+            }}
+            disabled={isExiting}
+            aria-label="Close exit dialog"
+            className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
+
         <div className="mt-5 flex items-center justify-end gap-2">
           <button
             ref={cancelButtonRef}
@@ -119,7 +132,7 @@ export function ExitConfirmationModal({
               if (!isExitingRef.current) onCancelRef.current();
             }}
             disabled={isExiting}
-            className="min-h-10 rounded-lg border border-[var(--border-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:opacity-50"
+            className="min-h-9 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
           >
             Cancel
           </button>
@@ -127,12 +140,15 @@ export function ExitConfirmationModal({
             type="button"
             onClick={() => void confirmExit()}
             disabled={isExiting}
-            className="inline-flex min-h-10 min-w-[104px] items-center justify-center gap-1.5 rounded-lg bg-rose-700 px-4 text-xs font-semibold text-white transition hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-wait disabled:opacity-70"
+            className="inline-flex min-h-9 min-w-[92px] items-center justify-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-4 text-xs font-semibold text-white transition hover:brightness-110 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:cursor-wait disabled:opacity-70"
           >
             {isExiting && (
-              <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoaderCircle
+                className="h-3.5 w-3.5 animate-spin"
+                aria-hidden="true"
+              />
             )}
-            {isExiting ? "Exiting…" : "Exit app"}
+            <span>{isExiting ? "Exiting…" : "Exit"}</span>
           </button>
         </div>
       </div>

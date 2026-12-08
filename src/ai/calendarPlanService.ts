@@ -108,8 +108,9 @@ export async function generateCalendarStudyPlan({
 }: GenerateCalendarStudyPlanOptions): Promise<ParsedStudyPlan> {
   const settings = loadAiSettings();
   const isLocalModel =
-    settings.provider === "openai-compatible" &&
-    isLocalAiEndpoint(settings.localBaseUrl);
+    (settings.provider === "openai-compatible" &&
+      isLocalAiEndpoint(settings.localBaseUrl)) ||
+    settings.provider === "opencode";
   const outputTokenBudget = isLocalModel
     ? getLocalOutputTokenBudget(Math.min(2048, settings.localMaxOutputTokens))
     : 4096;

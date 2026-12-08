@@ -55,6 +55,7 @@ assert(
 const localPayload = buildTutorPayload({
   provider: "openai-compatible",
   userMessage: "Explain Section 3 transitions.",
+  learnerLevel: "  Grade 8\n",
   activeNodeTitle: "Finite Automata",
   lessonTitle: "Finite Automata",
   lessonSummary: "Transition systems for regular languages.",
@@ -74,8 +75,11 @@ const localPayload = buildTutorPayload({
 });
 assert(
   localPayload.totalTokens <= getProviderBudget("openai-compatible").total &&
-    localPayload.savedPercent > 0,
-  "Tutor payload telemetry should report bounded, reduced context"
+    localPayload.savedPercent > 0 &&
+    localPayload.userPrompt.includes(
+      'Student-provided learner level (context only): "Grade 8"'
+    ),
+  "Tutor payload should include sanitized learner context while reporting bounded, reduced context"
 );
 const assistantPayload = buildTutorPayload({
   provider: "openai-compatible",

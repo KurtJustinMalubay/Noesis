@@ -6,6 +6,10 @@ import {
   loadUserPreferences,
   saveAiSettings,
 } from "../src/ai/keyStore.ts";
+import {
+  formatLearnerLevelContext,
+  getLearnerLevelPreference,
+} from "../src/ai/learnerProfile.ts";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
@@ -24,6 +28,10 @@ storedPreferences = null;
 assert(
   loadUserPreferences().showAppTutorial === false,
   "new users should not be forced into the startup guide"
+);
+assert(
+  loadUserPreferences().privacyAcknowledged === false,
+  "new users should see the privacy notice on the first launch"
 );
 assert(
   loadUserPreferences().reduceMotion === DEFAULT_PREFERENCES.reduceMotion,
@@ -56,8 +64,8 @@ assert(
 );
 assert(
   darkPreferences.fontFamily === "editorial" &&
-    darkPreferences.readingScale === "comfortable",
-  "persisted font family and reading scale should load"
+    darkPreferences.readingScale === 110,
+  "legacy comfortable reading scale should migrate to 110 percent"
 );
 
 storedPreferences = JSON.stringify({
@@ -136,6 +144,53 @@ assert(
   loadAiSettings().provider === "gemini",
   "Gemini must remain the default AI provider"
 );
+assert(
+  loadAiSettings().lessonDepth === "quick",
+  "new users should get the lightweight lesson generation mode"
+);
+aiStorage.set(
+  "noesis.ai.settings.v1",
+  JSON.stringify({ lessonDepth: "concise" })
+);
+assert(
+  loadAiSettings().lessonDepth === "quick",
+  "legacy concise lesson settings should map to quick mode"
+);
+aiStorage.set(
+  "noesis.ai.settings.v1",
+  JSON.stringify({ lessonDepth: "comprehensive" })
+);
+assert(
+  loadAiSettings().lessonDepth === "detailed",
+  "legacy comprehensive lesson settings should map to detailed mode"
+);
+aiStorage.set(
+  "noesis.ai.settings.v1",
+  JSON.stringify({ lessonDepth: "standard" })
+);
+assert(
+  loadAiSettings().lessonDepth === "standard",
+  "existing standard lesson settings should remain unchanged"
+);
+
+aiStorage.set(
+  "noesis.preferences.v1",
+  JSON.stringify({ profileLearningLevel: "  Grade 11\n  " })
+);
+assert(
+  getLearnerLevelPreference() === "Grade 11" &&
+    formatLearnerLevelContext().includes('"Grade 11"'),
+  "learner level should be normalized and available as concise generation context"
+);
+aiStorage.set(
+  "noesis.preferences.v1",
+  JSON.stringify({ profileLearningLevel: "x".repeat(200) })
+);
+assert(
+  getLearnerLevelPreference().length === 80,
+  "learner level should be capped to prevent oversized profile context"
+);
+aiStorage.set("noesis.preferences.v1", JSON.stringify({}));
 
 aiStorage.set(
   "noesis.ai.settings.v1",
@@ -154,7 +209,7 @@ assert(
   "legacy local AI settings should migrate to the Ollama preset with fast/synthesis models"
 );
 
-saveAiSettings({
+await saveAiSettings({
   ...migratedAi,
   openAiPreset: "openai",
   localBaseUrl: "https://api.openai.com/v1",
@@ -166,6 +221,12 @@ saveAiSettings({
   },
 });
 const cloudAi = loadAiSettings();
+const savedCloudSettings = aiStorage.get("noesis.ai.settings.v1") ?? "";
+assert(
+  !savedCloudSettings.includes("sk-openai-test") &&
+    !savedCloudSettings.includes("openAiApiKeys"),
+  "provider credentials must not be written to local app settings"
+);
 assert(
   cloudAi.openAiPreset === "openai" &&
     cloudAi.openAiFastModel === "gpt-4o-mini" &&
@@ -176,7 +237,7 @@ assert(
   "cloud OpenAI-compatible presets should store separate API keys and fast/synthesis models"
 );
 
-saveAiSettings({
+await saveAiSettings({
   ...cloudAi,
   openAiPreset: "groq",
   localBaseUrl: "https://api.groq.com/openai/v1",
@@ -184,6 +245,25 @@ saveAiSettings({
 assert(
   !hasConfiguredApiKey(),
   "cloud presets requiring an API key must not report configured when that preset has no key"
+);
+
+await saveAiSettings({
+  ...loadAiSettings(),
+  provider: "opencode",
+  openCodeBaseUrl: "http://127.0.0.1:4096",
+  openCodeModel: "google/gemini-2.0-flash",
+  openCodeUsername: "student",
+  openCodePassword: "server-password",
+});
+const openCodeSettings = loadAiSettings();
+assert(
+  openCodeSettings.provider === "opencode" &&
+    openCodeSettings.openCodeBaseUrl === "http://127.0.0.1:4096" &&
+  openCodeSettings.openCodeModel === "google/gemini-2.0-flash" &&
+    openCodeSettings.openCodeUsername === "student" &&
+    openCodeSettings.openCodePassword === "server-password" &&
+    hasConfiguredApiKey(),
+  "OpenCode server settings and optional Basic Auth credentials should persist locally"
 );
 
 console.log("✓ Persisted theme, typography, and AI provider preference tests passed!");

@@ -92,10 +92,9 @@ pub async fn persist_generated_workspace(
         .await);
     }
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| AppError::database(format!("Could not commit generated workspace: {error}")))
+    transaction.commit().await.map_err(|error| {
+        AppError::database(format!("Could not commit generated workspace: {error}"))
+    })
 }
 
 pub async fn remove_generated_workspace(pool: &SqlitePool, workspace_id: &str) -> AppResult<()> {

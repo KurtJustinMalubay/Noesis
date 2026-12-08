@@ -92,7 +92,7 @@ interface TutorDrawerProps {
   activeLesson: GraphNode | null;
   activeNodeTitle?: string;
   dashboardContext?: string | null;
-  userProfile?: { name?: string; focus?: string } | null;
+  userProfile?: { name?: string; focus?: string; learningLevel?: string } | null;
   workspaceId: string | null;
   studyCalendarEnabled?: boolean;
   flashcardsEnabled?: boolean;
@@ -1283,6 +1283,7 @@ export function TutorDrawer({
         ? [...current, userMessage, assistantMessage]
         : current
     );
+    onThreadsUpdated?.();
 
     const controller = new AbortController();
     controllerRef.current?.abort();
@@ -1536,6 +1537,7 @@ export function TutorDrawer({
             : thread
         )
       );
+      onThreadsUpdated?.();
       setRenamingThreadId(null);
       setRenameValue("");
     } catch (error) {
@@ -1565,6 +1567,7 @@ export function TutorDrawer({
               : thread
           )
         );
+        onThreadsUpdated?.();
       } catch (error) {
         onToast(`Unable to update lesson context: ${errorMessage(error)}`);
         return;
@@ -1590,10 +1593,12 @@ export function TutorDrawer({
               rolling_summary: "",
               summary_cursor_created_at: null,
               summary_cursor_id: null,
+              updated_at: Date.now(),
             }
           : thread
       )
     );
+    onThreadsUpdated?.();
   };
 
   const handleScroll = () => {
@@ -1636,7 +1641,7 @@ export function TutorDrawer({
       onTransitionEnd={handleTransitionEnd}
       aria-hidden={!isOpen}
       inert={!isOpen}
-      className={`tutor-drawer-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] shadow-[-12px_0_30px_rgba(35,51,60,0.12)] ${
+      className={`tutor-drawer-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] ${
         isExpanded ? "tutor-drawer-panel-expanded" : ""
       } ${
         isVisible ? "tutor-drawer-panel-visible" : ""
@@ -2185,6 +2190,11 @@ export function TutorDrawer({
                   <span className="truncate text-[var(--color-muted)]">
                     {item.description}
                   </span>
+                  {isHighlighted && (
+                    <span className="ml-auto shrink-0 font-mono text-[9px] text-[var(--color-muted)]">
+                      {item.takesArg ? "Tab / ↵" : "Tab · ↵ run"}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -2224,8 +2234,11 @@ export function TutorDrawer({
                   const chosen = filteredSlashCommands[clampedSlashMenuIndex];
                   if (chosen) {
                     event.preventDefault();
-                    if (chosen.takesArg) {
-                      setInput(`${chosen.command} `);
+                    if (event.key === "Tab" || chosen.takesArg) {
+                      setInput(
+                        chosen.takesArg ? `${chosen.command} ` : chosen.command
+                      );
+                      composerRef.current?.focus();
                     } else {
                       setInput(chosen.command);
                       window.requestAnimationFrame(() =>

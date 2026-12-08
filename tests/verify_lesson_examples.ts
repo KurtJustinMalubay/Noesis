@@ -1,6 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import type Database from "@tauri-apps/plugin-sql";
-import { runMigrations } from "../src/db/migrations.ts";
+import {
+  CURRENT_SCHEMA_VERSION,
+  runMigrations,
+} from "../src/db/migrations.ts";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
@@ -44,8 +47,8 @@ async function run(): Promise<void> {
     user_version: number;
   };
   assert(
-    version.user_version === 14,
-    "migrations should advance the schema to v14"
+    version.user_version === CURRENT_SCHEMA_VERSION,
+    `migrations should advance the schema to v${CURRENT_SCHEMA_VERSION}`
   );
   const curriculumTables = sqlite
     .prepare(
@@ -269,6 +272,10 @@ async function run(): Promise<void> {
     nodeArchiveColumn.some((column) => column.name === "archived_at"),
     "nodes should support recoverable archiving"
   );
+  assert(
+    nodeArchiveColumn.some((column) => column.name === "quiz_blueprint_json"),
+    "nodes should persist lesson-specific quiz recommendations"
+  );
   sqlite
     .prepare(
       "INSERT INTO edges (workspace_id, source_id, target_id) VALUES (?, ?, ?)"
@@ -440,7 +447,7 @@ async function run(): Promise<void> {
 
   sqlite.close();
   console.log(
-    "✓ SQLite v14 curriculum map, document sharing, and workspace tests passed!"
+    `✓ SQLite v${CURRENT_SCHEMA_VERSION} curriculum map, document sharing, and workspace tests passed!`
   );
 }
 

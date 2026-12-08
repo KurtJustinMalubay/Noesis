@@ -1,4 +1,7 @@
-import { queueMermaidTask } from "../../utils/mermaid";
+import {
+  normalizeMermaidSource,
+  queueMermaidTask,
+} from "../../utils/mermaid";
 
 function resolveThemeColor(
   root: HTMLElement,
@@ -67,6 +70,10 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function renderMermaidDiagram(code: string, id: string): Promise<string> {
+  const source = normalizeMermaidSource(code);
+  if (!source) {
+    return Promise.reject(new Error("Mermaid diagram source is empty."));
+  }
   return queueMermaidTask(async (mermaid) => {
     try {
       mermaid.initialize({
@@ -75,7 +82,7 @@ export function renderMermaidDiagram(code: string, id: string): Promise<string> 
         themeVariables: getThemeVariables(),
         securityLevel: "strict",
       });
-      return (await mermaid.render(id, code)).svg;
+      return (await mermaid.render(id, source)).svg;
     } catch (themeError) {
       try {
         mermaid.initialize({
@@ -84,7 +91,7 @@ export function renderMermaidDiagram(code: string, id: string): Promise<string> 
           themeVariables: getFallbackThemeVariables(),
           securityLevel: "strict",
         });
-        return (await mermaid.render(`${id}-fallback`, code)).svg;
+        return (await mermaid.render(`${id}-fallback`, source)).svg;
       } catch (fallbackError) {
         throw new Error(
           `Themed and fallback diagram rendering failed: ${getErrorMessage(

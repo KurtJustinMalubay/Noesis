@@ -5,13 +5,7 @@ unsafe fn exec(db: *mut libsqlite3_sys::sqlite3, sql: &str) -> Result<(), String
     let c_sql = CString::new(sql).unwrap();
     let mut err_msg: *mut std::os::raw::c_char = ptr::null_mut();
     let rc = unsafe {
-        libsqlite3_sys::sqlite3_exec(
-            db,
-            c_sql.as_ptr(),
-            None,
-            ptr::null_mut(),
-            &mut err_msg,
-        )
+        libsqlite3_sys::sqlite3_exec(db, c_sql.as_ptr(), None, ptr::null_mut(), &mut err_msg)
     };
     if rc != libsqlite3_sys::SQLITE_OK {
         let err = if !err_msg.is_null() {
@@ -48,7 +42,11 @@ fn test_noesis_schema_and_fts5_lifecycle() {
         let mut db: *mut libsqlite3_sys::sqlite3 = ptr::null_mut();
         let filename = CString::new(":memory:").unwrap();
         let rc = libsqlite3_sys::sqlite3_open(filename.as_ptr(), &mut db);
-        assert_eq!(rc, libsqlite3_sys::SQLITE_OK, "Failed to open in-memory SQLite db");
+        assert_eq!(
+            rc,
+            libsqlite3_sys::SQLITE_OK,
+            "Failed to open in-memory SQLite db"
+        );
 
         // 1. Verify PRAGMAs
         exec(db, "PRAGMA journal_mode = WAL;").expect("PRAGMA journal_mode failed");
@@ -153,8 +151,12 @@ fn test_noesis_schema_and_fts5_lifecycle() {
         exec(db, ddl).expect("DDL execution failed");
 
         // 3. Insert Workspace + Graph Nodes + Edges + Flashcards
-        exec(db, "INSERT INTO workspaces (id, title, root_domain, created_at, updated_at)
-                  VALUES ('ws-1', 'Automata Theory', 'Computer Science', 1000, 1000);").unwrap();
+        exec(
+            db,
+            "INSERT INTO workspaces (id, title, root_domain, created_at, updated_at)
+                  VALUES ('ws-1', 'Automata Theory', 'Computer Science', 1000, 1000);",
+        )
+        .unwrap();
 
         exec(db, "INSERT INTO nodes (id, workspace_id, title, summary_hint, status, in_degree_unmastered, layer_index, updated_at)
                   VALUES ('node-1', 'ws-1', 'DFA Fundamentals', 'Deterministic Finite Automata basics', 'unlocked', 0, 0, 1000);").unwrap();
@@ -162,19 +164,39 @@ fn test_noesis_schema_and_fts5_lifecycle() {
         exec(db, "INSERT INTO nodes (id, workspace_id, title, summary_hint, status, in_degree_unmastered, layer_index, updated_at)
                   VALUES ('node-2', 'ws-1', 'NFA & Equivalence', 'Nondeterministic transitions and subset construction', 'locked', 1, 1, 1000);").unwrap();
 
-        exec(db, "INSERT INTO edges (workspace_id, source_id, target_id)
-                  VALUES ('ws-1', 'node-1', 'node-2');").unwrap();
+        exec(
+            db,
+            "INSERT INTO edges (workspace_id, source_id, target_id)
+                  VALUES ('ws-1', 'node-1', 'node-2');",
+        )
+        .unwrap();
 
         exec(db, "INSERT INTO flashcards (id, node_id, front, back, ease_factor, interval_days, repetitions, next_review_at)
                   VALUES ('fc-1', 'node-1', 'What is DFA transition function?', 'delta: Q x Sigma -> Q', 2.5, 0, 0, 1000);").unwrap();
 
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM nodes WHERE workspace_id = 'ws-1'"), 2);
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM edges WHERE workspace_id = 'ws-1'"), 1);
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM flashcards WHERE node_id = 'node-1'"), 1);
+        assert_eq!(
+            count_rows(db, "SELECT COUNT(*) FROM nodes WHERE workspace_id = 'ws-1'"),
+            2
+        );
+        assert_eq!(
+            count_rows(db, "SELECT COUNT(*) FROM edges WHERE workspace_id = 'ws-1'"),
+            1
+        );
+        assert_eq!(
+            count_rows(
+                db,
+                "SELECT COUNT(*) FROM flashcards WHERE node_id = 'node-1'"
+            ),
+            1
+        );
 
         // 4. Ingest Documents and verify FTS5 BM25 search
-        exec(db, "INSERT INTO documents (id, workspace_id, file_name, file_hash, page_count, created_at)
-                  VALUES ('doc-1', 'ws-1', 'automata_notes.md', 'sha256_mock_hash', 1, 1000);").unwrap();
+        exec(
+            db,
+            "INSERT INTO documents (id, workspace_id, file_name, file_hash, page_count, created_at)
+                  VALUES ('doc-1', 'ws-1', 'automata_notes.md', 'sha256_mock_hash', 1, 1000);",
+        )
+        .unwrap();
 
         exec(db, "INSERT INTO doc_chunks (doc_id, chunk_index, heading, content)
                   VALUES ('doc-1', 0, 'Overview', 'Formal languages, grammars, and regular expressions can be converted into DFAs.');").unwrap();
@@ -183,19 +205,54 @@ fn test_noesis_schema_and_fts5_lifecycle() {
                   VALUES ('doc-1', 1, 'Pumping Lemma', 'The pumping lemma is used to prove that certain languages are not regular.');").unwrap();
 
         // Check FTS5 retrieval
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH '\"regular\"*'"), 2);
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH '\"pumping\"*'"), 1);
+        assert_eq!(
+            count_rows(
+                db,
+                "SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH '\"regular\"*'"
+            ),
+            2
+        );
+        assert_eq!(
+            count_rows(
+                db,
+                "SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH '\"pumping\"*'"
+            ),
+            1
+        );
 
         // 5. Test cascading deletion on Workspace
         exec(db, "DELETE FROM workspaces WHERE id = 'ws-1';").unwrap();
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM nodes"), 0, "Nodes should cascade delete with workspace");
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM edges"), 0, "Edges should cascade delete with workspace");
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM flashcards"), 0, "Flashcards should cascade delete with workspace");
+        assert_eq!(
+            count_rows(db, "SELECT COUNT(*) FROM nodes"),
+            0,
+            "Nodes should cascade delete with workspace"
+        );
+        assert_eq!(
+            count_rows(db, "SELECT COUNT(*) FROM edges"),
+            0,
+            "Edges should cascade delete with workspace"
+        );
+        assert_eq!(
+            count_rows(db, "SELECT COUNT(*) FROM flashcards"),
+            0,
+            "Flashcards should cascade delete with workspace"
+        );
 
         // 6. Test cascading deletion on Document and FTS5 sync
         exec(db, "DELETE FROM documents WHERE id = 'doc-1';").unwrap();
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM doc_chunks"), 0, "Doc chunks should cascade delete");
-        assert_eq!(count_rows(db, "SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH '\"regular\"*'"), 0, "FTS5 index should be clean after delete trigger");
+        assert_eq!(
+            count_rows(db, "SELECT COUNT(*) FROM doc_chunks"),
+            0,
+            "Doc chunks should cascade delete"
+        );
+        assert_eq!(
+            count_rows(
+                db,
+                "SELECT COUNT(*) FROM doc_chunks_fts WHERE doc_chunks_fts MATCH '\"regular\"*'"
+            ),
+            0,
+            "FTS5 index should be clean after delete trigger"
+        );
 
         libsqlite3_sys::sqlite3_close(db);
     }

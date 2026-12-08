@@ -3,6 +3,7 @@ export const FLASHCARDS_PLUGIN_ID = "flashcards";
 export const KOKORO_TTS_PLUGIN_ID = "kokoro-tts";
 export const AI_USAGE_PLUGIN_ID = "ai-usage";
 export const STUDY_CALENDAR_PLUGIN_ID = "study-calendar";
+export const DRAWIO_PLUGIN_ID = "drawio";
 
 export const BUILT_IN_PLUGINS = [
   {
@@ -38,6 +39,13 @@ export const BUILT_IN_PLUGINS = [
     name: "Study Calendar",
     description:
       "Plan exams, deadlines, quizzes, and study sessions in a local calendar. Disabled by default.",
+    defaultEnabled: false,
+  },
+  {
+    id: DRAWIO_PLUGIN_ID,
+    name: "Draw.io Diagram Editor",
+    description:
+      "Use the full offline Draw.io editor for visual quiz diagrams. Its runtime is downloaded only when you choose.",
     defaultEnabled: false,
   },
 ] as const;

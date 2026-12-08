@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Moon,
   Network,
+  Pin,
   PanelLeftClose,
   Pencil,
   Plus,
@@ -28,6 +29,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ExcalidrawIcon } from "./ui/ExcalidrawIcon";
+import { SidebarSectionHeader } from "./SidebarSectionHeader";
+import { SidebarRecentList } from "./SidebarRecentList";
+import { SidebarRecentRow } from "./SidebarRecentRow";
 import type { CurriculumTree, GraphNode, Workspace } from "../types/domain";
 import noesisLogo from "../assets/noesis-plain.png";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
@@ -60,6 +64,7 @@ interface WorkspaceSidebarProps {
   onToggle: () => void;
   onSelect: (id: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
+  onToggleWorkspacePin: (id: string, pinned: boolean) => Promise<void>;
   onRestore: (id: string) => Promise<void>;
   onPermanentlyDelete: (id: string) => Promise<void>;
   onGetDeleteSummary: (id: string) => Promise<WorkspaceDeletionSummary>;
@@ -79,6 +84,10 @@ interface WorkspaceSidebarProps {
   curriculumTreeProgress: Record<string, CurriculumTreeProgressSummary>;
   selectedCurriculumTreeId: string | null;
   onSelectCurriculumTree: (id: string) => void;
+  onToggleCurriculumTreePin: (
+    id: string,
+    pinned: boolean
+  ) => Promise<void>;
   onRenameCurriculumTree: (id: string, title: string) => Promise<void>;
   onArchiveCurriculumTree: (id: string) => Promise<void>;
   onRestoreCurriculumTree: (id: string) => Promise<void>;
@@ -88,6 +97,10 @@ interface WorkspaceSidebarProps {
   appearanceMode: "light" | "dark";
   onToggleAppearanceMode: () => void;
   recentTutorThreads: TutorThread[];
+  onToggleTutorThreadPin: (
+    threadId: string,
+    pinned: boolean
+  ) => Promise<void>;
   onSelectTutorThread: (thread: TutorThread) => void;
   onVault: () => void;
   onSettings: () => void;
@@ -122,6 +135,7 @@ export function WorkspaceSidebar({
   onToggle,
   onSelect,
   onArchive,
+  onToggleWorkspacePin,
   onRestore,
   onPermanentlyDelete,
   onGetDeleteSummary,
@@ -139,6 +153,7 @@ export function WorkspaceSidebar({
   curriculumTreeProgress,
   selectedCurriculumTreeId,
   onSelectCurriculumTree,
+  onToggleCurriculumTreePin,
   onRenameCurriculumTree,
   onArchiveCurriculumTree,
   onRestoreCurriculumTree,
@@ -148,6 +163,7 @@ export function WorkspaceSidebar({
   appearanceMode,
   onToggleAppearanceMode,
   recentTutorThreads,
+  onToggleTutorThreadPin,
   onSelectTutorThread,
   onVault,
   onSettings,
@@ -162,8 +178,23 @@ export function WorkspaceSidebar({
   );
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [visibleRecentLimit, setVisibleRecentLimit] = useState(RECENT_PAGE_SIZE);
+  const [isPinnedCollapsed, setIsPinnedCollapsed] = useState(false);
   const [isRecentCollapsed, setIsRecentCollapsed] = useState(false);
+  const [isWorkspaceRecentCollapsed, setIsWorkspaceRecentCollapsed] =
+    useState(false);
+  const [isCurriculumRecentCollapsed, setIsCurriculumRecentCollapsed] =
+    useState(false);
   const [isRecentExpanded, setIsRecentExpanded] = useState(false);
+  const [updatingPinnedThreadId, setUpdatingPinnedThreadId] = useState<
+    string | null
+  >(null);
+  const [updatingPinnedWorkspaceId, setUpdatingPinnedWorkspaceId] = useState<
+    string | null
+  >(null);
+  const [
+    updatingPinnedCurriculumTreeId,
+    setUpdatingPinnedCurriculumTreeId,
+  ] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [curriculumQuery, setCurriculumQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -225,6 +256,64 @@ export function WorkspaceSidebar({
       tree.title.toLowerCase().includes(normalizedQuery)
     );
   }, [curriculumTrees, debouncedCurriculumQuery]);
+  const pinnedWorkspaces = useMemo(
+    () =>
+      filteredWorkspaces
+        .filter((workspace) => workspace.pinned_at !== null)
+        .sort(
+          (left, right) =>
+            (right.pinned_at ?? 0) - (left.pinned_at ?? 0) ||
+            right.updated_at - left.updated_at
+        ),
+    [filteredWorkspaces]
+  );
+  const recentWorkspaces = useMemo(
+    () =>
+      filteredWorkspaces
+        .filter((workspace) => workspace.pinned_at === null)
+        .sort((left, right) => right.updated_at - left.updated_at),
+    [filteredWorkspaces]
+  );
+  const pinnedCurriculumTrees = useMemo(
+    () =>
+      filteredCurriculumTrees
+        .filter((tree) => tree.pinned_at !== null)
+        .sort(
+          (left, right) =>
+            (right.pinned_at ?? 0) - (left.pinned_at ?? 0) ||
+            right.updated_at - left.updated_at
+        ),
+    [filteredCurriculumTrees]
+  );
+  const recentCurriculumTrees = useMemo(
+    () =>
+      filteredCurriculumTrees
+        .filter((tree) => tree.pinned_at === null)
+        .sort((left, right) => right.updated_at - left.updated_at),
+    [filteredCurriculumTrees]
+  );
+  const visibleCurriculumTrees = useMemo(
+    () => [...pinnedCurriculumTrees, ...recentCurriculumTrees],
+    [pinnedCurriculumTrees, recentCurriculumTrees]
+  );
+  const visibleWorkspaceList = useMemo(
+    () => [
+      ...pinnedWorkspaces,
+      ...recentWorkspaces.slice(
+        0,
+        isRecentExpanded || debouncedQuery.trim()
+          ? visibleRecentLimit
+          : RECENT_COMPACT_COUNT
+      ),
+    ],
+    [
+      debouncedQuery,
+      isRecentExpanded,
+      pinnedWorkspaces,
+      recentWorkspaces,
+      visibleRecentLimit,
+    ]
+  );
   const filteredArchivedCurriculumTrees = useMemo(() => {
     const normalizedQuery = debouncedCurriculumQuery.trim().toLowerCase();
     if (!normalizedQuery) return archivedCurriculumTrees;
@@ -267,13 +356,21 @@ export function WorkspaceSidebar({
     setVisibleRecentLimit(RECENT_PAGE_SIZE);
   }, [isDashboardActive, debouncedQuery]);
 
-  const filteredRecentTutorThreads = useMemo(() => {
+  const filteredTutorThreads = useMemo(() => {
     const needle = debouncedQuery.trim().toLowerCase();
     if (!needle) return recentTutorThreads;
     return recentTutorThreads.filter((thread) =>
       thread.title.toLowerCase().includes(needle)
     );
   }, [recentTutorThreads, debouncedQuery]);
+  const pinnedTutorThreads = useMemo(
+    () => filteredTutorThreads.filter((thread) => thread.pinned_at !== null),
+    [filteredTutorThreads]
+  );
+  const filteredRecentTutorThreads = useMemo(
+    () => filteredTutorThreads.filter((thread) => thread.pinned_at === null),
+    [filteredTutorThreads]
+  );
 
   const handleRecentScroll = (
     event: UIEvent<HTMLDivElement>,
@@ -290,6 +387,121 @@ export function WorkspaceSidebar({
     }
   };
 
+  const toggleTutorThreadPin = async (
+    thread: TutorThread,
+    pinned: boolean
+  ) => {
+    if (updatingPinnedThreadId) return;
+    setUpdatingPinnedThreadId(thread.id);
+    try {
+      await onToggleTutorThreadPin(thread.id, pinned);
+      onToast(
+        pinned
+          ? `Pinned "${thread.title}".`
+          : `Unpinned "${thread.title}".`
+      );
+    } catch (error) {
+      console.error("Unable to update pinned tutor chat.", error);
+      onToast("Couldn't update the pinned chat. Please try again.");
+    } finally {
+      setUpdatingPinnedThreadId(null);
+    }
+  };
+
+  const toggleWorkspacePin = async (
+    workspace: Workspace,
+    pinned: boolean
+  ) => {
+    if (updatingPinnedWorkspaceId) return;
+    setUpdatingPinnedWorkspaceId(workspace.id);
+    try {
+      await onToggleWorkspacePin(workspace.id, pinned);
+      onToast(
+        pinned
+          ? `Pinned "${workspace.title}".`
+          : `Unpinned "${workspace.title}".`
+      );
+    } catch (error) {
+      console.error("Unable to update pinned workspace.", error);
+      onToast("Couldn't update the pinned workspace. Please try again.");
+    } finally {
+      setUpdatingPinnedWorkspaceId(null);
+    }
+  };
+
+  const toggleCurriculumTreePin = async (
+    tree: CurriculumTree,
+    pinned: boolean
+  ) => {
+    if (updatingPinnedCurriculumTreeId) return;
+    setUpdatingPinnedCurriculumTreeId(tree.id);
+    try {
+      await onToggleCurriculumTreePin(tree.id, pinned);
+      onToast(
+        pinned ? `Pinned "${tree.title}".` : `Unpinned "${tree.title}".`
+      );
+    } catch (error) {
+      console.error("Unable to update pinned curriculum map.", error);
+      onToast("Couldn't update the pinned map. Please try again.");
+    } finally {
+      setUpdatingPinnedCurriculumTreeId(null);
+    }
+  };
+
+  const renderTutorThreadRow = (thread: TutorThread, isPinned: boolean) => (
+    <div
+      key={thread.id}
+      className={`group relative flex h-8 w-full items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+        collapsed ? "mb-0.5 justify-center" : "gap-1 px-1"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onSelectTutorThread(thread)}
+        title={thread.title}
+        className={`flex h-full min-w-0 flex-1 items-center text-left ${
+          collapsed ? "justify-center px-0" : "gap-2.5 px-1.5"
+        }`}
+      >
+        <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        {!collapsed && (
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--color-ink)]">
+            {thread.title}
+          </span>
+        )}
+      </button>
+      {!collapsed && (
+        <button
+          type="button"
+          onClick={() => void toggleTutorThreadPin(thread, !isPinned)}
+          disabled={updatingPinnedThreadId !== null}
+          title={isPinned ? "Unpin chat" : "Pin chat"}
+          aria-label={`${isPinned ? "Unpin" : "Pin"} chat ${thread.title}`}
+          className={`grid h-7 w-7 shrink-0 place-items-center rounded-md transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+            isPinned
+              ? "text-[var(--color-accent)]"
+              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          }`}
+        >
+          {updatingPinnedThreadId === thread.id ? (
+            <LoaderCircle
+              className="h-3.5 w-3.5 animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+      )}
+      {collapsed && isPinned && (
+        <Pin
+          className="absolute right-0.5 top-0.5 h-2.5 w-2.5 text-[var(--color-accent)]"
+          aria-label="Pinned chat"
+        />
+      )}
+    </div>
+  );
+
   const toggleSidebarSearch = () => {
     if (isSearchOpen) {
       setIsSearchOpen(false);
@@ -303,7 +515,7 @@ export function WorkspaceSidebar({
   };
 
   const selectWorkspace = async (id: string) => {
-    if (loadingWorkspaceId || id === activeWorkspaceId) return;
+    if (loadingWorkspaceId) return;
     setLoadingWorkspaceId(id);
     setIsWorkspaceProgressVisible(false);
     workspaceProgressVisibleAtRef.current = null;
@@ -456,7 +668,7 @@ export function WorkspaceSidebar({
           <button
             type="button"
             onClick={onToggle}
-            className={`group/collapse absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] motion-reduce:transition-none ${
+            className={`group/collapse absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
               collapsed
                 ? "pointer-events-none translate-x-2 opacity-0"
                 : "translate-x-0 opacity-100"
@@ -489,7 +701,7 @@ export function WorkspaceSidebar({
               }
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
-              className={`absolute right-[4.75rem] top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] motion-reduce:transition-none ${
+              className={`absolute right-[4.75rem] top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
                 collapsed
                   ? "pointer-events-none translate-x-2 opacity-0"
                   : "translate-x-0 opacity-100"
@@ -508,7 +720,7 @@ export function WorkspaceSidebar({
               aria-pressed={isSearchOpen}
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
-              className={`absolute right-11 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] motion-reduce:transition-none ${
+              className={`absolute right-11 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
                 collapsed
                   ? "pointer-events-none translate-x-2 opacity-0"
                   : "translate-x-0 opacity-100"
@@ -543,7 +755,7 @@ export function WorkspaceSidebar({
               aria-label={isSearchOpen ? "Close search" : "Search"}
               aria-pressed={isSearchOpen}
               title="Search"
-              className={`flex h-9 w-full items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+              className={`flex h-9 w-full items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
                 isSearchOpen
                   ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                   : ""
@@ -762,75 +974,79 @@ export function WorkspaceSidebar({
       <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden px-2">
         {isDashboardActive ? (
           <>
-            {!collapsed && (
-              <button
-                type="button"
-                onClick={() => setIsRecentCollapsed((prev) => !prev)}
-                aria-expanded={!isRecentCollapsed}
-                className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-              >
-                <span>Recent</span>
-                <ChevronDown
-                  className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
-                    isRecentCollapsed ? "-rotate-90" : ""
-                  }`}
-                />
-              </button>
-            )}
-            {(!isRecentCollapsed || collapsed) && (
+            {(filteredTutorThreads.length > 0 || !collapsed) && (
               <div
                 className="min-h-0 flex-1 overflow-y-auto"
                 onScroll={(event) =>
                   handleRecentScroll(event, filteredRecentTutorThreads.length)
                 }
               >
-              {filteredRecentTutorThreads
-                .slice(
-                  0,
-                  isRecentExpanded || debouncedQuery.trim()
-                    ? visibleRecentLimit
-                    : RECENT_COMPACT_COUNT
-                )
-                .map((thread) => (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    onClick={() => onSelectTutorThread(thread)}
-                    title={thread.title}
-                    className={`group flex h-8 w-full items-center rounded-lg text-left text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
-                      collapsed ? "mb-0.5 justify-center px-0" : "gap-2.5 px-2.5"
-                    }`}
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    {!collapsed && (
-                      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--color-ink)]">
-                        {thread.title}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              {!collapsed &&
-                !debouncedQuery.trim() &&
-                filteredRecentTutorThreads.length > RECENT_COMPACT_COUNT && (
+                {!collapsed && pinnedTutorThreads.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setIsRecentExpanded((prev) => !prev)}
-                    className="mt-0.5 flex h-7 w-full items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    onClick={() => setIsPinnedCollapsed((prev) => !prev)}
+                    aria-expanded={!isPinnedCollapsed}
+                    className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
                   >
+                    <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Pinned</span>
                     <ChevronDown
                       className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
-                        isRecentExpanded ? "rotate-180" : ""
+                        isPinnedCollapsed ? "-rotate-90" : ""
                       }`}
                     />
-                    <span>{isRecentExpanded ? "Show less" : "Show more"}</span>
                   </button>
                 )}
-              {!collapsed && filteredRecentTutorThreads.length === 0 && (
-                  <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
-                    {recentTutorThreads.length
-                      ? "No recent chats match"
-                      : "Start a new chat with the tutor."}
-                  </p>
+                {(!isPinnedCollapsed || collapsed) &&
+                  pinnedTutorThreads.map((thread) =>
+                    renderTutorThreadRow(thread, true)
+                  )}
+                {!collapsed && (
+                  <SidebarSectionHeader
+                    label="Recent"
+                    expanded={!isRecentCollapsed}
+                    onToggle={() => setIsRecentCollapsed((prev) => !prev)}
+                  />
+                )}
+                {(!isRecentCollapsed || collapsed) && (
+                  <>
+                    {filteredRecentTutorThreads
+                      .slice(
+                        0,
+                        isRecentExpanded || debouncedQuery.trim()
+                          ? visibleRecentLimit
+                          : RECENT_COMPACT_COUNT
+                      )
+                      .map((thread) => renderTutorThreadRow(thread, false))}
+                    {!collapsed &&
+                      !debouncedQuery.trim() &&
+                      filteredRecentTutorThreads.length >
+                        RECENT_COMPACT_COUNT && (
+                        <button
+                          type="button"
+                          onClick={() => setIsRecentExpanded((prev) => !prev)}
+                          className="mt-0.5 flex h-7 w-full items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                        >
+                          <ChevronDown
+                            className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                              isRecentExpanded ? "rotate-180" : ""
+                            }`}
+                          />
+                          <span>
+                            {isRecentExpanded ? "Show less" : "Show more"}
+                          </span>
+                        </button>
+                      )}
+                    {!collapsed &&
+                      filteredRecentTutorThreads.length === 0 &&
+                      pinnedTutorThreads.length === 0 && (
+                        <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
+                          {recentTutorThreads.length
+                            ? "No recent chats match"
+                            : "Start a new chat with the tutor."}
+                        </p>
+                      )}
+                  </>
                 )}
               </div>
             )}
@@ -842,166 +1058,161 @@ export function WorkspaceSidebar({
           />
         ) : isCurriculumActive ? (
           <>
-            {!collapsed && (
+            {!collapsed && showArchivedCurriculumTrees && (
               <div className="mb-1 shrink-0 px-2.5 py-1">
                 <p className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                  {showArchivedCurriculumTrees ? "Archive" : "Curriculum maps"}
+                  Archive
                 </p>
               </div>
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
-            {!showArchivedCurriculumTrees && filteredCurriculumTrees.map((tree) => {
-              const isSelected = selectedCurriculumTreeId === tree.id;
-              const isEditingThis = editingCurriculumTreeId === tree.id;
-              return (
-                <div
-                  key={tree.id}
-                  className={`group relative mb-0.5 flex min-h-10 items-center rounded-lg text-[11px] transition ${
-                    isSelected
-                      ? "bg-[var(--color-selected)] text-[var(--color-ink)]"
-                      : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-                  } ${collapsed ? "justify-center px-0" : "px-2.5"}`}
-                >
-                  {isEditingThis && !collapsed ? (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const trimmed = curriculumTitleDraft.trim();
-                        if (!trimmed || isSavingCurriculumAction) return;
-                        setIsSavingCurriculumAction(true);
-                        void onRenameCurriculumTree(tree.id, trimmed)
-                          .then(() => {
-                            setEditingCurriculumTreeId(null);
-                            onToast(`Renamed map to "${trimmed}".`);
-                          })
-                          .catch((error) =>
-                            onToast(
-                              error instanceof Error
-                                ? error.message
-                                : String(error)
-                            )
-                          )
-                          .finally(() => setIsSavingCurriculumAction(false));
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 py-1"
-                    >
-                      <input
-                        autoFocus
-                        value={curriculumTitleDraft}
-                        onChange={(event) =>
-                          setCurriculumTitleDraft(event.target.value)
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape") {
-                            event.stopPropagation();
-                            setEditingCurriculumTreeId(null);
-                          }
-                        }}
-                        maxLength={120}
-                        aria-label="Curriculum map title"
-                        className="min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={isSavingCurriculumAction || !curriculumTitleDraft.trim()}
-                        className="shrink-0 rounded-md bg-[var(--color-accent-button)] px-2 py-1 text-[10px] font-semibold text-[var(--color-accent-foreground)] disabled:opacity-50"
-                      >
-                        Save
-                      </button>
-                    </form>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        title={collapsed ? tree.title : undefined}
-                        aria-label={tree.title}
-                        aria-current={isSelected ? "page" : undefined}
-                        onClick={() => onSelectCurriculumTree(tree.id)}
-                        className={`flex min-h-10 min-w-0 flex-1 items-center gap-2.5 overflow-hidden text-left ${
-                          collapsed ? "justify-center px-0" : "pr-1"
+            {!showArchivedCurriculumTrees && (
+              <SidebarRecentList
+                items={visibleCurriculumTrees}
+                getKey={(tree) => tree.id}
+                isPinned={(tree) => tree.pinned_at !== null}
+                sidebarCollapsed={collapsed}
+                recentCollapsed={isCurriculumRecentCollapsed}
+                onRecentCollapsedChange={setIsCurriculumRecentCollapsed}
+                renderItem={(tree, isPinned) => {
+                  const isSelected = selectedCurriculumTreeId === tree.id;
+                  const isEditingThis = editingCurriculumTreeId === tree.id;
+                  const summary = curriculumTreeProgress[tree.id];
+                  const linked = summary?.linkedSubjectCount ?? 0;
+                  const total = summary?.totalSubjectCount ?? 0;
+                  const nodeCount = summary?.nodeCount ?? 0;
+                  const masteredCount = summary?.masteredCount ?? 0;
+                  const progress =
+                    nodeCount > 0 ? masteredCount / nodeCount : 0;
+                  if (isEditingThis && !collapsed) {
+                    return (
+                      <div
+                        className={`group relative flex min-h-11 items-center rounded-lg px-2.5 py-2 ${
+                          isSelected
+                            ? "bg-[var(--color-selected)] text-[var(--color-ink)]"
+                            : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
                         }`}
                       >
-                        <GitBranch className="h-4 w-4 shrink-0" />
-                        {!collapsed && (() => {
-                          const summary = curriculumTreeProgress[tree.id];
-                          const linked = summary?.linkedSubjectCount ?? 0;
-                          const total = summary?.totalSubjectCount ?? 0;
-                          const nodeCount = summary?.nodeCount ?? 0;
-                          const masteredCount = summary?.masteredCount ?? 0;
-                          const progress =
-                            nodeCount > 0 ? masteredCount / nodeCount : 0;
-                          return (
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate">{tree.title}</span>
-                              {total > 0 && (
-                                <span className="mt-0.5 block truncate text-[10px] text-[var(--color-muted)]">
-                                  {linked === 0
-                                    ? `${total} subject${total !== 1 ? "s" : ""}`
-                                    : `${linked} of ${total} linked`}
-                                </span>
-                              )}
-                              {nodeCount > 0 && (
-                                <span
-                                  role="progressbar"
-                                  aria-label={`${tree.title} mastery progress`}
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-valuenow={Math.round(progress * 100)}
-                                  className="mt-1.5 block h-1 overflow-hidden rounded-full bg-[var(--color-border)]"
-                                >
-                                  <span
-                                    className="block h-full rounded-full bg-[var(--color-success)] transition-[width] duration-300 ease-[var(--ease-spring)]"
-                                    style={{
-                                      width: `${Math.round(progress * 100)}%`,
-                                    }}
-                                  />
-                                </span>
-                              )}
-                            </span>
-                          );
-                        })()}
-                      </button>
-                      {!collapsed && (
-                        <span
-                          className={`ml-auto flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
-                            isSelected
-                              ? "opacity-100"
-                              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-                          }`}
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const trimmed = curriculumTitleDraft.trim();
+                            if (!trimmed || isSavingCurriculumAction) return;
+                            setIsSavingCurriculumAction(true);
+                            void onRenameCurriculumTree(tree.id, trimmed)
+                              .then(() => {
+                                setEditingCurriculumTreeId(null);
+                                onToast(`Renamed map to "${trimmed}".`);
+                              })
+                              .catch((error) =>
+                                onToast(
+                                  error instanceof Error
+                                    ? error.message
+                                    : String(error)
+                                )
+                              )
+                              .finally(() =>
+                                setIsSavingCurriculumAction(false)
+                              );
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-1.5"
                         >
+                          <input
+                            autoFocus
+                            value={curriculumTitleDraft}
+                            onChange={(event) =>
+                              setCurriculumTitleDraft(event.target.value)
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                event.stopPropagation();
+                                setEditingCurriculumTreeId(null);
+                              }
+                            }}
+                            maxLength={120}
+                            aria-label="Curriculum map title"
+                            className="min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={
+                              isSavingCurriculumAction ||
+                              !curriculumTitleDraft.trim()
+                            }
+                            className="shrink-0 rounded-md bg-[var(--color-accent-button)] px-2 py-1 text-[10px] font-semibold text-[var(--color-accent-foreground)] disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                        </form>
+                      </div>
+                    );
+                  }
+                  return (
+                    <SidebarRecentRow
+                      title={tree.title}
+                      subtitle={
+                        total > 0
+                          ? linked === 0
+                            ? `${total} subject${total !== 1 ? "s" : ""}`
+                            : `${linked} of ${total} linked`
+                          : undefined
+                      }
+                      active={isSelected}
+                      collapsed={collapsed}
+                      pinned={isPinned}
+                      progress={nodeCount > 0 ? progress : undefined}
+                      onSelect={() => onSelectCurriculumTree(tree.id)}
+                      actions={
+                        <>
                           <button
                             type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
+                            disabled={updatingPinnedCurriculumTreeId !== null}
+                            onClick={() =>
+                              void toggleCurriculumTreePin(tree, !isPinned)
+                            }
+                            title={isPinned ? "Unpin map" : "Pin map"}
+                            aria-label={`${isPinned ? "Unpin" : "Pin"} ${tree.title}`}
+                            className={`rounded p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+                              isPinned
+                                ? "text-[var(--color-accent)]"
+                                : "text-[var(--color-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                            }`}
+                          >
+                            {updatingPinnedCurriculumTreeId === tree.id ? (
+                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Pin className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
                               onSelectCurriculumTree(tree.id);
                               setCurriculumTitleDraft(tree.title);
                               setEditingCurriculumTreeId(tree.id);
                             }}
                             title="Edit curriculum map"
                             aria-label={`Edit ${tree.title}`}
-                            className="rounded p-1 text-[var(--color-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
+                            className="rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setCurriculumTreeToArchive(tree);
-                            }}
+                            onClick={() => setCurriculumTreeToArchive(tree)}
                             title="Archive curriculum map"
                             aria-label={`Archive ${tree.title}`}
-                            className="rounded p-1 text-[var(--color-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
+                            className="rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Archive className="h-3.5 w-3.5" />
                           </button>
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
+                        </>
+                      }
+                    />
+                  );
+                }}
+              />
+            )}
             {showArchivedCurriculumTrees &&
               filteredArchivedCurriculumTrees.map((tree) => (
                 <div
@@ -1011,6 +1222,12 @@ export function WorkspaceSidebar({
                   }`}
                 >
                   <Archive className="h-4 w-4 shrink-0" />
+                  {!collapsed && tree.pinned_at !== null && (
+                    <Pin
+                      className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
+                      aria-label="Pinned; restoring returns this map to Pinned"
+                    />
+                  )}
                   {!collapsed && (
                     <span
                       title={tree.title}
@@ -1086,6 +1303,12 @@ export function WorkspaceSidebar({
                   }`}
                 >
                   <Archive className="h-4 w-4 shrink-0" />
+                  {!collapsed && workspace.pinned_at !== null && (
+                    <Pin
+                      className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
+                      aria-label="Pinned; restoring returns this workspace to Pinned"
+                    />
+                  )}
                   {!collapsed && (
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[11px] font-medium">
@@ -1170,203 +1393,132 @@ export function WorkspaceSidebar({
                 </div>
               </div>
             )}
-            {!collapsed && (
-              <button
-                type="button"
-                onClick={() => setIsRecentCollapsed((prev) => !prev)}
-                aria-expanded={!isRecentCollapsed}
-                className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-              >
-                <span>Recent</span>
-                <ChevronDown
-                  className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
-                    isRecentCollapsed ? "-rotate-90" : ""
-                  }`}
-                />
-              </button>
-            )}
-            {(!isRecentCollapsed || collapsed) && (
               <div
                 className="min-h-0 flex-1 overflow-y-auto"
                 onScroll={(event) =>
-                  handleRecentScroll(event, filteredWorkspaces.length)
+                  handleRecentScroll(event, recentWorkspaces.length)
                 }
               >
-              {filteredWorkspaces
-                .slice(
-                  0,
-                  isRecentExpanded || debouncedQuery.trim()
-                    ? visibleRecentLimit
-                    : RECENT_COMPACT_COUNT
-                )
-                .map((workspace) => {
-              const active =
-                !isDashboardActive &&
-                !isCurriculumActive &&
-                workspace.id === activeWorkspaceId;
-              const isLoading =
-                isWorkspaceProgressVisible &&
-                workspace.id === loadingWorkspaceId;
-              const summary = workspaceProgress[workspace.id];
-              const progressNodeCount = active
-                ? nodes.length
-                : (summary?.nodeCount ?? 0);
-              const progressMasteredCount = active
-                ? masteredCount
-                : (summary?.masteredCount ?? 0);
-              const progress =
-                progressNodeCount > 0
-                  ? progressMasteredCount / progressNodeCount
-                  : 0;
-              return (
-                <div
-                  key={workspace.id}
-                  className={`group relative flex items-center rounded-lg transition-[transform,opacity] ${
-                    active
-                      ? "bg-[var(--color-selected)] text-[var(--color-ink)]"
-                      : `text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
-                          isLoading ? "bg-[var(--color-hover)]" : ""
-                        }`
-                  } ${collapsed ? "mb-0.5 justify-center" : ""}`}
-                >
-                  <button
-                    type="button"
-                    disabled={loadingWorkspaceId !== null}
-                    onClick={() => void selectWorkspace(workspace.id)}
-                    title={collapsed ? workspace.title : undefined}
-                    aria-busy={isLoading}
-                    className={`relative flex min-w-0 items-center overflow-hidden rounded-lg text-left ${
-                      collapsed
-                        ? "h-10 w-10 justify-center"
-                        : "min-h-11 flex-1 gap-2.5 px-2.5 py-2"
-                    }`}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    {isLoading ? (
-                      <LoaderCircle
-                        className={`absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 animate-spin ${
-                          collapsed ? "" : "hidden"
-                        }`}
-                      />
-                    ) : (
-                      <FolderKanban
-                        className={`sidebar-crossfade absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 ${
-                          collapsed
-                            ? "opacity-100"
-                            : "pointer-events-none translate-x-[calc(-50%-6px)] opacity-0"
-                        }`}
-                      />
-                    )}
-                    <span
-                      className={`sidebar-crossfade flex min-w-0 flex-1 items-center gap-2.5 ${
-                        collapsed
-                          ? "pointer-events-none -translate-x-2 opacity-0"
-                          : "translate-x-0 opacity-100"
-                      }`}
-                      aria-hidden={collapsed}
-                    >
-                      {isLoading ? (
-                        <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-[var(--color-accent)]" />
-                      ) : (
-                        <span
-                          className={`h-2 w-2 shrink-0 rounded-full ${
-                            active
-                              ? progress >= 1
-                                ? "bg-[var(--color-success)]"
-                                : progress > 0
-                                  ? "bg-[var(--color-accent)]"
-                                  : "bg-[var(--color-muted)]"
-                              : "bg-[var(--color-border-strong)]"
+                <SidebarRecentList
+                  items={visibleWorkspaceList}
+                  getKey={(workspace) => workspace.id}
+                  isPinned={(workspace) => workspace.pinned_at !== null}
+                  sidebarCollapsed={collapsed}
+                  recentCollapsed={isWorkspaceRecentCollapsed}
+                  onRecentCollapsedChange={setIsWorkspaceRecentCollapsed}
+                  recentFooter={
+                    !debouncedQuery.trim() &&
+                    recentWorkspaces.length > RECENT_COMPACT_COUNT ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsRecentExpanded((prev) => !prev)}
+                        className="mt-0.5 flex h-7 w-full items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                      >
+                        <ChevronDown
+                          className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                            isRecentExpanded ? "rotate-180" : ""
                           }`}
                         />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium">
-                          {workspace.title}
+                        <span>
+                          {isRecentExpanded ? "Show less" : "Show more"}
                         </span>
-                        <span className="mt-0.5 block truncate text-[10px] text-[var(--color-muted)]">
-                          {isLoading
+                      </button>
+                    ) : null
+                  }
+                  emptyState={
+                    filteredWorkspaces.length === 0 ? (
+                      <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
+                        {workspaces.length ? "No matches" : "No workspaces yet"}
+                      </p>
+                    ) : null
+                  }
+                  renderItem={(workspace, isPinned) => {
+                    const active =
+                      !isDashboardActive &&
+                      !isCurriculumActive &&
+                      workspace.id === activeWorkspaceId;
+                    const isLoading =
+                      isWorkspaceProgressVisible &&
+                      workspace.id === loadingWorkspaceId;
+                    const summary = workspaceProgress[workspace.id];
+                    const progressNodeCount = active
+                      ? nodes.length
+                      : (summary?.nodeCount ?? 0);
+                    const progressMasteredCount = active
+                      ? masteredCount
+                      : (summary?.masteredCount ?? 0);
+                    const progress =
+                      progressNodeCount > 0
+                        ? progressMasteredCount / progressNodeCount
+                        : 0;
+                    return (
+                      <SidebarRecentRow
+                        title={workspace.title}
+                        subtitle={
+                          isLoading
                             ? "Opening workspace…"
-                            : workspace.root_domain}
-                        </span>
-                        {!collapsed && !isLoading && progressNodeCount > 0 && (
-                          <span
-                            role="progressbar"
-                            aria-label={`${workspace.title} mastery progress`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={Math.round(progress * 100)}
-                            className="mt-1.5 block h-1 overflow-hidden rounded-full bg-[var(--color-border)]"
-                          >
-                            <span
-                              className="block h-full rounded-full bg-[var(--color-success)] transition-[width] duration-300 ease-[var(--ease-spring)]"
-                              style={{
-                                width: `${Math.round(progress * 100)}%`,
-                              }}
-                            />
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                  </button>
-                  {collapsed && !isLoading && progressNodeCount > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-0.5 left-1/2 h-0.5 w-6 -translate-x-1/2 overflow-hidden rounded-full bg-[var(--color-border)]"
-                    >
-                      <span
-                        className="block h-full rounded-full bg-[var(--color-success)]"
-                        style={{
-                          width: `${Math.round(progress * 100)}%`,
-                        }}
+                            : workspace.root_domain
+                        }
+                        active={active}
+                        collapsed={collapsed}
+                        pinned={isPinned}
+                        loading={isLoading}
+                        disabled={loadingWorkspaceId !== null}
+                        progress={
+                          progressNodeCount > 0 ? progress : undefined
+                        }
+                        onSelect={() => void selectWorkspace(workspace.id)}
+                        actions={
+                          <>
+                            <button
+                              type="button"
+                              disabled={updatingPinnedWorkspaceId !== null}
+                              onClick={() =>
+                                void toggleWorkspacePin(workspace, !isPinned)
+                              }
+                              className={`rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+                                isPinned
+                                  ? "opacity-100 text-[var(--color-accent)]"
+                                  : ""
+                              }`}
+                              title={
+                                isPinned ? "Unpin workspace" : "Pin workspace"
+                              }
+                              aria-label={`${isPinned ? "Unpin" : "Pin"} ${workspace.title}`}
+                            >
+                              {updatingPinnedWorkspaceId === workspace.id ? (
+                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Pin className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loadingWorkspaceAction !== null}
+                              onClick={() =>
+                                void requestWorkspaceAction(
+                                  workspace,
+                                  "archive"
+                                )
+                              }
+                              className="rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
+                              title="Archive workspace"
+                              aria-label={`Archive ${workspace.title}`}
+                            >
+                              {loadingWorkspaceAction?.id === workspace.id &&
+                              loadingWorkspaceAction.action === "archive" ? (
+                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Archive className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </>
+                        }
                       />
-                    </span>
-                  )}
-                  {!collapsed && (
-                    <button
-                      type="button"
-                      disabled={loadingWorkspaceAction !== null}
-                      onClick={() =>
-                        void requestWorkspaceAction(workspace, "archive")
-                      }
-                      className="mr-1 rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
-                      title="Archive workspace"
-                      aria-label={`Archive ${workspace.title}`}
-                    >
-                      {loadingWorkspaceAction?.id === workspace.id &&
-                      loadingWorkspaceAction.action === "archive" ? (
-                        <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Archive className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            {!collapsed &&
-              !debouncedQuery.trim() &&
-              filteredWorkspaces.length > RECENT_COMPACT_COUNT && (
-                <button
-                  type="button"
-                  onClick={() => setIsRecentExpanded((prev) => !prev)}
-                  className="mt-0.5 flex h-7 w-full items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-                >
-                  <ChevronDown
-                    className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
-                      isRecentExpanded ? "rotate-180" : ""
-                    }`}
-                  />
-                  <span>{isRecentExpanded ? "Show less" : "Show more"}</span>
-                </button>
-              )}
-            {!collapsed && filteredWorkspaces.length === 0 && (
-              <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
-                {workspaces.length ? "No matches" : "No workspaces yet"}
-              </p>
-            )}
+                    );
+                  }}
+                />
             </div>
-            )}
           </>
         )}
       </div>
@@ -1386,7 +1538,7 @@ export function WorkspaceSidebar({
           onClick={onEditProfile}
           title={collapsed ? profileName || "Profile" : undefined}
           aria-label={collapsed ? profileName || "Profile" : "Edit profile"}
-          className={`flex min-w-0 items-center overflow-hidden rounded-xl text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+          className={`flex min-w-0 items-center overflow-hidden rounded-xl text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
             collapsed
               ? "h-9 w-9 justify-center"
               : "h-10 flex-1 gap-2.5 px-2.5"
@@ -1422,7 +1574,7 @@ export function WorkspaceSidebar({
           onClick={onSettings}
           title="Settings"
           aria-label="Settings"
-          className={`flex shrink-0 items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+          className={`flex shrink-0 items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
             collapsed ? "h-9 w-9" : "h-10 w-10"
           }`}
         >
@@ -1545,13 +1697,14 @@ function SidebarAction({
       data-collapsed={collapsed}
       onClick={onClick}
       aria-pressed={ariaPressed}
+      aria-current={active ? "page" : undefined}
       title={collapsed ? label : undefined}
       aria-label={collapsed ? label : undefined}
-      className={`relative flex h-9 w-full items-center overflow-hidden rounded-xl text-xs font-medium transition ${
+      className={`relative flex h-9 w-full items-center overflow-hidden rounded-xl text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
         danger
           ? "text-rose-700 hover:bg-rose-50"
           : active
-            ? "bg-[var(--color-selected)] text-[var(--color-accent)] font-semibold shadow-[inset_2px_0_0_var(--color-accent)]"
+            ? "bg-[var(--color-selected)] font-semibold text-[var(--color-accent)] shadow-[inset_2px_0_0_var(--color-accent)]"
             : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
       } ${collapsed ? "justify-center" : "gap-2.5 px-2.5"}`}
     >

@@ -24,7 +24,7 @@ export function FloatingProgressHeader({
         role="group"
         aria-label={`${title} ${label} progress`}
         data-minimized={isMinimized}
-        className="pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)]/90 px-3 py-2 text-[var(--color-ink)] shadow-[0_4px_14px_rgba(35,51,60,0.1)] backdrop-blur motion-safe:transition-[padding,box-shadow] motion-safe:duration-200 motion-reduce:transition-none"
+        className="pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[var(--color-ink)] shadow-[var(--shadow-floating)] motion-safe:transition-[padding,box-shadow] motion-safe:duration-200 motion-reduce:transition-none"
       >
         <span
           title={title}
@@ -46,15 +46,15 @@ export function FloatingProgressHeader({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progress}
-            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[var(--color-border)]"
+            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[var(--color-panel-subtle)]"
           >
             <div
               className="h-full rounded-full bg-[var(--color-success)] motion-safe:transition-[width] motion-safe:duration-300 motion-reduce:transition-none"
               style={{ width: `${progress}%` }}
             />
           </div>
-          <span className="w-[5.75rem] shrink-0 text-right font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-            {progress}% mastered
+          <span className="max-w-[9rem] shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
+            {masteredCount}/{totalCount} mastered
           </span>
         </div>
         <button

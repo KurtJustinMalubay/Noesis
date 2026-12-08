@@ -13,7 +13,6 @@ function loadGrammar(language: QuizLanguage): Promise<Extension> {
   const cached = grammarCache.get(language);
   if (cached) return cached;
 
-  grammarCache.clear();
   const grammar = (async (): Promise<Extension> => {
     switch (language) {
       case "C":
@@ -45,7 +44,60 @@ function loadGrammar(language: QuizLanguage): Promise<Extension> {
           (await import("@codemirror/legacy-modes/mode/go")).go
         );
       case "auto":
-        return [];
+        return StreamLanguage.define({
+          startState: () => ({ inBlockComment: false }),
+          token(stream, state) {
+            if (stream.eatSpace()) return null;
+            if (state.inBlockComment) {
+              if (!stream.skipTo("*/")) {
+                stream.skipToEnd();
+                return "comment";
+              }
+              stream.match("*/");
+              state.inBlockComment = false;
+              return "comment";
+            }
+            if (stream.match("/*")) {
+              state.inBlockComment = true;
+              return "comment";
+            }
+            if (
+              stream.match(/\/\/.*/) ||
+              stream.match(/#.*/) ||
+              stream.match(/--.*/)
+            ) {
+              return "comment";
+            }
+            if (
+              stream.match(
+                /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/
+              )
+            ) {
+              return "string";
+            }
+            if (
+              stream.match(
+                /\b(?:true|false|null|undefined|none|nil|self|this)\b/i
+              )
+            ) {
+              return "atom";
+            }
+            if (
+              stream.match(
+                /\b(?:if|else|elif|for|while|return|function|def|class|const|let|var|import|from|as|export|default|new|try|catch|finally|throw|async|await|yield|public|private|static|void|int|float|double|string|bool|boolean|fn|use|mut|pub|struct|enum|impl|select|from|where|insert|update|delete|create|table|join|on|and|or)\b/i
+              )
+            ) {
+              return "keyword";
+            }
+            if (stream.match(/\b\d+(?:\.\d+)?\b/)) return "number";
+            if (stream.match(/[A-Za-z_$][\w$]*(?=\s*\()/)) {
+              return "function";
+            }
+            if (stream.match(/[A-Za-z_$][\w$]*/)) return "variableName";
+            stream.next();
+            return null;
+          },
+        });
     }
   })();
   grammarCache.set(language, grammar);
@@ -57,6 +109,7 @@ interface CodeEditorProps {
   theme: AppTheme;
   value: string;
   readOnly?: boolean;
+  compact?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -65,6 +118,7 @@ export function CodeEditor({
   theme,
   value,
   readOnly = false,
+  compact = false,
   onChange,
 }: CodeEditorProps) {
   const [languageExtension, setLanguageExtension] = useState<Extension[]>([]);
@@ -124,7 +178,11 @@ export function CodeEditor({
   );
 
   return (
-    <div className="relative h-full min-h-[280px] overflow-auto">
+    <div
+      className={`relative overflow-auto ${
+        compact ? "max-h-[420px] max-w-full" : "h-full min-h-[280px]"
+      }`}
+    >
       {loadError && (
         <p role="alert" className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-800">
           {loadError} Syntax highlighting is unavailable for this language.
@@ -133,14 +191,14 @@ export function CodeEditor({
       <CodeMirror
         value={value}
         onChange={onChange}
-        height="100%"
+        height={compact ? "auto" : "100%"}
         theme={isDark ? "dark" : "light"}
         extensions={extensions}
         readOnly={readOnly}
         basicSetup={{
           lineNumbers: true,
-          highlightActiveLine: true,
-          highlightActiveLineGutter: true,
+          highlightActiveLine: !readOnly,
+          highlightActiveLineGutter: !readOnly,
           bracketMatching: true,
           closeBrackets: true,
           indentOnInput: true,
@@ -149,7 +207,7 @@ export function CodeEditor({
           tabSize: 2,
         }}
         indentWithTab
-        className="h-full text-[13px]"
+        className={compact ? "text-xs" : "h-full text-[13px]"}
       />
     </div>
   );

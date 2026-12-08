@@ -2,6 +2,7 @@ import { Channel, isTauri } from "@tauri-apps/api/core";
 import { localAiRequest, localAiStream } from "../services/tauri/aiIpc.ts";
 import {
   GEMINI_MODEL_OPTIONS,
+  getAiCredentialStorageError,
   getOpenAiApiKey,
   getOpenAiPreset,
   loadAiSettings,
@@ -31,11 +32,17 @@ export interface GeminiRequestOptions {
   modelId?: string;
   provider?: AiProvider;
   baseUrl?: string;
+  openCodeUsername?: string;
+  openCodePassword?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
-  rateLimitMode?: "retry" | "fail-fast";
+  rateLimitMode?: "retry" | "fallback" | "fail-fast";
   feature?: AiUsageFeature;
 }
+
+export type GeminiJsonValidator<T> = (
+  value: unknown
+) => T | Promise<T>;
 
 interface GeminiApiResponse {
   candidates?: Array<{
@@ -168,6 +175,14 @@ interface ProviderConfig {
   model: string;
   endpoint: string;
   apiKey?: string;
+  openCodeModel?: { providerID: string; id: string };
+  openCodeUsername?: string;
+  openCodePassword?: string;
+}
+
+export interface OpenCodeModelOption {
+  reference: string;
+  label: string;
 }
 
 function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -200,14 +215,20 @@ async function requestEndpoint(
   });
   const result = await abortable(localAiRequest({
     url: endpoint,
-    method: (init.method === "POST" ? "POST" : "GET"),
+    method:
+      init.method === "POST"
+        ? "POST"
+        : init.method === "DELETE"
+          ? "DELETE"
+          : "GET",
     headers,
     body: typeof init.body === "string" ? init.body : undefined,
   }), init.signal ?? undefined);
   if (init.signal?.aborted) {
     throw new DOMException("The request was aborted.", "AbortError");
   }
-  return new Response(result.body, {
+  const bodylessStatus = [204, 205, 304].includes(result.status);
+  return new Response(bodylessStatus ? null : result.body, {
     status: result.status,
     statusText: result.status_text,
     headers: { "Content-Type": "application/json" },
@@ -241,9 +262,61 @@ async function requestNativeStream(
   });
 }
 
+function parseOpenCodeModelReference(
+  reference: string
+): { providerID: string; id: string } {
+  const separator = reference.indexOf("/");
+  const providerID = reference.slice(0, separator);
+  const id = reference.slice(separator + 1);
+  if (separator <= 0 || !id || reference.includes("#")) {
+    throw new Error(
+      "OpenCode model IDs must use provider/model format, or leave the model blank to use OpenCode's default."
+    );
+  }
+  return { providerID, id };
+}
+
 function getProviderConfig(opts: GeminiRequestOptions): ProviderConfig {
   const settings = loadAiSettings();
   const provider = opts.provider ?? settings.provider;
+  if (provider === "opencode") {
+    const rawBaseUrl = opts.baseUrl ?? settings.openCodeBaseUrl;
+    let serverUrl: URL;
+    try {
+      serverUrl = new URL(rawBaseUrl);
+    } catch {
+      throw new Error(`Invalid OpenCode server URL: ${rawBaseUrl}`);
+    }
+    if (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") {
+      throw new Error("OpenCode server URL must use HTTP or HTTPS.");
+    }
+    if (serverUrl.username || serverUrl.password) {
+      throw new Error(
+        "Enter OpenCode server credentials in Settings, not in the server URL."
+      );
+    }
+    const openCodePassword =
+      opts.openCodePassword ?? settings.openCodePassword;
+    if (openCodePassword) {
+      const credentialError =
+        getAiCredentialStorageError(openCodePassword);
+      if (credentialError) throw new Error(credentialError);
+    }
+    const modelReference =
+      opts.modelId?.trim() || settings.openCodeModel.trim();
+    const model = modelReference
+      ? parseOpenCodeModelReference(modelReference)
+      : undefined;
+    return {
+      provider,
+      model: modelReference || "OpenCode default model",
+      endpoint: serverUrl.origin,
+      openCodeModel: model,
+      openCodeUsername:
+        opts.openCodeUsername ?? settings.openCodeUsername,
+      openCodePassword,
+    };
+  }
   const model =
     opts.modelId ??
     (provider === "openai-compatible"
@@ -263,6 +336,10 @@ function getProviderConfig(opts: GeminiRequestOptions): ProviderConfig {
 
   if (provider === "gemini") {
     const apiKey = opts.apiKey ?? settings.apiKey;
+    if (apiKey) {
+      const credentialError = getAiCredentialStorageError(apiKey);
+      if (credentialError) throw new Error(credentialError);
+    }
     if (!apiKey.trim()) {
       throw new Error(
         "Missing Gemini API key. Open Settings to paste your personal API key."
@@ -302,6 +379,10 @@ function getProviderConfig(opts: GeminiRequestOptions): ProviderConfig {
   endpoint.search = "";
   endpoint.hash = "";
   const apiKey = (opts.apiKey ?? getOpenAiApiKey(settings)).trim();
+  if (apiKey) {
+    const credentialError = getAiCredentialStorageError(apiKey);
+    if (credentialError) throw new Error(credentialError);
+  }
   const preset = getOpenAiPreset(settings.openAiPreset);
   if (!opts.baseUrl && preset.requiresApiKey && !apiKey) {
     throw new Error(
@@ -332,6 +413,369 @@ function getOpenAiHeaders(
     headers["X-Title"] = "Noesis";
   }
   return headers;
+}
+
+function getOpenCodeHeaders(config: ProviderConfig): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
+  if (config.openCodePassword) {
+    const credentials = new TextEncoder().encode(
+      `${config.openCodeUsername || "opencode"}:${config.openCodePassword}`
+    );
+    const binary = Array.from(credentials, (byte) =>
+      String.fromCharCode(byte)
+    ).join("");
+    headers.Authorization = `Basic ${btoa(binary)}`;
+  }
+  return headers;
+}
+
+function getOpenCodeEndpoint(config: ProviderConfig, path: string): string {
+  return new URL(`/api${path}`, `${config.endpoint}/`).toString();
+}
+
+export async function fetchOpenCodeModels(
+  baseUrl: string,
+  username = "opencode",
+  password?: string
+): Promise<OpenCodeModelOption[]> {
+  let serverUrl: URL;
+  try {
+    serverUrl = new URL(baseUrl);
+  } catch {
+    throw new Error(`Invalid OpenCode server URL: ${baseUrl}`);
+  }
+  if (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") {
+    throw new Error("OpenCode server URL must use HTTP or HTTPS.");
+  }
+  if (serverUrl.username || serverUrl.password) {
+    throw new Error(
+      "Enter OpenCode server credentials in Settings, not in the server URL."
+    );
+  }
+  const config: ProviderConfig = {
+    provider: "opencode",
+    model: "OpenCode model list",
+    endpoint: serverUrl.origin,
+    openCodeUsername: username,
+    openCodePassword: password,
+  };
+  const response = await requestEndpoint(
+    getOpenCodeEndpoint(config, "/model"),
+    { method: "GET", headers: getOpenCodeHeaders(config) },
+    true
+  );
+  const responseText = await response.text();
+  if (!response.ok) {
+    throw new AiApiError(
+      "opencode",
+      config.model,
+      response.status,
+      response.statusText,
+      responseText
+    );
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(responseText) as unknown;
+  } catch {
+    throw new Error("OpenCode returned an invalid model list.");
+  }
+  const models = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === "object" &&
+        Array.isArray((payload as Record<string, unknown>).data)
+      ? ((payload as Record<string, unknown>).data as unknown[])
+      : null;
+  if (!models) {
+    throw new Error("OpenCode's model response did not contain a model list.");
+  }
+  const options: OpenCodeModelOption[] = [];
+  for (const model of models) {
+    if (!model || typeof model !== "object") continue;
+    const item = model as Record<string, unknown>;
+    if (
+      item.enabled === false ||
+      (typeof item.type === "string" && item.type !== "chat")
+    ) {
+      continue;
+    }
+    const providerID =
+      typeof item.providerID === "string" ? item.providerID.trim() : "";
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    if (!providerID || !id) continue;
+    const reference = `${providerID}/${id}`;
+    if (reference.length > 240) continue;
+    const name =
+      typeof item.name === "string" && item.name.trim() ? item.name.trim() : id;
+    options.push({ reference, label: `${name} (${reference})` });
+  }
+  return options;
+}
+
+function formatOpenCodePrompt(opts: GeminiRequestOptions): string {
+  const sections = [
+    "This is a text-only request from Noesis. Answer the educational request directly; do not perform coding or other agent tasks.",
+    `Noesis instructions:\n${opts.systemInstruction}`,
+    `Learner request and context:\n${opts.userPrompt}`,
+  ];
+  if (opts.jsonSchema) {
+    sections.push(
+      `Required JSON schema:\n${JSON.stringify(opts.jsonSchema)}\nReturn only valid JSON matching this schema, without Markdown fences or extra prose.`
+    );
+  }
+  const outputLimit =
+    opts.maxOutputTokens ?? getLocalOutputTokenBudget();
+  sections.push(
+    `Output guidance: aim for no more than approximately ${outputLimit} tokens. OpenCode's session API cannot enforce this cap, so keep the answer concise.`
+  );
+  return sections.join("\n\n");
+}
+
+async function openCodeRequest(
+  config: ProviderConfig,
+  path: string,
+  method: "GET" | "POST" | "DELETE",
+  signal: AbortSignal,
+  body?: Record<string, unknown>
+): Promise<Response> {
+  const response = await requestEndpoint(
+    getOpenCodeEndpoint(config, path),
+    {
+      method,
+      headers: getOpenCodeHeaders(config),
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+    },
+    true
+  );
+  if (!response.ok) {
+    throw new AiApiError(
+      "opencode",
+      config.model,
+      response.status,
+      response.statusText,
+      await response.text()
+    );
+  }
+  return response;
+}
+
+function getOpenCodeSession(
+  responseText: string
+): { id: string; toolsDisabled: boolean } {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(responseText) as unknown;
+  } catch {
+    throw new Error("OpenCode returned an invalid session response.");
+  }
+  if (!payload || typeof payload !== "object") {
+    throw new Error("OpenCode returned an invalid session response.");
+  }
+  const data = (payload as Record<string, unknown>).data;
+  const session =
+    data && typeof data === "object"
+      ? (data as Record<string, unknown>)
+      : undefined;
+  const id = session?.id;
+  if (typeof id !== "string" || !id.trim()) {
+    throw new Error("OpenCode did not return a session ID.");
+  }
+  const permissions = session && Array.isArray(session.permissions)
+    ? session.permissions
+    : [];
+  const toolsDisabled =
+    permissions.length === 1 &&
+    Boolean(permissions[0]) &&
+    typeof permissions[0] === "object" &&
+    (permissions[0] as Record<string, unknown>).action === "*" &&
+    (permissions[0] as Record<string, unknown>).resource === "*" &&
+    (permissions[0] as Record<string, unknown>).effect === "deny";
+  return { id, toolsDisabled };
+}
+
+function getOpenCodeAssistantText(responseText: string): string {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(responseText) as unknown;
+  } catch {
+    throw new Error("OpenCode returned an invalid message response.");
+  }
+  if (!payload || typeof payload !== "object") {
+    throw new Error("OpenCode returned an invalid message response.");
+  }
+  const data = (payload as Record<string, unknown>).data;
+  if (!Array.isArray(data)) {
+    throw new Error("OpenCode's message response did not contain a message list.");
+  }
+  const assistant = data.find(
+    (message): message is Record<string, unknown> =>
+      Boolean(message) &&
+      typeof message === "object" &&
+      (message as Record<string, unknown>).type === "assistant"
+  );
+  if (!assistant) {
+    throw new Error("OpenCode finished without returning an assistant message.");
+  }
+  if (assistant.error) {
+    const detail =
+      typeof assistant.error === "string"
+        ? assistant.error
+        : JSON.stringify(assistant.error);
+    const normalized = detail.toLowerCase();
+    if (/quota|resource_exhausted|usage limit|billing/.test(normalized)) {
+      throw new Error(
+        "The model configured in OpenCode has reached its usage quota. Check that provider's usage or billing limits, or wait for the quota to reset."
+      );
+    }
+    if (/401|403|unauthorized|permission denied|invalid api key/.test(normalized)) {
+      throw new Error(
+        "The model provider configured in OpenCode rejected its credentials. Check that provider's API key in OpenCode."
+      );
+    }
+    throw new Error(
+      "The model configured in OpenCode returned an error. Check its provider and model status in OpenCode, then try again."
+    );
+  }
+  const content = Array.isArray(assistant.content) ? assistant.content : [];
+  const text = content
+    .filter(
+      (part): part is Record<string, unknown> =>
+        Boolean(part) &&
+        typeof part === "object" &&
+        (part as Record<string, unknown>).type === "text"
+    )
+    .map((part) => (typeof part.text === "string" ? part.text : ""))
+    .join("");
+  if (!text.trim()) {
+    throw new Error("OpenCode finished without returning text. Try again.");
+  }
+  return text;
+}
+
+async function generateOpenCodeText(
+  opts: GeminiRequestOptions,
+  config: ProviderConfig,
+  signal: AbortSignal
+): Promise<string> {
+  let sessionId: string | undefined;
+  let responseText = "";
+  let requestError: unknown;
+  try {
+    const createResponse = await openCodeRequest(
+      config,
+      "/session",
+      "POST",
+      signal,
+      {
+        title: "Noesis temporary generation",
+        permissions: [{ action: "*", resource: "*", effect: "deny" }],
+        ...(config.openCodeModel ? { model: config.openCodeModel } : {}),
+      }
+    );
+    const session = getOpenCodeSession(await createResponse.text());
+    sessionId = session.id;
+    if (!session.toolsDisabled) {
+      throw new Error(
+        "OpenCode did not confirm that all session tools are disabled. No prompt was sent."
+      );
+    }
+    const prompt = formatOpenCodePrompt(opts);
+    const promptResponse = await openCodeRequest(
+      config,
+      `/session/${encodeURIComponent(sessionId)}/prompt`,
+      "POST",
+      signal,
+      { text: prompt }
+    );
+    await promptResponse.text();
+    await openCodeRequest(
+      config,
+      `/experimental/session/${encodeURIComponent(sessionId)}/wait`,
+      "POST",
+      signal
+    );
+    const messagesUrl = new URL(
+      getOpenCodeEndpoint(
+        config,
+        `/session/${encodeURIComponent(sessionId)}/message`
+      )
+    );
+    messagesUrl.searchParams.set("type", "assistant");
+    messagesUrl.searchParams.set("order", "desc");
+    messagesUrl.searchParams.set("limit", "20");
+    const messagesResponse = await requestEndpoint(
+      messagesUrl.toString(),
+      { method: "GET", headers: getOpenCodeHeaders(config), signal },
+      true
+    );
+    if (!messagesResponse.ok) {
+      throw new AiApiError(
+        "opencode",
+        config.model,
+        messagesResponse.status,
+        messagesResponse.statusText,
+        await messagesResponse.text()
+      );
+    }
+    responseText = await messagesResponse.text();
+  } catch (error) {
+    requestError = error;
+  }
+
+  let cleanupError: unknown;
+  if (sessionId) {
+    const cleanupController = new AbortController();
+    const cleanupTimeout = setTimeout(
+      () => cleanupController.abort(),
+      5000
+    );
+    try {
+      const deleteResponse = await requestEndpoint(
+        getOpenCodeEndpoint(
+          config,
+          `/session/${encodeURIComponent(sessionId)}`
+        ),
+        {
+          method: "DELETE",
+          headers: getOpenCodeHeaders(config),
+          signal: cleanupController.signal,
+        },
+        true
+      );
+      if (!deleteResponse.ok && deleteResponse.status !== 404) {
+        throw new AiApiError(
+          "opencode",
+          config.model,
+          deleteResponse.status,
+          deleteResponse.statusText,
+          await deleteResponse.text()
+        );
+      }
+    } catch (error) {
+      cleanupError = error;
+    } finally {
+      clearTimeout(cleanupTimeout);
+    }
+  }
+
+  if (cleanupError) {
+    const cleanupMessage =
+      `Noesis could not delete temporary OpenCode session ${sessionId}. ` +
+      "Delete it manually in OpenCode before continuing.";
+    const requestMessage =
+      requestError instanceof Error ? ` ${requestError.message}` : "";
+    throw new Error(`${cleanupMessage}${requestMessage}`);
+  }
+  if (requestError) throw requestError;
+
+  const text = getOpenCodeAssistantText(responseText);
+  recordResponseUsage(opts, text, null);
+  return text;
 }
 
 export function isLocalAiEndpoint(baseUrl: string): boolean {
@@ -373,7 +817,7 @@ function getTemperature(opts: GeminiRequestOptions): number {
   const provider = opts.provider ?? settings.provider;
   const temperature =
     opts.temperature ??
-    (provider === "openai-compatible"
+    (provider !== "gemini"
       ? settings.localTemperature
       : settings.creativityPreset === "focused"
         ? 0.2
@@ -409,11 +853,63 @@ function formatApiError(
   statusText: string,
   responseText: string
 ): string {
-  const name = provider === "gemini" ? "Gemini" : "OpenAI-compatible AI";
-  return `${name} API Error (${status}) [${model}]: ${getErrorDetail(
-    responseText,
-    statusText
-  )}`;
+  const providerName =
+    provider === "gemini"
+      ? "Gemini"
+      : provider === "opencode"
+        ? "OpenCode"
+        : "Your AI provider";
+  const detail = getErrorDetail(responseText, statusText).toLowerCase();
+  const numericStatus = Number(status);
+  if (provider === "opencode") {
+    if (numericStatus === 401 || numericStatus === 403) {
+      return "OpenCode rejected the server credentials. Check the username and password in Settings.";
+    }
+    if (numericStatus === 404) {
+      return "The OpenCode API endpoint was not found. Start OpenCode with `opencode serve` and check its server URL in Settings.";
+    }
+    if (numericStatus === 429) {
+      return /quota|resource_exhausted|usage limit|billing/.test(detail)
+        ? "The model configured in OpenCode has reached its usage quota. Check that provider's usage or billing limits, or wait for the quota to reset."
+        : "OpenCode is receiving requests too quickly. Wait a moment, then try again.";
+    }
+    if ([500, 502, 503, 504].includes(numericStatus)) {
+      return "OpenCode or its configured model is temporarily unavailable. Try again in a minute.";
+    }
+    return "OpenCode couldn't complete the request. Check that its server and configured model are available, then try again.";
+  }
+  const modelUnavailable =
+    numericStatus === 404 ||
+    /model.{0,30}(not found|not available|not supported)|unknown model/.test(
+      detail
+    );
+
+  if (modelUnavailable) {
+    return `${providerName} model "${model}" isn't available for this API project. Check the model name in Settings or choose another supported model.`;
+  }
+
+  if (numericStatus === 429) {
+    if (/quota|resource_exhausted|usage limit|billing/.test(detail)) {
+      return provider === "gemini"
+        ? "You've reached your Gemini API quota. Check usage and limits in Google AI Studio, or wait for the quota to reset before trying again. Gemini app subscription limits are separate from API limits."
+        : "You've reached your AI provider's usage quota. Check its usage or billing page, or wait for the quota to reset before trying again.";
+    }
+    return `${providerName} is receiving requests too quickly. Wait a moment, then try again.`;
+  }
+
+  if (numericStatus === 401 || numericStatus === 403) {
+    return `${providerName} rejected the API key or project access. Check the key in Settings and make sure the API is enabled for its project.`;
+  }
+
+  if (numericStatus === 400 || numericStatus === 413) {
+    return `${providerName} couldn't process this request. Try a shorter prompt or select a different model.`;
+  }
+
+  if ([500, 502, 503, 504].includes(numericStatus)) {
+    return `${providerName} is temporarily unavailable. Try again in a minute.`;
+  }
+
+  return `${providerName} couldn't complete the request. Try again. If it keeps happening, check your API key and model settings.`;
 }
 
 class AiApiError extends Error {
@@ -478,7 +974,7 @@ function getDefaultTimeoutMs(
   provider: AiProvider,
   tier: ModelTier
 ): number {
-  if (provider === "openai-compatible") {
+  if (provider !== "gemini") {
     return tier === "synthesis" ? 300_000 : 120_000;
   }
   return tier === "synthesis" ? 180_000 : 60_000;
@@ -488,7 +984,7 @@ function prepareRequestOptions(
   opts: GeminiRequestOptions,
   provider: AiProvider
 ): GeminiRequestOptions {
-  if (provider !== "openai-compatible") {
+  if (provider === "gemini") {
     return {
       ...opts,
       ...fitRequestToProviderBudget(
@@ -545,18 +1041,54 @@ async function withRequestTimeout<T>(
     return await request(controller.signal);
   } catch (error) {
     if (timedOut) {
+      const target =
+        config.provider === "gemini"
+          ? "Gemini"
+          : config.provider === "opencode"
+            ? "OpenCode server"
+            : isLocalAiEndpoint(config.endpoint)
+              ? "your local AI server"
+              : "your AI provider";
+      const cleanupWarning =
+        error instanceof Error &&
+        error.message.startsWith(
+          "Noesis could not delete temporary OpenCode session"
+        )
+          ? ` ${error.message}`
+          : "";
       throw new Error(
-        `${config.provider === "gemini" ? "Gemini" : "Local AI"} request timed out after ${Math.ceil(
-          timeoutMs / 1000
-        )} seconds [${config.model}]. Try again or check the provider connection.`
+        `${target} took too long to respond. Try again shortly.${
+          config.provider === "opencode"
+            ? " Make sure `opencode serve` is running."
+            : config.provider === "openai-compatible" &&
+                isLocalAiEndpoint(config.endpoint)
+            ? " Make sure the server is running."
+            : ""
+        }${cleanupWarning}`
       );
     }
     if (opts.signal?.aborted) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith(
+          "Noesis could not delete temporary OpenCode session"
+        )
+      ) {
+        throw new Error(`Request cancelled. ${error.message}`);
+      }
       throw new DOMException("The request was aborted.", "AbortError");
     }
     if (error instanceof TypeError) {
+      const message =
+        config.provider === "gemini"
+          ? "Couldn't connect to Gemini. Check your internet connection and try again."
+          : config.provider === "opencode"
+            ? "Couldn't connect to OpenCode. Make sure `opencode serve` is running and the server URL in Settings is correct."
+            : isLocalAiEndpoint(config.endpoint)
+              ? "Couldn't connect to your local AI server. Make sure it's running and the server URL in Settings is correct."
+              : "Couldn't connect to your AI provider. Check your internet connection and provider settings.";
       throw new Error(
-        `${config.provider === "gemini" ? "Gemini" : "Local AI"} could not reach model ${config.model}: ${error.message || "network request failed"}. Check your network or local server.`
+        message
       );
     }
     throw error;
@@ -624,7 +1156,7 @@ async function fetchWithTransientRetry(
     }
 
     const retryLimit =
-      response.status === 429 && rateLimitMode === "fail-fast"
+      response.status === 429 && rateLimitMode !== "retry"
         ? 0
         : response.status === 503
           ? 4
@@ -697,7 +1229,12 @@ export function isRateLimitApiError(error: unknown): boolean {
   if (error instanceof AiApiError) {
     return error.status === 429;
   }
-  return error instanceof Error && /API Error \(429\)/.test(error.message);
+  return (
+    error instanceof Error &&
+    /API Error \(429\)|quota|rate limit|requests too quickly|too many requests/i.test(
+      error.message
+    )
+  );
 }
 
 async function withConfiguredFallback<T>(
@@ -916,6 +1453,11 @@ async function generateGeminiTextOnce(
   const provider = opts.provider ?? loadAiSettings().provider;
   const requestOptions = prepareRequestOptions(opts, provider);
   const config = getProviderConfig(requestOptions);
+  if (config.provider === "opencode") {
+    return withRequestTimeout(requestOptions, config, (signal) =>
+      generateOpenCodeText(requestOptions, config, signal)
+    );
+  }
   const isGemini = config.provider === "gemini";
   return withRequestTimeout(requestOptions, config, async (signal) => {
     const headers = isGemini
@@ -976,7 +1518,7 @@ async function generateGeminiTextOnce(
       result = getResponseText(config.provider, responseText);
     } catch {
       throw new Error(
-        `${config.provider === "gemini" ? "Gemini" : "Local AI"} returned an invalid JSON response for model ${config.model}.`
+        `${config.provider === "gemini" ? "Gemini" : "Your AI provider"} returned a response in an unexpected format. Try again, or choose another model if this keeps happening.`
       );
     }
     if (result.error) {
@@ -992,7 +1534,7 @@ async function generateGeminiTextOnce(
     }
     if (!result.text) {
       throw new Error(
-        `${config.provider === "gemini" ? "Gemini" : "Local AI"} returned an empty response for model ${config.model}.`
+        `${config.provider === "gemini" ? "Gemini" : "Your AI provider"} returned no answer. Try again.`
       );
     }
     recordResponseUsage(requestOptions, result.text, result.usage);
@@ -1046,6 +1588,17 @@ async function streamGeminiTextOnce(
   const provider = opts.provider ?? loadAiSettings().provider;
   const requestOptions = prepareRequestOptions(opts, provider);
   const config = getProviderConfig(requestOptions);
+  if (config.provider === "opencode") {
+    return withRequestTimeout(requestOptions, config, async (signal) => {
+      const text = await generateOpenCodeText(
+        requestOptions,
+        config,
+        signal
+      );
+      onChunk(text);
+      return text;
+    });
+  }
   const isGemini = config.provider === "gemini";
   const endpoint = isGemini
     ? config.endpoint.replace(":generateContent", ":streamGenerateContent") +
@@ -1133,7 +1686,7 @@ async function streamGeminiTextOnce(
         result = getResponseText(config.provider, responseText);
       } catch {
         throw new Error(
-          `Local AI returned an invalid JSON or streaming response for model ${config.model}.`
+          "Your AI provider returned a response in an unexpected format. Check the selected model and try again."
         );
       }
       if (result.error || !result.text) {
@@ -1256,7 +1809,7 @@ async function streamGeminiTextOnce(
           idleTimer = setTimeout(() => {
             reject(
               new Error(
-                `${config.provider === "gemini" ? "Gemini" : "Local AI"} stream stalled for ${STREAM_IDLE_TIMEOUT_MS / 1000}s.`
+                `${config.provider === "gemini" ? "Gemini" : "Your AI provider"} stopped responding before finishing. Try again.`
               )
             );
           }, STREAM_IDLE_TIMEOUT_MS);
@@ -1315,22 +1868,29 @@ function parseStructuredJson<T>(
 }
 
 export async function generateGeminiJson<T>(
-  opts: GeminiRequestOptions & { jsonSchema: Record<string, unknown> }
+  opts: GeminiRequestOptions & { jsonSchema: Record<string, unknown> },
+  validate?: GeminiJsonValidator<T>
 ): Promise<T> {
   const raw = await generateGeminiText(opts);
-  return parseOrRepairGeminiJson<T>(opts, raw);
+  return parseOrRepairGeminiJson<T>(opts, raw, validate);
 }
 
 export async function parseOrRepairGeminiJson<T>(
   opts: GeminiRequestOptions & { jsonSchema: Record<string, unknown> },
-  raw: string
+  raw: string,
+  validate?: GeminiJsonValidator<T>
 ): Promise<T> {
-  try {
-    const parsed = parseStructuredJson<T>(raw, opts.jsonSchema);
+  const parseAndValidate = async (text: string): Promise<T> => {
+    const parsed = parseStructuredJson<unknown>(text, opts.jsonSchema);
     if (!hasStructuredContent(parsed)) {
       throw new Error("The model returned no valid structured items.");
     }
-    return parsed;
+    return validate ? await validate(parsed) : (parsed as T);
+  };
+  const describe = (error: unknown) =>
+    error instanceof Error ? error.message : String(error);
+  try {
+    return await parseAndValidate(raw);
   } catch (initialError) {
     const config = getProviderConfig(opts);
     try {
@@ -1339,30 +1899,27 @@ export async function parseOrRepairGeminiJson<T>(
         temperature: 0,
         maxOutputTokens: Math.min(
           opts.maxOutputTokens ?? 1200,
-          config.provider === "openai-compatible"
+          config.provider !== "gemini"
             ? loadAiSettings().localMaxOutputTokens
             : 2400
         ),
         systemInstruction:
           "Return ONLY valid compact JSON matching the exact schema. Escape all quotes and newlines inside strings. No markdown fences or prose.",
-        userPrompt: `Repair this response into valid JSON matching the schema.\nSchema: ${JSON.stringify(
+        userPrompt: `Repair this response into valid JSON matching the schema and validation requirements.\nSchema: ${JSON.stringify(
           opts.jsonSchema
-        )}\nResponse:\n${raw}`,
+        )}\nValidation issue: ${describe(initialError)}\nResponse:\n${raw}`,
       });
-      const parsed = parseStructuredJson<T>(repaired, opts.jsonSchema);
-      if (!hasStructuredContent(parsed)) {
-        throw new Error("The repair response contained no valid structured items.");
-      }
-      return parsed;
+      return await parseAndValidate(repaired);
     } catch (repairError) {
+      if (isRateLimitApiError(repairError)) throw repairError;
+      const providerLabel =
+        config.provider === "gemini"
+          ? "Gemini"
+          : config.provider === "opencode"
+            ? "OpenCode"
+            : "Local AI";
       throw new Error(
-        `${config.provider === "gemini" ? "Gemini" : "Local AI"} model ${config.model} returned invalid JSON and automatic repair failed: ${
-          repairError instanceof Error
-            ? repairError.message
-            : initialError instanceof Error
-              ? initialError.message
-              : "Unknown repair error"
-        }`
+        `${providerLabel} model ${config.model} returned invalid JSON and automatic repair failed: ${describe(repairError)} (initial parse error: ${describe(initialError)})`
       );
     }
   }
@@ -1373,6 +1930,8 @@ export async function testGeminiConnection(options: {
   modelId?: string;
   provider?: AiProvider;
   baseUrl?: string;
+  openCodeUsername?: string;
+  openCodePassword?: string;
 } = {}): Promise<void> {
   const response = await generateGeminiText({
     tier: "fast",

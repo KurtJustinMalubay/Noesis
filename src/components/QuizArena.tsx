@@ -8,21 +8,24 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
   Code2,
+  Expand,
   FileText,
   Mic,
   MicOff,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Plus,
   PanelRightClose,
   PanelRightOpen,
   Play,
   RotateCcw,
   Save,
+  Shrink,
   Sparkles,
   Square,
   Volume2,
@@ -35,6 +38,8 @@ import {
   stopSpeaking,
 } from "../utils/speech";
 import { loadQuizPreferences, saveQuizPreferences } from "../ai/quizService";
+import { parseLessonQuizBlueprint } from "../ai/lessonResponse";
+import { gradeObjectiveQuizAnswer } from "../ai/diagnosticQuiz";
 import type { QuizBatchProgress } from "../ai/quizService";
 import type { AppTheme } from "../ai/keyStore";
 import type {
@@ -46,16 +51,32 @@ import type {
   QuizQuestion,
   QuizQuestionType,
 } from "../types/domain";
+import { parseExcalidrawScene } from "../utils/excalidrawScene";
+import { parseQuizDiagramAnswer } from "../utils/quizDiagramAnswer";
+import { DRAWIO_PLUGIN_ID } from "../plugins/registry";
+import { usePluginStore } from "../plugins/pluginStore";
+import { useDrawioRuntimeStore } from "../plugins/drawioRuntimeStore";
 import { RichContent } from "./ui/RichContent";
 
 const CodeEditor = lazy(() =>
   import("./ui/CodeEditor").then((module) => ({ default: module.CodeEditor }))
 );
+const QuizDiagramEditor = lazy(() =>
+  import("./QuizDiagramEditor").then((module) => ({
+    default: module.QuizDiagramEditor,
+  }))
+);
 
 const FORMATS: Array<{ id: QuizQuestionType; label: string; detail: string }> = [
-  { id: "mcq", label: "Multiple Choice", detail: "Fast conceptual recall" },
-  { id: "open_ended", label: "Open-Ended", detail: "Explain from first principles" },
-  { id: "coding", label: "Coding Challenge", detail: "Implement a solution" },
+  { id: "mcq", label: "Multiple choice", detail: "Choose one answer" },
+  { id: "true_false", label: "True or false", detail: "Check a statement" },
+  { id: "multi_select", label: "Select all that apply", detail: "Choose every correct answer" },
+  { id: "fill_blank", label: "Fill in the blank", detail: "Recall a key term or fact" },
+  { id: "matching", label: "Matching", detail: "Connect related ideas" },
+  { id: "ordering", label: "Ordering", detail: "Put steps in sequence" },
+  { id: "open_ended", label: "Written response", detail: "Explain in your own words" },
+  { id: "diagram", label: "Diagram task", detail: "Build or edit a visual solution" },
+  { id: "coding", label: "Coding challenge", detail: "Write a solution" },
 ];
 
 const LANGUAGES: Array<{ id: QuizLanguage; label: string }> = [
@@ -72,14 +93,10 @@ const LANGUAGES: Array<{ id: QuizLanguage; label: string }> = [
   { id: "Go", label: "Go" },
 ];
 
-interface QuizItem {
-  type: QuizQuestionType;
-  questionIndexes: number[];
-}
-
 interface QuizArenaProps {
   nodeId: string | null;
   lessonTitle: string;
+  quizBlueprintJson: string | null;
   theme: AppTheme;
   questions: QuizQuestion[];
   savedConfig: QuizGenerationConfig | null;
@@ -96,7 +113,11 @@ interface QuizArenaProps {
   onCancelGeneration: () => void;
   onConfigure: (nodeId: string) => void;
   onCancelConfiguration: () => void;
-  onGenerate: (nodeId: string, config: QuizGenerationConfig) => Promise<void>;
+  onGenerate: (
+    nodeId: string,
+    config: QuizGenerationConfig,
+    append?: boolean
+  ) => Promise<void>;
   onSaveDraft: (nodeId: string, draft: QuizDraft) => Promise<void>;
   onResetAttempt: (nodeId: string) => Promise<void>;
   onSubmit: (
@@ -108,14 +129,97 @@ interface QuizArenaProps {
 }
 
 function isAnswered(question: QuizQuestion, answer: QuizAnswer | undefined) {
-  return question.type === "mcq"
-    ? typeof answer === "number"
-    : typeof answer === "string" && answer.trim().length > 0;
+  if (question.type === "diagram") {
+    if (typeof answer !== "string") return false;
+    const diagram = parseQuizDiagramAnswer(answer);
+    if (diagram) {
+      return diagram.mode === "mermaid"
+        ? Boolean(diagram.mermaidSource.trim())
+        : diagram.nodes.length > 0;
+    }
+    const scene = parseExcalidrawScene(answer);
+    return Boolean(
+      scene?.elements.some((element) => element.isDeleted !== true)
+    );
+  }
+  if (question.type === "mcq" || question.type === "true_false") {
+    return typeof answer === "number";
+  }
+  if (question.type === "multi_select") {
+    return Array.isArray(answer) && answer.length > 0;
+  }
+  if (question.type === "matching") {
+    return (
+      Array.isArray(answer) &&
+      answer.length === question.matchingPairs?.length &&
+      answer.every((selection) => selection >= 0)
+    );
+  }
+  if (question.type === "ordering") {
+    return (
+      Array.isArray(answer) && answer.length === question.orderItems?.length
+    );
+  }
+  return typeof answer === "string" && answer.trim().length > 0;
+}
+
+function getDiagramAnswerSummary(answer: string): string {
+  const diagram = parseQuizDiagramAnswer(answer);
+  if (diagram?.mode === "mermaid") {
+    const lines = diagram.mermaidSource
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return `Mermaid diagram submitted (${lines.length} non-empty lines).`;
+  }
+  if (diagram?.mode === "canvas" || diagram?.mode === "drawio") {
+    const labels = diagram.nodes
+      .map((node) => node.data.label.trim())
+      .filter(Boolean);
+    return `Draw.io diagram submitted with ${diagram.nodes.length} nodes and ${diagram.edges.length} connections${
+      labels.length ? `; labels: ${labels.join(", ")}` : ""
+    }.`;
+  }
+  const scene = parseExcalidrawScene(answer);
+  if (!scene) return "Invalid diagram answer.";
+  const elements = scene.elements.filter(
+    (element) => element.isDeleted !== true
+  );
+  if (!elements.length) return "No diagram elements submitted.";
+  const labels = elements
+    .flatMap((element) =>
+      element.type === "text" ? [element.text.trim()] : []
+    )
+    .filter(Boolean);
+  return `Previous-format diagram submitted with ${elements.length} elements${
+    labels.length ? `; labels: ${labels.join(", ")}` : ""
+  }.`;
+}
+
+function isChoiceQuestion(type: QuizQuestionType | undefined) {
+  return (
+    type === "mcq" || type === "true_false" || type === "multi_select"
+  );
+}
+
+function sameQuizConfig(
+  left: QuizGenerationConfig,
+  right: QuizGenerationConfig
+): boolean {
+  return (
+    left.formatMode === right.formatMode &&
+    left.count === right.count &&
+    left.language === right.language &&
+    left.difficultyMode === right.difficultyMode &&
+    left.formats.length === right.formats.length &&
+    left.formats.every((format, index) => format === right.formats[index])
+  );
 }
 
 export function QuizArena({
   nodeId,
   lessonTitle,
+  quizBlueprintJson,
   theme,
   questions,
   savedConfig,
@@ -138,7 +242,23 @@ export function QuizArena({
   onSubmit,
   onToast,
 }: QuizArenaProps) {
-  const [config, setConfig] = useState(loadQuizPreferences);
+  const isDrawioEnabled = usePluginStore((state) =>
+    state.enabledPluginIds.includes(DRAWIO_PLUGIN_ID)
+  );
+  const drawioRuntimeStatus = useDrawioRuntimeStore((state) => state.status);
+  const preferredQuizBlueprint = useMemo(
+    () => parseLessonQuizBlueprint(quizBlueprintJson),
+    [quizBlueprintJson]
+  );
+  const [config, setConfig] = useState(() => {
+    const saved = loadQuizPreferences();
+    return saved.formatMode === "recommended"
+      ? {
+          ...saved,
+          formats: preferredQuizBlueprint.recommendedFormats,
+        }
+      : saved;
+  });
   const answersRef = useRef<Record<string, QuizAnswer>>({
     ...savedDraft.answers,
   });
@@ -152,11 +272,16 @@ export function QuizArena({
   const [gradingResults, setGradingResults] = useState(
     savedDraft.results ?? []
   );
+  const [gradingAnswers, setGradingAnswers] = useState<
+    Record<string, QuizAnswer>
+  >(savedDraft.gradingAnswers ?? {});
   const [score, setScore] = useState(savedScore ?? savedDraft.score ?? null);
   const [isSaving, setIsSaving] = useState(false);
   const [isComplete, setIsComplete] = useState(savedScore !== null);
-  const [isOverviewOpen, setIsOverviewOpen] = useState(false);
-  const [isQuestionNavOpen, setIsQuestionNavOpen] = useState(true);
+  const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
+  const [isQuestionNavOpen, setIsQuestionNavOpen] = useState(false);
+  const [isQuestionPromptOpen, setIsQuestionPromptOpen] = useState(true);
+  const [isAppendingQuestions, setIsAppendingQuestions] = useState(false);
   const [speakingQuestionId, setSpeakingQuestionId] = useState<string | null>(
     null
   );
@@ -166,22 +291,10 @@ export function QuizArena({
   const dirtyRef = useRef(false);
 
   const quizItems = useMemo(() => {
-    const items: QuizItem[] = [];
-    let multipleChoiceItem: QuizItem | null = null;
-
-    questions.forEach((question, index) => {
-      if (question.type === "mcq") {
-        if (!multipleChoiceItem) {
-          multipleChoiceItem = { type: "mcq", questionIndexes: [] };
-          items.push(multipleChoiceItem);
-        }
-        multipleChoiceItem.questionIndexes.push(index);
-      } else {
-        items.push({ type: question.type, questionIndexes: [index] });
-      }
-    });
-
-    return items;
+    return questions.map((question, index) => ({
+      type: question.type,
+      questionIndexes: [index],
+    }));
   }, [questions]);
   const currentItemIndex = Math.max(
     0,
@@ -189,13 +302,44 @@ export function QuizArena({
   );
   const activeItem = quizItems[currentItemIndex] ?? null;
   const activeQuestion = questions[currentIndex] ?? null;
+  const activeDiagramAnswer =
+    activeQuestion?.type === "diagram"
+      ? answersRef.current[activeQuestion.id]
+      : null;
+  const showStandaloneQuestionToggle =
+    activeQuestion?.type !== "diagram" ||
+    (typeof activeDiagramAnswer === "string" &&
+      activeDiagramAnswer.length > 0 &&
+      parseQuizDiagramAnswer(activeDiagramAnswer) === null);
 
   useEffect(() => {
     if (savedConfig) {
-      setConfig(savedConfig);
-      saveQuizPreferences(savedConfig);
+      const restored = {
+        ...savedConfig,
+        formatMode: savedConfig.formatMode ?? "custom",
+        formats:
+          savedConfig.formatMode === "recommended"
+            ? preferredQuizBlueprint.recommendedFormats
+            : savedConfig.formats,
+      };
+      setConfig((current) =>
+        sameQuizConfig(current, restored) ? current : restored
+      );
+      saveQuizPreferences(restored);
+    } else {
+      const saved = loadQuizPreferences();
+      const restored = {
+        ...saved,
+        formats:
+          saved.formatMode === "recommended"
+            ? preferredQuizBlueprint.recommendedFormats
+            : saved.formats,
+      };
+      setConfig((current) =>
+        sameQuizConfig(current, restored) ? current : restored
+      );
     }
-  }, [savedConfig]);
+  }, [nodeId, savedConfig, preferredQuizBlueprint]);
 
   useEffect(() => {
     answersRef.current = { ...savedDraft.answers };
@@ -207,11 +351,17 @@ export function QuizArena({
     );
     setQuestionLanguages(savedDraft.languageByQuestion ?? {});
     setGradingResults(savedDraft.results ?? []);
+    setGradingAnswers(savedDraft.gradingAnswers ?? {});
     setScore(savedScore ?? savedDraft.score ?? null);
     setIsComplete(savedScore !== null);
     dirtyRef.current = false;
     setAnswerVersion((version) => version + 1);
   }, [nodeId, questions]);
+
+  useEffect(() => {
+    setGradingResults(savedDraft.results ?? []);
+    setGradingAnswers(savedDraft.gradingAnswers ?? {});
+  }, [savedDraft.gradingAnswers, savedDraft.results]);
 
   useEffect(() => {
     saveQuizPreferences(config);
@@ -227,6 +377,8 @@ export function QuizArena({
         currentQuestionIndex: currentIndex,
         difficultyMode: config.difficultyMode ?? "medium",
         languageByQuestion: questionLanguages,
+        results: gradingResults,
+        gradingAnswers,
       }).catch((error: unknown) => {
         onToast(error instanceof Error ? error.message : String(error));
       });
@@ -242,6 +394,8 @@ export function QuizArena({
     onToast,
     questionLanguages,
     questions.length,
+    gradingAnswers,
+    gradingResults,
     savedDraft,
   ]);
 
@@ -252,11 +406,22 @@ export function QuizArena({
     languageByQuestion: questionLanguages,
     difficultyMode: config.difficultyMode ?? "medium",
     results: gradingResults,
+    gradingAnswers,
     score: score ?? undefined,
   });
 
   const updateAnswer = (questionId: string, answer: QuizAnswer) => {
+    if (answersRef.current[questionId] === answer) return;
     answersRef.current[questionId] = answer;
+    setGradingResults((current) =>
+      current.filter((result) => result.id !== questionId)
+    );
+    setGradingAnswers((current) => {
+      if (!(questionId in current)) return current;
+      const next = { ...current };
+      delete next[questionId];
+      return next;
+    });
     dirtyRef.current = true;
     setAnswerVersion((version) => version + 1);
   };
@@ -280,7 +445,7 @@ export function QuizArena({
       const draft = createDraft();
       await onSaveDraft(nodeId, draft);
       dirtyRef.current = false;
-      onToast("Assessment draft saved.");
+      onToast("Quiz draft saved.");
     } catch (error) {
       onToast(error instanceof Error ? error.message : String(error));
     } finally {
@@ -298,12 +463,13 @@ export function QuizArena({
       );
       setScore(result.score);
       setGradingResults(result.results);
+      setGradingAnswers({ ...answersRef.current });
       setIsComplete(true);
       dirtyRef.current = false;
       onToast(
         result.passed
-          ? "Assessment passed. Lesson mastery and review schedule updated."
-          : "Assessment submitted. Review the feedback and try again."
+          ? "Quiz passed. Lesson mastery and review schedule updated."
+          : "Quiz submitted. Review the feedback and try again."
       );
     } catch (error) {
       onToast(error instanceof Error ? error.message : String(error));
@@ -317,6 +483,7 @@ export function QuizArena({
       answersRef.current = {};
       setCurrentIndex(0);
       setGradingResults([]);
+      setGradingAnswers({});
       setScore(null);
       setIsComplete(false);
       dirtyRef.current = false;
@@ -343,15 +510,6 @@ export function QuizArena({
   const activeAnswered = activeQuestion
     ? isAnswered(activeQuestion, answersRef.current[activeQuestion.id])
     : false;
-  const activeItemAnsweredCount =
-    activeItem?.questionIndexes.reduce(
-      (count, index) =>
-        count +
-        (isAnswered(questions[index], answersRef.current[questions[index].id])
-          ? 1
-          : 0),
-      0
-    ) ?? 0;
   const hasQuestionNavigation = quizItems.length > 1;
 
   useEffect(() => {
@@ -459,18 +617,43 @@ export function QuizArena({
       return;
     }
     if (
-      activeQuestion?.type === "mcq" &&
+      activeQuestion &&
+      isChoiceQuestion(activeQuestion.type) &&
       /^[1-4]$/.test(event.key) &&
-      activeQuestion.options
+      activeQuestion.options &&
+      Number(event.key) <= activeQuestion.options.length
     ) {
-      updateAnswer(activeQuestion.id, Number(event.key) - 1);
+      const optionIndex = Number(event.key) - 1;
+      if (activeQuestion.type === "multi_select") {
+        const selected = answersRef.current[activeQuestion.id];
+        const selectedIndices = Array.isArray(selected) ? selected : [];
+        updateAnswer(
+          activeQuestion.id,
+          selectedIndices.includes(optionIndex)
+            ? selectedIndices.filter((index) => index !== optionIndex)
+            : [...selectedIndices, optionIndex]
+        );
+      } else {
+        updateAnswer(activeQuestion.id, optionIndex);
+      }
     }
   };
 
   const handleGenerate = () => {
     if (!nodeId || config.formats.length === 0) return;
     saveQuizPreferences(config);
-    void onGenerate(nodeId, config);
+    void onGenerate(nodeId, config, isAppendingQuestions);
+  };
+
+  const handleStartAppending = async () => {
+    if (!nodeId || isLoading || isSubmitting) return;
+    try {
+      await onSaveDraft(nodeId, createDraft());
+      setIsAppendingQuestions(true);
+      onConfigure(nodeId);
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const selectedLanguage = (question: QuizQuestion): QuizLanguage =>
@@ -510,7 +693,7 @@ export function QuizArena({
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-            Noesis · mastery checkpoint
+            Noesis · quiz practice
           </p>
           <h1 className="truncate text-sm font-bold text-[var(--color-ink)]">
             {lessonTitle}
@@ -518,43 +701,14 @@ export function QuizArena({
         </div>
         {!isLoading && !isConfiguring && questions.length > 0 && (
           <div className="hidden shrink-0 items-center gap-1 xl:flex">
-            <button
-              type="button"
-              onClick={() => setIsOverviewOpen((open) => !open)}
-              aria-controls="quiz-item-overview"
-              aria-expanded={isOverviewOpen}
-              aria-label={`${isOverviewOpen ? "Hide" : "Show"} item overview`}
-              title={`${isOverviewOpen ? "Hide" : "Show"} item overview`}
-              className="group/overview inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none"
-            >
-              <span className="relative h-4 w-4">
-                <PanelLeftClose
-                  className={`absolute inset-0 h-4 w-4 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
-                    isOverviewOpen
-                      ? "translate-x-0 opacity-100 group-hover/overview:-translate-x-px"
-                      : "-translate-x-1 opacity-0"
-                  }`}
-                  aria-hidden="true"
-                />
-                <PanelLeftOpen
-                  className={`absolute inset-0 h-4 w-4 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
-                    isOverviewOpen
-                      ? "translate-x-px opacity-0"
-                      : "translate-x-0 opacity-100 group-hover/overview:translate-x-px"
-                  }`}
-                  aria-hidden="true"
-                />
-              </span>
-              Overview
-            </button>
             {hasQuestionNavigation && (
               <button
                 type="button"
                 onClick={() => setIsQuestionNavOpen((open) => !open)}
                 aria-controls="quiz-question-navigation"
                 aria-expanded={isQuestionNavOpen}
-                aria-label={`${isQuestionNavOpen ? "Hide" : "Show"} item navigation`}
-                title={`${isQuestionNavOpen ? "Hide" : "Show"} item navigation`}
+                aria-label={`${isQuestionNavOpen ? "Hide" : "Show"} question navigation`}
+                title={`${isQuestionNavOpen ? "Hide" : "Show"} question navigation`}
                 className="group/items inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none"
               >
                 <span className="relative h-4 w-4">
@@ -575,27 +729,41 @@ export function QuizArena({
                     aria-hidden="true"
                   />
                 </span>
-                Items
+                Questions
               </button>
             )}
           </div>
         )}
         {!isConfiguring && questions.length > 0 && (
-          <button
-            onClick={() => nodeId && onConfigure(nodeId)}
-            disabled={isLoading || isSubmitting}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Regenerate Quiz
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void handleStartAppending()}
+              disabled={isLoading || isSubmitting}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add questions
+            </button>
+            <button
+              onClick={() => {
+                setIsAppendingQuestions(false);
+                if (nodeId) onConfigure(nodeId);
+              }}
+              disabled={isLoading || isSubmitting}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Regenerate Quiz
+            </button>
+          </>
         )}
       </header>
 
       {isLoading ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
           <span className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
-          <p className="text-sm font-semibold">Preparing your assessment…</p>
+          <p className="text-sm font-semibold">Preparing your quiz…</p>
           <p className="text-xs text-[var(--color-muted)]">
             {generationProgress && generationProgress.total > 1
               ? `Generating question batch ${Math.min(
@@ -640,19 +808,25 @@ export function QuizArena({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  Assessment studio
+                  Quiz practice
                 </p>
                 <h2 className="mt-1 text-2xl font-bold tracking-tight">
-                  Build your assessment
+                  {isAppendingQuestions
+                    ? "Add questions to this quiz"
+                    : "Practice this lesson"}
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-[var(--color-muted)]">
-                  Choose how you want to practice. Your quiz will stay grounded
-                  in this lesson.
+                  {isAppendingQuestions
+                    ? "Choose how many new lesson-grounded questions to append. Your existing questions and answers will stay."
+                    : "Start with a balanced mix of question styles chosen for the lesson, or customize your quiz."}
                 </p>
               </div>
               {questions.length > 0 && (
                 <button
-                  onClick={onCancelConfiguration}
+                  onClick={() => {
+                    setIsAppendingQuestions(false);
+                    onCancelConfiguration();
+                  }}
                   className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)]"
                 >
                   Back to quiz
@@ -676,169 +850,205 @@ export function QuizArena({
               </div>
             )}
 
-            <div className="mt-7">
-              <div className="flex items-end justify-between gap-3">
+            <div className="mt-7 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-[var(--color-ink)]">
-                    Choose question styles
-                  </h3>
-                  <p className="mt-1 text-xs text-[var(--color-muted)]">
-                    Select one or more ways to check your understanding.
+                  <p className="text-sm font-bold text-[var(--color-ink)]">
+                    {config.formatMode === "recommended"
+                      ? "Recommended for this lesson"
+                      : "Custom quiz"}
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
+                    {config.count}{" "}
+                    {isAppendingQuestions ? "questions to add" : "questions"} ·{" "}
+                    {config.formats
+                      .map(
+                        (format) =>
+                          FORMATS.find((item) => item.id === format)?.label ??
+                          format
+                      )
+                      .join(", ")}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1 text-[11px] font-semibold text-[var(--color-ink)]">
-                  {config.formats.length} selected
-                </span>
-              </div>
-              <div className="mt-4 grid gap-3 md:grid-cols-3">
-                {FORMATS.map((format) => {
-                  const selected = config.formats.includes(format.id);
-                  return (
-                    <button
-                      key={format.id}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() =>
-                        setConfig((current) => {
-                          const formats = selected
-                            ? current.formats.filter((item) => item !== format.id)
-                            : [...current.formats, format.id];
-                          if (formats.length === 0) return current;
-                          return { ...current, formats };
-                        })
-                      }
-                      className={`min-h-36 rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
-                        selected
-                          ? "border-[var(--color-border-strong)] bg-[var(--color-accent-soft)] shadow-sm"
-                          : "border-[var(--color-border)] bg-[var(--color-panel)] hover:border-[var(--color-border-strong)]"
-                      }`}
-                    >
-                      <span className="mb-4 flex items-center justify-between">
-                        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)]">
-                          {format.id === "mcq" ? (
-                            <Check className="h-4 w-4" />
-                          ) : format.id === "coding" ? (
-                            <Code2 className="h-4 w-4" />
-                          ) : (
-                            <FileText className="h-4 w-4" />
-                          )}
-                        </span>
-                        <span className="text-[10px] font-semibold text-[var(--color-ink)]">
-                          {selected ? "Selected" : "Choose"}
-                        </span>
-                      </span>
-                      <span className="block text-sm font-bold text-[var(--color-ink)]">
-                        {format.label}
-                      </span>
-                      <span className="mt-1.5 block text-xs leading-5 text-[var(--color-muted)]">
-                        {format.detail}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-2">
-              {[
-                ["Styles", String(config.formats.length)],
-                ["Questions", String(config.count)],
-                [
-                  "Challenge",
-                  (config.difficultyMode ?? "medium").replace(/^\w/, (letter) =>
-                    letter.toUpperCase()
-                  ),
-                ],
-              ].map(([label, value]) => (
-                <div
-                  key={label}
-                  className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5"
+                <button
+                  type="button"
+                  aria-expanded={isCustomizeOpen}
+                  aria-controls="quiz-customization"
+                  onClick={() => setIsCustomizeOpen((open) => !open)}
+                  className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
                 >
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-                    {label}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs font-bold text-[var(--color-ink)]">
-                    {value}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <details className="disclosure-chevron quiz-options-disclosure mt-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4">
-              <summary className="cursor-pointer py-3 text-xs font-semibold text-[var(--color-ink)]">
-                Fine-tune your assessment
-              </summary>
-              <div className="grid gap-5 border-t border-[var(--color-border)] py-4 md:grid-cols-2">
-                <label className="block text-xs font-semibold">
-                  Question count
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {([3, 5, 8, 10, 12] as const).map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        aria-pressed={config.count === count}
-                        onClick={() => setConfig({ ...config, count })}
-                        className={`rounded-lg border px-4 py-2 text-xs font-semibold ${
-                          config.count === count
-                            ? "border-[var(--color-border-strong)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
-                            : "border-[var(--color-border)] hover:bg-[var(--color-hover)]"
-                        }`}
-                      >
-                        {count}
-                      </button>
-                    ))}
-                  </div>
-                </label>
-                {config.formats.includes("coding") && (
-                  <label className="block text-xs font-semibold">
-                    Coding language
-                    <select
-                      value={config.language}
-                      onChange={(event) =>
-                        setConfig({
-                          ...config,
-                          language: event.target.value as QuizLanguage,
-                        })
-                      }
-                      className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
-                    >
-                      {LANGUAGES.map((language) => (
-                        <option key={language.id} value={language.id}>
-                          {language.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label className="block text-xs font-semibold">
-                  Difficulty
-                  <select
-                    value={config.difficultyMode ?? "medium"}
-                    onChange={(event) =>
-                      setConfig({
-                        ...config,
-                        difficultyMode: event.target.value as NonNullable<
-                          QuizGenerationConfig["difficultyMode"]
-                        >,
-                      })
-                    }
-                    className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                    <option value="progressive">
-                      Hybrid: Progressive (Easy → Hard)
-                    </option>
-                    <option value="balanced">Hybrid: Balanced Mix</option>
-                  </select>
-                </label>
+                  {isCustomizeOpen ? "Done customizing" : "Customize"}
+                </button>
               </div>
-            </details>
+
+              {isCustomizeOpen && (
+                <div
+                  id="quiz-customization"
+                  className="mt-4 space-y-5 border-t border-[var(--color-border)] pt-4"
+                >
+                  <fieldset>
+                    <legend className="text-xs font-semibold text-[var(--color-ink)]">
+                      Question styles
+                    </legend>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                          Choose a mix. Diagram tasks use a drawing canvas;
+                          other formats can include diagrams to interpret.
+                        </p>
+                        {preferredQuizBlueprint.diagramFocus && (
+                          <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                            Lesson diagram focus:{" "}
+                            {preferredQuizBlueprint.diagramFocus}
+                          </p>
+                        )}
+                      </div>
+                      {config.formatMode !== "recommended" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfig((current) => ({
+                              ...current,
+                              formats: preferredQuizBlueprint.recommendedFormats,
+                              formatMode: "recommended",
+                            }))
+                          }
+                          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
+                        >
+                          Use lesson recommendations
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {FORMATS.map((format) => {
+                        const selected = config.formats.includes(format.id);
+                        const limitReached =
+                          !selected &&
+                          config.formats.length >= config.count;
+                        return (
+                          <button
+                            key={format.id}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={limitReached}
+                            onClick={() =>
+                              setConfig((current) => {
+                                const formats = selected
+                                  ? current.formats.filter(
+                                      (item) => item !== format.id
+                                    )
+                                  : [...current.formats, format.id];
+                                if (formats.length === 0) return current;
+                                return {
+                                  ...current,
+                                  formats,
+                                  formatMode: "custom",
+                                };
+                              })
+                            }
+                            className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                              selected
+                                ? "border-[var(--color-border-strong)] bg-[var(--color-accent-soft)]"
+                                : "border-[var(--color-border)] bg-[var(--color-panel)] hover:bg-[var(--color-hover)]"
+                            }`}
+                          >
+                            <span
+                              className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${
+                                selected
+                                  ? "border-[var(--color-accent-button)] bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)]"
+                                  : "border-[var(--color-border-strong)]"
+                              }`}
+                            >
+                              {selected && <Check className="h-3 w-3" />}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-xs font-semibold text-[var(--color-ink)]">
+                                {format.label}
+                              </span>
+                              <span className="mt-0.5 block text-[10px] text-[var(--color-muted)]">
+                                {format.detail}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold">
+                      {isAppendingQuestions
+                        ? "Questions to add"
+                        : "Question count"}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {([3, 5, 8, 10, 12] as const).map((count) => (
+                          <button
+                            key={count}
+                            type="button"
+                            aria-pressed={config.count === count}
+                            onClick={() => setConfig({ ...config, count })}
+                            className={`rounded-lg border px-4 py-2 text-xs font-semibold ${
+                              config.count === count
+                                ? "border-[var(--color-border-strong)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
+                                : "border-[var(--color-border)] hover:bg-[var(--color-hover)]"
+                            }`}
+                          >
+                            {count}
+                          </button>
+                        ))}
+                      </div>
+                    </label>
+                    {config.formats.includes("coding") && (
+                      <label className="block text-xs font-semibold">
+                        Coding language
+                        <select
+                          value={config.language}
+                          onChange={(event) =>
+                            setConfig({
+                              ...config,
+                              language: event.target.value as QuizLanguage,
+                            })
+                          }
+                          className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
+                        >
+                          {LANGUAGES.map((language) => (
+                            <option key={language.id} value={language.id}>
+                              {language.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className="block text-xs font-semibold">
+                      Difficulty
+                      <select
+                        value={config.difficultyMode ?? "medium"}
+                        onChange={(event) =>
+                          setConfig({
+                            ...config,
+                            difficultyMode: event.target.value as NonNullable<
+                              QuizGenerationConfig["difficultyMode"]
+                            >,
+                          })
+                        }
+                        className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
+                      >
+                        <option value="easy">Easy</option>
+                        <option value="medium">Medium</option>
+                        <option value="hard">Hard</option>
+                        <option value="progressive">
+                          Hybrid: Progressive (Easy → Hard)
+                        </option>
+                        <option value="balanced">Hybrid: Balanced Mix</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-5">
               <p className="text-[11px] text-[var(--color-muted)]">
-                Preferred formats and language are saved on this device.
+                Quiz settings are saved on this device.
               </p>
               <button
                 onClick={handleGenerate}
@@ -846,14 +1056,16 @@ export function QuizArena({
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--color-accent-button)] px-5 py-2.5 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 hover:shadow-md disabled:translate-y-0 disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5" />
-                Generate Assessment
+                {isAppendingQuestions
+                  ? `Add ${config.count} questions`
+                  : "Start quiz"}
               </button>
             </div>
           </section>
         </div>
       ) : questions.length === 0 ? (
         <div className="m-auto max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 text-center">
-          <p className="text-sm font-semibold">No assessment questions are available.</p>
+          <p className="text-sm font-semibold">No quiz questions are available.</p>
           {error && <p role="alert" className="mt-2 text-xs text-[var(--color-warning)]">{error}</p>}
           <button
             onClick={() => nodeId && onConfigure(nodeId)}
@@ -885,86 +1097,40 @@ export function QuizArena({
               />
             ) : (
               <>
-            <aside
-              id="quiz-item-overview"
-              aria-label="Assessment item overview"
-              aria-hidden={!isOverviewOpen}
-              className={
-                isOverviewOpen
-                  ? "hidden w-52 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4 xl:flex"
-                  : "hidden"
-              }
-            >
-              <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4">
-                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                  Item {currentItemIndex + 1}
-                </p>
-                <h2 className="mt-2 text-base font-bold text-[var(--color-ink)]">
-                  {activeItem?.type === "mcq"
-                    ? "Multiple choice"
-                    : activeItem?.type === "coding"
-                      ? "Coding challenge"
-                      : "Written response"}
-                </h2>
-                <p className="mt-1 text-xs text-[var(--color-muted)]">
-                  {activeItem?.questionIndexes.length ?? 0} question
-                  {activeItem?.questionIndexes.length === 1 ? "" : "s"}
-                </p>
-                <div
-                  className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-panel-subtle)]"
-                  role="progressbar"
-                  aria-label="Current item completion"
-                  aria-valuemin={0}
-                  aria-valuemax={activeItem?.questionIndexes.length ?? 0}
-                  aria-valuenow={activeItemAnsweredCount}
-                >
-                  <div
-                    className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-300"
-                    style={{
-                      width: `${
-                        activeItem?.questionIndexes.length
-                          ? (activeItemAnsweredCount /
-                              activeItem.questionIndexes.length) *
-                            100
-                          : 0
-                      }%`,
-                    }}
-                  />
-                </div>
-              </div>
-              <p className="mt-4 border-t border-[var(--color-border)] pt-3 text-[10px] leading-4 text-[var(--color-muted)]">
-                {hasQuestionNavigation
-                  ? "Use item navigation to jump between sections."
-                  : "Your response is saved as you work."}
-              </p>
-            </aside>
-
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-              {activeItem?.type === "mcq" ? (
+              {isChoiceQuestion(activeItem?.type) ||
+              activeItem?.type === "matching" ||
+              activeItem?.type === "ordering" ? (
                 <section className="min-w-0 flex-1 overflow-y-auto bg-[var(--color-canvas)] p-4 sm:p-6 lg:p-8">
                   <div className="mx-auto max-w-4xl">
                     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                       <div>
                         <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                          Multiple-choice set
+                          Question {currentIndex + 1} of {questions.length}
                         </p>
                         <h2 className="mt-1 text-xl font-bold text-[var(--color-ink)]">
-                          Select an answer for each question
+                          {activeQuestion?.type === "multi_select"
+                            ? "Select all that apply"
+                            : activeQuestion?.type === "matching"
+                              ? "Match the related ideas"
+                              : activeQuestion?.type === "ordering"
+                                ? "Put these in the right order"
+                                : "Choose the best answer"}
                         </h2>
                       </div>
                       <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)]">
-                        {activeItemAnsweredCount} /{" "}
-                        {activeItem.questionIndexes.length} answered
+                        {activeAnswered ? "Answered" : "In progress"}
                       </span>
                     </div>
                     <div className="space-y-5">
                       {activeItem.questionIndexes.map(
-                        (questionIndex, itemQuestionIndex) => {
+                        (questionIndex) => {
                           const question = questions[questionIndex];
-                          const answered = isAnswered(
-                            question,
-                            answersRef.current[question.id]
-                          );
+                          const answer = answersRef.current[question.id];
+                          const answered = isAnswered(question, answer);
+                          const selectedOptions = Array.isArray(answer)
+                            ? answer
+                            : [];
 
                           return (
                             <article
@@ -975,10 +1141,10 @@ export function QuizArena({
                               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-2">
                                   <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--color-accent-button)] text-xs font-bold text-[var(--color-accent-foreground)]">
-                                    {itemQuestionIndex + 1}
+                                    {questionIndex + 1}
                                   </span>
                                   <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-                                    Question {itemQuestionIndex + 1}
+                                    Question {questionIndex + 1}
                                   </span>
                                   <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-1 text-[9px] font-semibold text-[var(--color-muted)]">
                                     {(question.difficulty ?? "medium").toUpperCase()}
@@ -996,18 +1162,132 @@ export function QuizArena({
                                   {answered ? "Answered" : "Not answered"}
                                 </span>
                               </div>
+                              {question.diagram && (
+                                <RichContent className="prose prose-sm max-w-none">
+                                  {`\`\`\`mermaid\n${question.diagram}\n\`\`\``}
+                                </RichContent>
+                              )}
                               <RichContent className="prose prose-sm max-w-none text-[var(--color-ink)]">
                                 {question.prompt}
                               </RichContent>
+                              {question.type === "matching" ? (
+                                <div className="mt-5 space-y-3">
+                                  {(question.matchingPairs ?? []).map(
+                                    (pair, pairIndex) => (
+                                      <label
+                                        key={`${question.id}-match-${pairIndex}`}
+                                        className="grid items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 sm:grid-cols-[1fr_auto_1fr]"
+                                      >
+                                        <span className="text-sm font-medium">
+                                          {pair.prompt}
+                                        </span>
+                                        <span className="hidden text-[var(--color-muted)] sm:block" aria-hidden="true">
+                                          →
+                                        </span>
+                                        <select
+                                          aria-label={`Match for ${pair.prompt}`}
+                                          value={selectedOptions[pairIndex] ?? ""}
+                                          disabled={isComplete || isSubmitting}
+                                          onChange={(event) => {
+                                            const next = Array.from(
+                                              { length: question.matchingPairs?.length ?? 0 },
+                                              (_, index) =>
+                                                selectedOptions[index] ?? -1
+                                            );
+                                            next[pairIndex] = Number(event.target.value);
+                                            updateAnswer(question.id, next);
+                                          }}
+                                          className="min-h-10 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs"
+                                        >
+                                          <option value="">Choose a match…</option>
+                                          {(question.matchingOptions ?? []).map(
+                                            (option, optionIndex) => (
+                                              <option
+                                                key={`${question.id}-match-option-${optionIndex}`}
+                                                value={optionIndex}
+                                                disabled={selectedOptions.some(
+                                                  (selected, selectedIndex) =>
+                                                    selectedIndex !== pairIndex &&
+                                                    selected === optionIndex
+                                                )}
+                                              >
+                                                {option}
+                                              </option>
+                                            )
+                                          )}
+                                        </select>
+                                      </label>
+                                    )
+                                  )}
+                                </div>
+                              ) : question.type === "ordering" ? (
+                                <ol className="mt-5 space-y-2">
+                                  {(Array.isArray(answer)
+                                    ? answer
+                                    : (question.orderItems ?? []).map(
+                                        (_, index) => index
+                                      )
+                                  ).map((itemIndex, position, sequence) => (
+                                    <li
+                                      key={`${question.id}-order-${itemIndex}`}
+                                      className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3"
+                                    >
+                                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--color-panel-subtle)] text-xs font-bold">
+                                        {position + 1}
+                                      </span>
+                                      <span className="min-w-0 flex-1 text-sm">
+                                        {question.orderItems?.[itemIndex]}
+                                      </span>
+                                      <div className="flex gap-1">
+                                        <button
+                                          type="button"
+                                          aria-label={`Move step ${position + 1} up`}
+                                          disabled={position === 0 || isComplete || isSubmitting}
+                                          onClick={() => {
+                                            const next = [...sequence];
+                                            [next[position - 1], next[position]] = [
+                                              next[position],
+                                              next[position - 1],
+                                            ];
+                                            updateAnswer(question.id, next);
+                                          }}
+                                          className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--color-border)] disabled:opacity-40"
+                                        >
+                                          <ArrowUp className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          aria-label={`Move step ${position + 1} down`}
+                                          disabled={position === sequence.length - 1 || isComplete || isSubmitting}
+                                          onClick={() => {
+                                            const next = [...sequence];
+                                            [next[position], next[position + 1]] = [
+                                              next[position + 1],
+                                              next[position],
+                                            ];
+                                            updateAnswer(question.id, next);
+                                          }}
+                                          className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--color-border)] disabled:opacity-40"
+                                        >
+                                          <ArrowDown className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ol>
+                              ) : (
                               <div className="mt-4 space-y-2.5">
                                 {(question.options ?? []).map(
                                   (option, optionIndex) => {
                                     const selected =
-                                      answersRef.current[question.id] ===
-                                      optionIndex;
+                                      question.type === "multi_select"
+                                        ? selectedOptions.includes(optionIndex)
+                                        : answer === optionIndex;
                                     const isCorrect =
                                       isComplete &&
-                                      question.answerIndex === optionIndex;
+                                      (question.type === "multi_select"
+                                        ? question.answerIndices?.includes(optionIndex)
+                                        : question.answerIndex === optionIndex);
                                     return (
                                       <button
                                         key={`${question.id}-${optionIndex}`}
@@ -1016,10 +1296,17 @@ export function QuizArena({
                                         disabled={isComplete || isSubmitting}
                                         onClick={() => {
                                           setCurrentIndex(questionIndex);
-                                          updateAnswer(
-                                            question.id,
-                                            optionIndex
-                                          );
+                                          if (question.type === "multi_select") {
+                                            const next = selected
+                                              ? selectedOptions.filter(
+                                                  (selectedIndex) =>
+                                                    selectedIndex !== optionIndex
+                                                )
+                                              : [...selectedOptions, optionIndex];
+                                            updateAnswer(question.id, next);
+                                          } else {
+                                            updateAnswer(question.id, optionIndex);
+                                          }
                                         }}
                                         className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left text-sm transition sm:p-4 ${
                                           isCorrect
@@ -1029,8 +1316,14 @@ export function QuizArena({
                                               : "border-[var(--color-border)] bg-[var(--color-panel)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-panel-subtle)]"
                                         }`}
                                       >
-                                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-current text-[10px] font-bold">
-                                          {optionIndex + 1}
+                                        <span className={`grid h-6 w-6 shrink-0 place-items-center border border-current text-[10px] font-bold ${
+                                          question.type === "multi_select"
+                                            ? "rounded-md"
+                                            : "rounded-full"
+                                        }`}>
+                                          {question.type === "true_false"
+                                            ? optionIndex === 0 ? "T" : "F"
+                                            : optionIndex + 1}
                                         </span>
                                         <span className="min-w-0 flex-1 pt-0.5">
                                           <RichContent inline>{option}</RichContent>
@@ -1043,6 +1336,7 @@ export function QuizArena({
                                   }
                                 )}
                               </div>
+                              )}
                               {isComplete && question.explanation && (
                                 <RichContent className="prose prose-sm mt-4 max-w-none rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4 text-[var(--color-muted)]">
                                   {question.explanation}
@@ -1057,20 +1351,49 @@ export function QuizArena({
                 </section>
               ) : (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:flex-row">
-            <section className="min-h-0 overflow-y-auto border-b border-[var(--color-border)] bg-[var(--color-panel)] p-5 select-text lg:w-[42%] lg:border-b-0 lg:border-r lg:p-8">
+            <section
+              id="quiz-question-details"
+              aria-label="Question details"
+              aria-hidden={!isQuestionPromptOpen}
+              inert={!isQuestionPromptOpen}
+              className={`min-h-0 min-w-0 shrink-0 overflow-hidden border-b border-[var(--color-border)] bg-[var(--color-panel)] select-text transition-[flex-basis,opacity,transform,padding] duration-300 ease-out motion-reduce:transition-none lg:border-b-0 lg:border-r ${
+                isQuestionPromptOpen
+                  ? "basis-[42%] translate-x-0 opacity-100 p-5 lg:basis-[42%] lg:p-8"
+                  : "pointer-events-none basis-0 -translate-x-3 border-transparent p-0 opacity-0"
+              }`}
+            >
               {activeQuestion && (
-                <div className="mx-auto max-w-2xl">
+                <div className="mx-auto min-w-0 max-w-2xl">
+                  <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--color-ink)]">
+                        Question {currentIndex + 1} of {questions.length}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
+                        Your progress is saved as you go.
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1 text-[10px] font-semibold text-[var(--color-ink)]">
+                        {activeAnswered ? "Answered" : "In progress"}
+                      </span>
+                    </div>
+                  </div>
                   <div className="mb-5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-ink)]">
                     <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)]">
                       {activeQuestion.type === "coding" ? (
                         <Code2 className="h-4 w-4" />
-                      ) : activeQuestion.type === "mcq" ? (
+                      ) : isChoiceQuestion(activeQuestion.type) ? (
                         <Check className="h-4 w-4" />
                       ) : (
                         <FileText className="h-4 w-4" />
                       )}
                     </span>
-                    <span>{activeQuestion.type.replace("_", " ")}</span>
+                    <span>
+                      {FORMATS.find(
+                        (format) => format.id === activeQuestion.type
+                      )?.label ?? "Question"}
+                    </span>
                     <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 text-[9px] text-[var(--color-muted)]">
                       {(activeQuestion.difficulty ?? "medium").toUpperCase()}
                     </span>
@@ -1084,7 +1407,7 @@ export function QuizArena({
                             ? "Stop reading question"
                             : "Read question aloud"
                         }
-                        className={`ml-auto inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold normal-case tracking-normal transition ${
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold normal-case tracking-normal transition ${
                           speakingQuestionId === activeQuestion.id
                             ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                             : "border-[var(--color-border)] text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
@@ -1101,6 +1424,11 @@ export function QuizArena({
                       </button>
                     )}
                   </div>
+                  {activeQuestion.diagram && (
+                    <RichContent className="prose prose-sm max-w-none">
+                      {`\`\`\`mermaid\n${activeQuestion.diagram}\n\`\`\``}
+                    </RichContent>
+                  )}
                   <RichContent className="prose prose-sm max-w-none text-[var(--color-ink)]">
                     {activeQuestion.prompt}
                   </RichContent>
@@ -1128,41 +1456,91 @@ export function QuizArena({
               )}
             </section>
 
-            <section className="flex min-h-0 flex-1 flex-col bg-[var(--color-canvas)] p-4 lg:w-[58%] lg:p-7">
-              {activeQuestion && (
-                <div className="mx-auto mb-4 w-full max-w-4xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-3 shadow-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[var(--color-ink)]">
-                        Question {currentIndex + 1} of {questions.length}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
-                        Continue with this question to complete the item.
-                      </p>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--color-border)] px-2.5 py-1 text-[10px] font-semibold text-[var(--color-ink)]">
-                      <span
-                        aria-hidden="true"
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          activeAnswered
-                            ? "bg-[var(--color-success)]"
-                            : "bg-[var(--color-border-strong)]"
-                        }`}
-                      />
-                      {activeAnswered ? "Answered" : "In progress"}
-                    </span>
-                  </div>
+            <section
+              id="quiz-answer-panel"
+              aria-label="Question answer"
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--color-canvas)] p-4 transition-[flex-grow] duration-300 ease-out motion-reduce:transition-none lg:p-7"
+            >
+              {activeQuestion && showStandaloneQuestionToggle && (
+                <div className="sticky top-0 z-10 -mx-4 flex justify-end bg-[var(--color-canvas)] px-4 lg:-mx-7 lg:px-7">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIsQuestionPromptOpen((isOpen) => !isOpen)
+                    }
+                    aria-expanded={isQuestionPromptOpen}
+                    aria-controls="quiz-question-details"
+                    aria-label={
+                      isQuestionPromptOpen
+                        ? "Hide question details"
+                        : "Show question details"
+                    }
+                    title={
+                      isQuestionPromptOpen
+                        ? "Hide question details"
+                        : "Show question details"
+                    }
+                    className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+                  >
+                    {isQuestionPromptOpen ? (
+                      <Expand className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Shrink className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
                 </div>
               )}
               {activeQuestion && (
-                <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col">
-                  {activeQuestion.type === "open_ended" ? (
+                <div
+                  className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${
+                    activeQuestion.type === "diagram" ? "max-w-none" : "max-w-4xl"
+                  }`}
+                >
+                  {activeQuestion.type === "diagram" ? (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <Suspense
+                        fallback={
+                          <div className="min-h-[320px] flex-1 animate-pulse rounded-xl bg-[var(--color-panel)]" />
+                        }
+                      >
+                        <QuizDiagramEditor
+                          key={activeQuestion.id}
+                          value={
+                            (answersRef.current[activeQuestion.id] as string) ??
+                            ""
+                          }
+                          theme={theme}
+                          disabled={isComplete || isSubmitting}
+                          drawioEnabled={isDrawioEnabled}
+                          drawioBaseUrl={drawioRuntimeStatus?.baseUrl ?? ""}
+                          isQuestionPromptOpen={isQuestionPromptOpen}
+                          onToggleQuestionPrompt={() =>
+                            setIsQuestionPromptOpen((isOpen) => !isOpen)
+                          }
+                          onChange={(scene) =>
+                            updateAnswer(activeQuestion.id, scene)
+                          }
+                        />
+                      </Suspense>
+                      {subjectiveResults.get(activeQuestion.id) && (
+                        <div className="mt-3">
+                          <GradingFeedback
+                            result={subjectiveResults.get(activeQuestion.id)!}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ) : activeQuestion.type === "open_ended" ||
+                  activeQuestion.type === "fill_blank" ? (
                     <div className="flex min-h-0 flex-1 flex-col">
                       <div className="mb-2 flex items-center justify-between gap-2">
                         <label className="text-xs font-semibold">
-                          Your response
+                          {activeQuestion.type === "fill_blank"
+                            ? "Your answer"
+                            : "Your response"}
                         </label>
-                        <button
+                        {activeQuestion.type === "open_ended" && (
+                          <button
                           type="button"
                           disabled={isComplete || isSubmitting}
                           onClick={() => toggleDictateAnswer(activeQuestion.id)}
@@ -1184,29 +1562,49 @@ export function QuizArena({
                             <Mic className="h-3.5 w-3.5" />
                           )}
                           {isListeningAnswer ? "Listening…" : "Speak"}
-                        </button>
+                          </button>
+                        )}
                       </div>
                       {speechNotice && (
                         <p className="mb-2 text-[11px] text-amber-700">
                           {speechNotice}
                         </p>
                       )}
-                      <textarea
-                        value={
-                          (answersRef.current[activeQuestion.id] as string) ?? ""
-                        }
-                        disabled={isComplete || isSubmitting}
-                        onChange={(event) =>
-                          updateAnswer(activeQuestion.id, event.target.value)
-                        }
-                        placeholder="Explain your reasoning clearly…"
-                        className="min-h-60 flex-1 resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-sm leading-6 outline-none focus:border-[var(--color-accent)]"
-                      />
+                      {activeQuestion.type === "fill_blank" ? (
+                        <input
+                          type="text"
+                          value={
+                            (answersRef.current[activeQuestion.id] as string) ?? ""
+                          }
+                          disabled={isComplete || isSubmitting}
+                          onChange={(event) =>
+                            updateAnswer(activeQuestion.id, event.target.value)
+                          }
+                          placeholder="Type your answer…"
+                          className="min-h-12 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 text-sm outline-none focus:border-[var(--color-accent)]"
+                        />
+                      ) : (
+                        <textarea
+                          value={
+                            (answersRef.current[activeQuestion.id] as string) ?? ""
+                          }
+                          disabled={isComplete || isSubmitting}
+                          onChange={(event) =>
+                            updateAnswer(activeQuestion.id, event.target.value)
+                          }
+                          placeholder="Explain your reasoning clearly…"
+                          className="min-h-60 flex-1 resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-sm leading-6 outline-none focus:border-[var(--color-accent)]"
+                        />
+                      )}
                       <p className="mt-2 text-right text-[10px] text-[var(--color-muted)]">
                         {(answersRef.current[activeQuestion.id] as string ?? "").trim().split(/\s+/).filter(Boolean).length} words · {(answersRef.current[activeQuestion.id] as string ?? "").length} characters
                       </p>
-                      {isComplete && subjectiveResults.get(activeQuestion.id) && (
-                        <GradingFeedback result={subjectiveResults.get(activeQuestion.id)!} />
+                      {subjectiveResults.get(activeQuestion.id) && (
+                        <div className="mt-3">
+                          <GradingFeedback
+                            result={subjectiveResults.get(activeQuestion.id)!}
+                          />
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -1267,8 +1665,11 @@ export function QuizArena({
                           />
                         </Suspense>
                       </div>
-                      {isComplete && subjectiveResults.get(activeQuestion.id) && (
-                        <GradingFeedback result={subjectiveResults.get(activeQuestion.id)!} />
+                      {subjectiveResults.get(activeQuestion.id) && (
+                        <GradingFeedback
+                          result={subjectiveResults.get(activeQuestion.id)!}
+                          attached
+                        />
                       )}
                     </div>
                   )}
@@ -1282,7 +1683,7 @@ export function QuizArena({
             {hasQuestionNavigation && (
               <aside
                 id="quiz-question-navigation"
-                aria-label="Assessment item navigation"
+                aria-label="Question navigation"
                 aria-hidden={!isQuestionNavOpen}
                 className={
                   isQuestionNavOpen
@@ -1293,24 +1694,24 @@ export function QuizArena({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--color-ink)]">
-                      Item navigation
+                      Questions
                     </p>
                     <p className="mt-1 text-[11px] leading-4 text-[var(--color-muted)]">
-                      Jump between assessment items.
+                      Jump to a question.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsQuestionNavOpen(false)}
-                    aria-label="Hide item navigation"
-                    title="Hide item navigation"
+                    aria-label="Hide question navigation"
+                    title="Hide question navigation"
                     className="-mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
                   >
                     <PanelRightClose className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
                   <nav
-                    aria-label="Assessment items"
+                    aria-label="Questions"
                     className="mt-4 grid grid-cols-4 content-start gap-2"
                   >
                     {quizItems.map((item, itemIndex) => {
@@ -1334,12 +1735,9 @@ export function QuizArena({
                             type="button"
                             onClick={() => navigateToItem(itemIndex)}
                             aria-current={isCurrent ? "step" : undefined}
-                            aria-label={`Item ${itemIndex + 1}: ${
-                              item.type === "mcq"
-                                ? "multiple choice"
-                                : item.type === "coding"
-                                  ? "coding"
-                                  : "written response"
+                            aria-label={`Question ${itemIndex + 1}: ${
+                              FORMATS.find((format) => format.id === item.type)
+                                ?.label ?? "question"
                             }, ${
                               isCompleteItem ? "complete" : "incomplete"
                             }`}
@@ -1403,7 +1801,7 @@ export function QuizArena({
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-                Previous item
+                Previous question
               </button>
               <span className="min-w-12 text-center text-xs font-semibold text-[var(--color-muted)]">
                 {currentItemIndex + 1} / {quizItems.length}
@@ -1413,7 +1811,7 @@ export function QuizArena({
                 onClick={() => navigateToItem(currentItemIndex + 1)}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
-                Next item
+                Next question
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
               <button
@@ -1435,7 +1833,7 @@ export function QuizArena({
                   ) : (
                     <Check className="h-3.5 w-3.5" />
                   )}
-                  Submit Assessment
+                  Submit quiz
                 </button>
               )}
               {isComplete &&
@@ -1454,6 +1852,61 @@ export function QuizArena({
       )}
     </div>
   );
+}
+
+function formatObjectiveAnswer(
+  question: QuizQuestion,
+  answer: QuizAnswer | undefined,
+  correct: boolean
+): string {
+  if (question.type === "mcq" || question.type === "true_false") {
+    const index = correct
+      ? question.answerIndex
+      : typeof answer === "number"
+        ? answer
+        : undefined;
+    return index === undefined ? "" : question.options?.[index] ?? "";
+  }
+  if (question.type === "multi_select") {
+    const indices = correct
+      ? question.answerIndices ?? []
+      : Array.isArray(answer)
+        ? answer
+        : [];
+    return indices
+      .map((index) => question.options?.[index])
+      .filter((option): option is string => Boolean(option))
+      .join(", ");
+  }
+  if (question.type === "matching") {
+    const indices = correct
+      ? question.matchingAnswerIndices ?? []
+      : Array.isArray(answer)
+        ? answer
+        : [];
+    return (question.matchingPairs ?? [])
+      .map((pair, index) => {
+        const selectedIndex = indices[index];
+        const selected = question.matchingOptions?.[selectedIndex];
+        return `${pair.prompt} → ${selected ?? "Not matched"}`;
+      })
+      .join("\n");
+  }
+  if (question.type === "ordering") {
+    const sequence = correct
+      ? question.correctOrder ?? []
+      : Array.isArray(answer)
+        ? answer
+        : [];
+    return sequence
+      .map((index, position) => {
+        const item = question.orderItems?.[index];
+        return item ? `${position + 1}. ${item}` : "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
 }
 
 function QuizExamReview({
@@ -1484,11 +1937,15 @@ function QuizExamReview({
   const evaluatedQuestions = questions.map((question) => {
     const answer = answers[question.id];
     const grading = resultByQuestionId.get(question.id);
-    const isCorrect =
-      question.type === "mcq"
-        ? typeof answer === "number" && answer === question.answerIndex
-        : Boolean(grading?.passed);
-    return { question, answer, grading, isCorrect };
+    const objectiveScore = gradeObjectiveQuizAnswer(question, answer);
+    const score = objectiveScore ?? grading?.score ?? 0;
+    return {
+      question,
+      answer,
+      grading,
+      objectiveScore,
+      isCorrect: score >= 0.7,
+    };
   });
 
   const correctCount = evaluatedQuestions.filter((item) => item.isCorrect).length;
@@ -1528,7 +1985,7 @@ function QuizExamReview({
                 <span className="font-semibold text-[var(--color-ink)]">
                   {correctCount} / {questions.length}
                 </span>{" "}
-                correct · Exam review
+                correct · Quiz review
               </p>
             </div>
 
@@ -1555,16 +2012,20 @@ function QuizExamReview({
 
         <div className="space-y-4">
           {evaluatedQuestions.map(
-            ({ question, answer, grading, isCorrect }, index) => {
-              const chosenOption =
-                question.type === "mcq" && typeof answer === "number"
-                  ? question.options?.[answer]
-                  : undefined;
-              const correctOption =
-                question.type === "mcq" &&
-                typeof question.answerIndex === "number"
-                  ? question.options?.[question.answerIndex]
-                  : undefined;
+            (
+              { question, answer, grading, objectiveScore, isCorrect },
+              index
+            ) => {
+              const yourObjectiveAnswer = formatObjectiveAnswer(
+                question,
+                answer,
+                false
+              );
+              const correctObjectiveAnswer = formatObjectiveAnswer(
+                question,
+                answer,
+                true
+              );
 
               return (
                 <article
@@ -1577,7 +2038,8 @@ function QuizExamReview({
                         {index + 1}
                       </span>
                       <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-                        {question.type.replace("_", " ")}
+                        {FORMATS.find((format) => format.id === question.type)
+                          ?.label ?? "Question"}
                       </span>
                       <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 text-[9px] font-semibold text-[var(--color-muted)]">
                         {(question.difficulty ?? "medium").toUpperCase()}
@@ -1587,15 +2049,24 @@ function QuizExamReview({
                       style={isCorrect ? sageBoxStyle : terracottaBoxStyle}
                       className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
                     >
-                      {isCorrect ? "Correct" : "Incorrect"}
+                      {isCorrect
+                        ? "Correct"
+                        : objectiveScore !== null && objectiveScore > 0
+                          ? "Partial credit"
+                          : "Review"}
                     </span>
                   </div>
 
+                  {question.diagram && (
+                    <RichContent className="prose prose-sm max-w-none">
+                      {`\`\`\`mermaid\n${question.diagram}\n\`\`\``}
+                    </RichContent>
+                  )}
                   <RichContent className="prose prose-sm max-w-none text-[var(--color-ink)]">
                     {question.prompt}
                   </RichContent>
 
-                  {question.type === "mcq" ? (
+                  {objectiveScore !== null ? (
                     <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
                       <div
                         style={isCorrect ? sageBoxStyle : terracottaBoxStyle}
@@ -1605,9 +2076,7 @@ function QuizExamReview({
                           Your answer
                         </p>
                         <div className="mt-1 font-medium text-[var(--color-ink)]">
-                          {chosenOption ? (
-                            <RichContent inline>{chosenOption}</RichContent>
-                          ) : (
+                          {yourObjectiveAnswer || (
                             <span className="italic opacity-75">
                               No answer selected
                             </span>
@@ -1615,7 +2084,7 @@ function QuizExamReview({
                         </div>
                       </div>
 
-                      {!isCorrect && correctOption && (
+                      {!isCorrect && correctObjectiveAnswer && (
                         <div
                           style={sageBoxStyle}
                           className="rounded-xl border p-3 text-xs"
@@ -1623,9 +2092,9 @@ function QuizExamReview({
                           <p className="text-[10px] font-bold uppercase tracking-[0.08em] opacity-80">
                             Correct answer
                           </p>
-                          <div className="mt-1 font-medium text-[var(--color-ink)]">
-                            <RichContent inline>{correctOption}</RichContent>
-                          </div>
+                          <p className="mt-1 whitespace-pre-line font-medium text-[var(--color-ink)]">
+                            {correctObjectiveAnswer}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -1637,7 +2106,9 @@ function QuizExamReview({
                             Your response
                           </p>
                           <pre className="mt-1 whitespace-pre-wrap font-sans text-xs text-[var(--color-ink)]">
-                            {answer}
+                            {question.type === "diagram"
+                              ? getDiagramAnswerSummary(answer)
+                              : answer}
                           </pre>
                         </div>
                       )}
@@ -1665,9 +2136,21 @@ function QuizExamReview({
   );
 }
 
-function GradingFeedback({ result }: { result: QuizGradingResult }) {
+function GradingFeedback({
+  result,
+  attached = false,
+}: {
+  result: QuizGradingResult;
+  attached?: boolean;
+}) {
   return (
-    <div className="border-t border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 text-xs">
+    <div
+      className={
+        attached
+          ? "border-t border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 text-xs"
+          : "rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5 text-xs"
+      }
+    >
       <p className="font-semibold">
         Score: {Math.round(result.score * 100)}% ·{" "}
         {result.passed ? "Meets rubric" : "Needs revision"}

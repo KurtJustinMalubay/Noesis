@@ -1,6 +1,6 @@
 import type Database from "@tauri-apps/plugin-sql";
 
-const CURRENT_SCHEMA_VERSION = 14;
+export const CURRENT_SCHEMA_VERSION = 17;
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.execute("PRAGMA journal_mode = WAL;");
@@ -26,7 +26,8 @@ export async function runMigrations(db: Database): Promise<void> {
         root_domain TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        archived_at INTEGER
+        archived_at INTEGER,
+        pinned_at INTEGER
       );
     `);
     const workspaceColumns = await db.select<Array<{ name: string }>>(
@@ -41,6 +42,9 @@ export async function runMigrations(db: Database): Promise<void> {
       await db.execute(
         "ALTER TABLE workspaces ADD COLUMN archived_at INTEGER;"
       );
+    }
+    if (!workspaceColumns.some((column) => column.name === "pinned_at")) {
+      await db.execute("ALTER TABLE workspaces ADD COLUMN pinned_at INTEGER;");
     }
 
     await db.execute(`
@@ -69,6 +73,11 @@ export async function runMigrations(db: Database): Promise<void> {
     );
     if (!nodeColumns.some((column) => column.name === "archived_at")) {
       await db.execute("ALTER TABLE nodes ADD COLUMN archived_at INTEGER;");
+    }
+    if (!nodeColumns.some((column) => column.name === "quiz_blueprint_json")) {
+      await db.execute(
+        "ALTER TABLE nodes ADD COLUMN quiz_blueprint_json TEXT;"
+      );
     }
     await db.execute(
       "CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);"
@@ -207,6 +216,7 @@ export async function runMigrations(db: Database): Promise<void> {
         node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
         title TEXT NOT NULL,
         updated_at INTEGER NOT NULL,
+        pinned_at INTEGER,
         rolling_summary TEXT NOT NULL DEFAULT '',
         summary_cursor_created_at INTEGER,
         summary_cursor_id TEXT
@@ -256,6 +266,14 @@ export async function runMigrations(db: Database): Promise<void> {
         "ALTER TABLE tutor_threads ADD COLUMN summary_cursor_id TEXT;"
       );
     }
+    if (!threadColumnNames.has("pinned_at")) {
+      await db.execute(
+        "ALTER TABLE tutor_threads ADD COLUMN pinned_at INTEGER;"
+      );
+    }
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_tutor_threads_pinned ON tutor_threads(pinned_at DESC, updated_at DESC);"
+    );
 
     await db.execute(`
       CREATE TABLE IF NOT EXISTS lesson_examples (
@@ -281,9 +299,18 @@ export async function runMigrations(db: Database): Promise<void> {
         scene_json TEXT NOT NULL DEFAULT '{"elements":[],"appState":{},"files":{}}',
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        last_opened_at INTEGER NOT NULL
+        last_opened_at INTEGER NOT NULL,
+        pinned_at INTEGER
       );
     `);
+    const pluginBoardColumns = await db.select<Array<{ name: string }>>(
+      "PRAGMA table_info(plugin_boards);"
+    );
+    if (!pluginBoardColumns.some((column) => column.name === "pinned_at")) {
+      await db.execute(
+        "ALTER TABLE plugin_boards ADD COLUMN pinned_at INTEGER;"
+      );
+    }
     await db.execute(
       "CREATE INDEX IF NOT EXISTS idx_plugin_boards_scope ON plugin_boards(workspace_id, plugin_id, node_id);"
     );
@@ -294,7 +321,8 @@ export async function runMigrations(db: Database): Promise<void> {
         title TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        archived_at INTEGER
+        archived_at INTEGER,
+        pinned_at INTEGER
       );
     `);
     await db.execute(`
@@ -335,6 +363,11 @@ export async function runMigrations(db: Database): Promise<void> {
         "ALTER TABLE curriculum_trees ADD COLUMN archived_at INTEGER;"
       );
     }
+    if (!treeColumns.some((column) => column.name === "pinned_at")) {
+      await db.execute(
+        "ALTER TABLE curriculum_trees ADD COLUMN pinned_at INTEGER;"
+      );
+    }
     const treeNodeColumns = await db.select<Array<{ name: string }>>(
       "PRAGMA table_info(curriculum_tree_nodes);"
     );
@@ -367,6 +400,89 @@ export async function runMigrations(db: Database): Promise<void> {
     await db.execute(
       "CREATE INDEX IF NOT EXISTS idx_calendar_events_due_date ON calendar_events(due_date, due_time);"
     );
+
+    const activityTimestamp =
+      "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_nodes_touch_workspace_insert
+      AFTER INSERT ON nodes
+      BEGIN
+        UPDATE workspaces SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = NEW.workspace_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_nodes_touch_workspace_update
+      AFTER UPDATE ON nodes
+      BEGIN
+        UPDATE workspaces SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = NEW.workspace_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_nodes_touch_workspace_delete
+      AFTER DELETE ON nodes
+      BEGIN
+        UPDATE workspaces SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = OLD.workspace_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_edges_touch_workspace_insert
+      AFTER INSERT ON edges
+      BEGIN
+        UPDATE workspaces SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = NEW.workspace_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_edges_touch_workspace_delete
+      AFTER DELETE ON edges
+      BEGIN
+        UPDATE workspaces SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = OLD.workspace_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_curriculum_nodes_touch_tree_insert
+      AFTER INSERT ON curriculum_tree_nodes
+      BEGIN
+        UPDATE curriculum_trees SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = NEW.tree_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_curriculum_nodes_touch_tree_update
+      AFTER UPDATE ON curriculum_tree_nodes
+      BEGIN
+        UPDATE curriculum_trees SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = NEW.tree_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_curriculum_nodes_touch_tree_delete
+      AFTER DELETE ON curriculum_tree_nodes
+      BEGIN
+        UPDATE curriculum_trees SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = OLD.tree_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_curriculum_edges_touch_tree_insert
+      AFTER INSERT ON curriculum_tree_edges
+      BEGIN
+        UPDATE curriculum_trees SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = NEW.tree_id;
+      END;
+    `);
+    await db.execute(`
+      CREATE TRIGGER IF NOT EXISTS trg_curriculum_edges_touch_tree_delete
+      AFTER DELETE ON curriculum_tree_edges
+      BEGIN
+        UPDATE curriculum_trees SET updated_at = MAX(updated_at, ${activityTimestamp})
+        WHERE id = OLD.tree_id;
+      END;
+    `);
 
     await db.execute(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
   } catch (err) {

@@ -17,6 +17,7 @@ export interface TutorThread {
   node_id: string | null;
   title: string;
   updated_at: number;
+  pinned_at: number | null;
   rolling_summary: string;
   summary_cursor_created_at: number | null;
   summary_cursor_id: string | null;
@@ -50,6 +51,7 @@ interface TutorThreadRow {
   node_id: string | null;
   title: string;
   updated_at: number;
+  pinned_at: number | null;
   rolling_summary: string;
   summary_cursor_created_at: number | null;
   summary_cursor_id: string | null;
@@ -78,6 +80,7 @@ function mapThread(row: TutorThreadRow): TutorThread {
     node_id: row.node_id,
     title: row.title,
     updated_at: row.updated_at,
+    pinned_at: row.pinned_at ?? null,
     rolling_summary: row.rolling_summary ?? "",
     summary_cursor_created_at: row.summary_cursor_created_at,
     summary_cursor_id: row.summary_cursor_id,
@@ -122,7 +125,7 @@ function mapMessage(row: TutorMessageRow): TutorMessage {
 
 const THREAD_SELECT = `
   SELECT
-    t.id, t.workspace_id, t.node_id, t.title, t.updated_at,
+    t.id, t.workspace_id, t.node_id, t.title, t.updated_at, t.pinned_at,
     t.rolling_summary, t.summary_cursor_created_at, t.summary_cursor_id,
     n.title AS lesson_title,
     n.summary_hint AS lesson_summary_hint,
@@ -168,12 +171,44 @@ export async function listRecentTutorThreads(
   const rows = await db.select<TutorThreadRow[]>(
     `${THREAD_SELECT}
      WHERE (t.node_id IS NULL OR n.archived_at IS NULL)
-       AND EXISTS (SELECT 1 FROM tutor_messages m WHERE m.thread_id = t.id)
-     ORDER BY t.updated_at DESC, t.id DESC
-     LIMIT $1`,
+       AND (
+         t.pinned_at IS NOT NULL
+         OR EXISTS (SELECT 1 FROM tutor_messages m WHERE m.thread_id = t.id)
+       )
+       AND (
+         t.pinned_at IS NOT NULL
+         OR t.id IN (
+           SELECT recent.id
+           FROM tutor_threads recent
+           LEFT JOIN nodes recent_node ON recent_node.id = recent.node_id
+           WHERE recent.pinned_at IS NULL
+             AND (recent.node_id IS NULL OR recent_node.archived_at IS NULL)
+             AND EXISTS (
+               SELECT 1 FROM tutor_messages m WHERE m.thread_id = recent.id
+             )
+           ORDER BY recent.updated_at DESC, recent.id DESC
+           LIMIT $1
+         )
+       )
+     ORDER BY t.pinned_at DESC, t.updated_at DESC, t.id DESC`,
     [limit]
   );
   return rows.map(mapThread);
+}
+
+export async function setTutorThreadPinned(
+  threadId: string,
+  pinned: boolean
+): Promise<number | null> {
+  const db = await getDb();
+  const pinnedAt = pinned ? Date.now() : null;
+  await serializeDbWrite(() =>
+    db.execute(
+      "UPDATE tutor_threads SET pinned_at = $1 WHERE id = $2",
+      [pinnedAt, threadId]
+    )
+  );
+  return pinnedAt;
 }
 
 export async function createTutorThread(
@@ -188,6 +223,7 @@ export async function createTutorThread(
     node_id: nodeId,
     title,
     updated_at: Date.now(),
+    pinned_at: null,
     rolling_summary: "",
     summary_cursor_created_at: null,
     summary_cursor_id: null,
@@ -316,9 +352,10 @@ export async function clearTutorThreadMessages(
       `UPDATE tutor_threads
        SET rolling_summary = '',
            summary_cursor_created_at = NULL,
-           summary_cursor_id = NULL
+           summary_cursor_id = NULL,
+           updated_at = $2
        WHERE id = $1`,
-      [threadId]
+      [threadId, Date.now()]
     );
   });
 }

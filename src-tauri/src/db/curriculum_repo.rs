@@ -86,9 +86,10 @@ pub async fn persist_curriculum_tree(
             rollback_transaction(transaction, "Could not create curriculum map", error).await,
         );
     }
-    transaction.commit().await.map_err(|error| {
-        AppError::database(format!("Could not commit curriculum map: {error}"))
-    })
+    transaction
+        .commit()
+        .await
+        .map_err(|error| AppError::database(format!("Could not commit curriculum map: {error}")))
 }
 
 pub async fn remove_curriculum_tree_and_linked_workspaces(

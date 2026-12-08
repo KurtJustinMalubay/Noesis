@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
 import {
   Bot,
@@ -50,6 +51,7 @@ import {
 import {
   getReviewsCompletedToday,
   getWeeklyReviewConsistency,
+  initializeAiSettingsCredentials,
   type UserPreferences,
 } from "./ai/keyStore";
 import {
@@ -74,6 +76,7 @@ import {
   linkCurriculumTreeWorkspace,
   renameCurriculumTree,
   restoreCurriculumTree,
+  setCurriculumTreePinned,
   type CurriculumTreeProgressSummary,
 } from "./db/repositories/curriculumTreeRepo";
 import { getCalendarEvents } from "./db/repositories/calendarRepo";
@@ -94,6 +97,7 @@ import StudyCalendarView from "./components/StudyCalendarView";
 import { MiniAgendaView } from "./components/MiniAgendaView";
 import {
   listRecentTutorThreads,
+  setTutorThreadPinned,
   type TutorThread,
 } from "./db/repositories/tutorRepo";
 import type { TutorCommandRequest } from "./components/TutorDrawer";
@@ -327,6 +331,29 @@ function MainApp() {
   useEffect(() => {
     void refreshRecentTutorThreads();
   }, [refreshRecentTutorThreads, store.isTutorOpen, mainView]);
+
+  useEffect(() => {
+    if (!dbReady || !store.activeWorkspaceId) return;
+    const timer = window.setTimeout(() => {
+      void store.refreshWorkspaces().catch((error) =>
+        store.showToast(
+          `Could not refresh workspace recents: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+      );
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [
+    dbReady,
+    store.activeWorkspaceId,
+    store.nodes,
+    store.edges,
+    store.dueCards,
+    store.documents,
+    store.refreshWorkspaces,
+    store.showToast,
+  ]);
 
   useEffect(() => {
     if (!dbReady) return;
@@ -688,6 +715,7 @@ function MainApp() {
   }, [calendarEvents, studyCalendarEnabled]);
 
   useEffect(() => {
+    if (!isTauri()) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
@@ -722,6 +750,14 @@ function MainApp() {
           ? "collapse"
           : "expand"
     );
+  };
+  const collapseTutorForSidebarNavigation = () => {
+    if (!store.isTutorOpen) return;
+    setTutorCommandRequest({
+      requestId: ++tutorCommandIdRef.current,
+      action: "set_expanded",
+      expanded: false,
+    });
   };
   const openExcalidrawView = () => {
     if (sidebarCollapsedRef.current) {
@@ -770,11 +806,24 @@ function MainApp() {
 
   useEffect(() => {
     let active = true;
-    getDb()
+    let credentialMigrationError: string | null = null;
+    initializeAiSettingsCredentials()
+      .catch((error) => {
+        credentialMigrationError =
+          error instanceof Error ? error.message : String(error);
+      })
+      .then(() => getDb())
       .then(async () => {
         if (!active) return;
         await store.initAppData();
-        if (active) setDbReady(true);
+        if (active) {
+          setDbReady(true);
+          if (credentialMigrationError) {
+            store.showToast(
+              `AI credentials could not be migrated to secure storage: ${credentialMigrationError}`
+            );
+          }
+        }
       })
       .catch((error) => {
         if (active) setBootError(String(error));
@@ -841,7 +890,7 @@ function MainApp() {
       currentStore.setTutorOpen(true);
       setTutorCommandRequest({
         requestId: ++tutorCommandIdRef.current,
-        action: "new_chat",
+        action: "set_expanded",
         expanded: true,
       });
     },
@@ -899,7 +948,7 @@ function MainApp() {
       currentStore.setTutorOpen(true);
       setTutorCommandRequest({
         requestId: ++tutorCommandIdRef.current,
-        action: "new_chat",
+        action: "set_expanded",
         expanded: true,
       });
     },
@@ -1108,6 +1157,10 @@ function MainApp() {
       return;
     }
     startupGuideEvaluated.current = true;
+    if (!store.preferences.privacyAcknowledged) {
+      store.setActiveModal("privacy");
+      return;
+    }
     if (store.preferences.showAppTutorial) {
       setIsGuideOpen(true);
       return;
@@ -1126,6 +1179,7 @@ function MainApp() {
     store.preferences.profileName,
     store.preferences.profilePromptSeen,
     store.preferences.showAppTutorial,
+    store.preferences.privacyAcknowledged,
   ]);
 
   const closeGuide = () => {
@@ -1243,12 +1297,16 @@ function MainApp() {
     mainView === "graph"
       ? Boolean(selectedNode)
       : mainView === "excalidraw" && isExcalidrawLessonOpen;
+  const appShellStyle: CSSProperties & { "--reading-scale": number } = {
+    "--reading-scale": store.preferences.readingScale / 100,
+  };
   return (
     <div
       data-theme={store.preferences.theme}
       data-font={store.preferences.fontFamily}
       data-reading-scale={store.preferences.readingScale}
       data-high-contrast-text={store.preferences.highContrastText}
+      style={appShellStyle}
       className="app-shell relative flex h-screen w-screen overflow-hidden bg-[var(--color-app-bg)] text-[var(--color-ink)]"
     >
       {bootError ? (
@@ -1289,14 +1347,17 @@ function MainApp() {
               openArchiveRequest={openArchiveRequest}
               onToggle={toggleSidebar}
               onSelect={(id) => {
+                collapseTutorForSidebarNavigation();
                 setMainView("graph");
                 return store.selectWorkspace(id);
               }}
               onArchive={store.archiveWorkspace}
+              onToggleWorkspacePin={store.setWorkspacePinned}
               onRestore={store.restoreWorkspace}
               onPermanentlyDelete={store.permanentlyDeleteWorkspace}
               onGetDeleteSummary={getWorkspaceDeletionSummary}
               onNewWorkspace={() => {
+                collapseTutorForSidebarNavigation();
                 setMainView("graph");
                 store.setActiveModal("new_workspace");
               }}
@@ -1308,6 +1369,7 @@ function MainApp() {
               isCurriculumActive={mainView === "curriculum"}
               currentView={mainView}
               onNavigate={(view) => {
+                collapseTutorForSidebarNavigation();
                 if (view === "dashboard") {
                   setMainView("dashboard");
                 } else if (view === "calendar") {
@@ -1323,7 +1385,19 @@ function MainApp() {
               archivedCurriculumTrees={archivedCurriculumTrees}
               curriculumTreeProgress={curriculumTreeProgress}
               selectedCurriculumTreeId={selectedCurriculumTreeId}
-              onSelectCurriculumTree={setSelectedCurriculumTreeId}
+              onSelectCurriculumTree={(id) => {
+                collapseTutorForSidebarNavigation();
+                setSelectedCurriculumTreeId(id);
+              }}
+              onToggleCurriculumTreePin={async (id, pinned) => {
+                const pinnedAt = await setCurriculumTreePinned(id, pinned);
+                const update = (items: CurriculumTree[]) =>
+                  items.map((item) =>
+                    item.id === id ? { ...item, pinned_at: pinnedAt } : item
+                  );
+                setCurriculumTrees(update);
+                setArchivedCurriculumTrees(update);
+              }}
               onRenameCurriculumTree={async (id, title) => {
                 const trimmed = title.trim();
                 if (!trimmed) return;
@@ -1376,6 +1450,7 @@ function MainApp() {
                 );
               }}
               onNewCurriculumMap={() => {
+                collapseTutorForSidebarNavigation();
                 setMainView("curriculum");
                 setIsCreatingCurriculumTree(true);
               }}
@@ -1403,6 +1478,17 @@ function MainApp() {
                 });
               }}
               recentTutorThreads={recentTutorThreads}
+              onToggleTutorThreadPin={async (threadId, pinned) => {
+                const pinnedAt = await setTutorThreadPinned(threadId, pinned);
+                setRecentTutorThreads((threads) =>
+                  threads.map((thread) =>
+                    thread.id === threadId
+                      ? { ...thread, pinned_at: pinnedAt }
+                      : thread
+                  )
+                );
+                void refreshRecentTutorThreads();
+              }}
               onSelectTutorThread={(thread) => {
                 if (
                   thread.workspace_id &&
@@ -1820,6 +1906,7 @@ function MainApp() {
                   userProfile={{
                     name: store.preferences.profileName,
                     focus: store.preferences.profileFocus,
+                    learningLevel: store.preferences.profileLearningLevel,
                   }}
                   studyCalendarEnabled={studyCalendarEnabled}
                   flashcardsEnabled={flashcardsEnabled}
@@ -1901,6 +1988,7 @@ function MainApp() {
             selectedNodeId={store.selectedNodeId}
             initialWorkspacePrompt={newWorkspacePrompt}
             selectedNodeTitle={selectedNode?.title ?? ""}
+            quizBlueprintJson={selectedNode?.quiz_blueprint_json ?? null}
             theme={store.preferences.theme}
             isGeneratingCurriculum={store.isGeneratingCurriculum}
             curriculumProgress={store.curriculumProgress}
@@ -1957,8 +2045,8 @@ function MainApp() {
             onCancelDiagnosticGeneration={() =>
               store.cancelDiagnosticGeneration()
             }
-            onGenerateDiagnostic={(nodeId, config) =>
-              store.generateConfiguredDiagnostic(nodeId, config)
+            onGenerateDiagnostic={(nodeId, config, append) =>
+              store.generateConfiguredDiagnostic(nodeId, config, append)
             }
             onSaveDiagnosticDraft={(nodeId, draft) =>
               store.saveDiagnosticDraft(nodeId, draft)

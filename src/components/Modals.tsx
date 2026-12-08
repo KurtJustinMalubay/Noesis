@@ -2,12 +2,14 @@ import { useState } from "react";
 import { AnimatedPresence } from "./AnimatedPresence";
 import { UnifiedArchiveModal } from "./UnifiedArchiveModal";
 import { QuizArena } from "./QuizArena";
+import { AppErrorBoundary } from "./AppErrorBoundary";
 import { NewWorkspaceModal } from "./modals/NewWorkspaceModal";
 import { ReviewQueueModal } from "./modals/ReviewQueueModal";
 import { CompletionPromptModal } from "./modals/CompletionPromptModal";
 import { DocumentVaultModal } from "./modals/DocumentVaultModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { QuickProfileModal } from "./modals/QuickProfileModal";
+import { PrivacyNoticeModal } from "./PrivacyNoticeModal";
 import type { ActiveModal } from "../store/useNoesisStore";
 import type { CurriculumTree, Workspace } from "../types/domain";
 import type { WorkspaceDeletionSummary } from "../db/repositories/workspaceRepo";
@@ -39,6 +41,7 @@ interface ModalsProps {
   selectedNodeId: string | null;
   initialWorkspacePrompt?: string;
   selectedNodeTitle: string;
+  quizBlueprintJson: string | null;
   theme: AppTheme;
   isGeneratingCurriculum: boolean;
   onCancelCurriculum: () => void;
@@ -86,7 +89,8 @@ interface ModalsProps {
   onCancelDiagnosticGeneration: () => void;
   onGenerateDiagnostic: (
     nodeId: string,
-    config: QuizGenerationConfig
+    config: QuizGenerationConfig,
+    append?: boolean
   ) => Promise<void>;
   onSaveDiagnosticDraft: (nodeId: string, draft: QuizDraft) => Promise<void>;
   onResetDiagnosticAttempt: (nodeId: string) => Promise<void>;
@@ -125,6 +129,7 @@ export function Modals({
   selectedNodeId,
   initialWorkspacePrompt,
   selectedNodeTitle,
+  quizBlueprintJson,
   theme,
   isGeneratingCurriculum,
   onCancelCurriculum,
@@ -185,6 +190,7 @@ export function Modals({
 
   const handleBackdropClick = () => {
     if (activeModal === "new_workspace" && isGeneratingCurriculum) return;
+    if (activeModal === "privacy") return;
     if (activeModal === "settings") {
       setBackdropSettingsCloseRequest((count) => count + 1);
       return;
@@ -282,33 +288,45 @@ export function Modals({
         {activeModal === "profile" && (
           <QuickProfileModal onClose={onClose} onToast={onToast} />
         )}
+        {activeModal === "privacy" && (
+          <PrivacyNoticeModal onClose={onClose} onToast={onToast} />
+        )}
       </AnimatedPresence>
       {activeModal === "diagnostic" && (
-        <QuizArena
-          nodeId={selectedNodeId}
-          lessonTitle={selectedNodeTitle}
+        <AppErrorBoundary
+          key={selectedNodeId ?? "quiz"}
+          title="Quiz view stopped unexpectedly"
+          description="You can return to the lesson and retry. The rest of Noesis remains available."
           theme={theme}
-          questions={diagnosticQuestions}
-          savedConfig={diagnosticConfig}
-          savedDraft={diagnosticDraft}
-          savedScore={diagnosticScore}
-          isLoading={isLoadingDiagnostic}
-          canCancelGeneration={isGeneratingDiagnostic}
-          generationProgress={diagnosticProgress}
-          isSubmitting={isSubmittingDiagnostic}
-          isConfiguring={isConfiguringDiagnostic}
-          error={diagnosticError}
-          passThreshold={masteryPassThreshold}
-          onClose={onClose}
-          onCancelGeneration={onCancelDiagnosticGeneration}
-          onConfigure={onConfigureDiagnostic}
-          onCancelConfiguration={onCancelDiagnosticConfiguration}
-          onGenerate={onGenerateDiagnostic}
-          onSaveDraft={onSaveDiagnosticDraft}
-          onResetAttempt={onResetDiagnosticAttempt}
-          onSubmit={onSubmitDiagnostic}
-          onToast={onToast}
-        />
+          onExit={onClose}
+        >
+          <QuizArena
+            nodeId={selectedNodeId}
+            lessonTitle={selectedNodeTitle}
+            quizBlueprintJson={quizBlueprintJson}
+            theme={theme}
+            questions={diagnosticQuestions}
+            savedConfig={diagnosticConfig}
+            savedDraft={diagnosticDraft}
+            savedScore={diagnosticScore}
+            isLoading={isLoadingDiagnostic}
+            canCancelGeneration={isGeneratingDiagnostic}
+            generationProgress={diagnosticProgress}
+            isSubmitting={isSubmittingDiagnostic}
+            isConfiguring={isConfiguringDiagnostic}
+            error={diagnosticError}
+            passThreshold={masteryPassThreshold}
+            onClose={onClose}
+            onCancelGeneration={onCancelDiagnosticGeneration}
+            onConfigure={onConfigureDiagnostic}
+            onCancelConfiguration={onCancelDiagnosticConfiguration}
+            onGenerate={onGenerateDiagnostic}
+            onSaveDraft={onSaveDiagnosticDraft}
+            onResetAttempt={onResetDiagnosticAttempt}
+            onSubmit={onSubmitDiagnostic}
+            onToast={onToast}
+          />
+        </AppErrorBoundary>
       )}
     </>
   );

@@ -81,6 +81,24 @@ export async function listWorkspaces(): Promise<Workspace[]> {
   );
 }
 
+export async function setWorkspacePinned(
+  id: string,
+  pinned: boolean
+): Promise<number | null> {
+  const db = await getDb();
+  const pinnedAt = pinned ? Date.now() : null;
+  const result = await serializeDbWrite(() =>
+    db.execute("UPDATE workspaces SET pinned_at = $1 WHERE id = $2", [
+      pinnedAt,
+      id,
+    ])
+  );
+  if (result.rowsAffected === 0) {
+    throw new Error("The workspace is no longer available to pin.");
+  }
+  return pinnedAt;
+}
+
 export async function getWorkspaceProgressSummaries(): Promise<
   Record<string, WorkspaceProgressSummary>
 > {

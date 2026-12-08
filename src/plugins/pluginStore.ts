@@ -7,33 +7,40 @@ import {
 } from "./registry.ts";
 import type { BuiltInPluginId } from "./registry.ts";
 
-const STORAGE_KEY = "noesis.plugins.v3";
-const PREVIOUS_STORAGE_KEY = "noesis.plugins.v2";
-const LEGACY_STORAGE_KEY = "noesis.plugins.v1";
+const STORAGE_KEY = "noesis.plugins.v4";
+const PLUGIN_STORAGE_MIGRATIONS: Array<{
+  key: string;
+  newlyAddedDefaults: BuiltInPluginId[];
+}> = [
+  { key: "noesis.plugins.v3", newlyAddedDefaults: [] },
+  { key: "noesis.plugins.v2", newlyAddedDefaults: [AI_USAGE_PLUGIN_ID] },
+  {
+    key: "noesis.plugins.v1",
+    newlyAddedDefaults: [AI_USAGE_PLUGIN_ID, FLASHCARDS_PLUGIN_ID],
+  },
+];
 
 function loadEnabledPluginIds(): BuiltInPluginId[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return parseEnabledPluginIds(raw);
 
-    const previousRaw = localStorage.getItem(PREVIOUS_STORAGE_KEY);
-    const legacyRaw =
-      previousRaw ?? localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (!legacyRaw) return getDefaultEnabledPluginIds();
+    for (const migration of PLUGIN_STORAGE_MIGRATIONS) {
+      const previousRaw = localStorage.getItem(migration.key);
+      if (!previousRaw) continue;
 
-    const legacyEnabledIds = parseEnabledPluginIds(legacyRaw);
-    const migratedIds = new Set<BuiltInPluginId>(legacyEnabledIds);
-    const newlyAddedDefaults: BuiltInPluginId[] = previousRaw
-      ? [AI_USAGE_PLUGIN_ID]
-      : [AI_USAGE_PLUGIN_ID, FLASHCARDS_PLUGIN_ID];
-    for (const pluginId of newlyAddedDefaults) {
-      const plugin = BUILT_IN_PLUGINS.find((item) => item.id === pluginId);
-      if (plugin?.defaultEnabled) migratedIds.add(pluginId);
+      const migratedIds = new Set(parseEnabledPluginIds(previousRaw));
+      for (const pluginId of migration.newlyAddedDefaults) {
+        const plugin = BUILT_IN_PLUGINS.find((item) => item.id === pluginId);
+        if (plugin?.defaultEnabled) migratedIds.add(pluginId);
+      }
+
+      const migrated = [...migratedIds];
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      return migrated;
     }
 
-    const migrated = [...migratedIds];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-    return migrated;
+    return getDefaultEnabledPluginIds();
   } catch {
     return getDefaultEnabledPluginIds();
   }

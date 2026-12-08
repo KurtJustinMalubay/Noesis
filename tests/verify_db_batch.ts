@@ -131,8 +131,15 @@ async function run(): Promise<void> {
     migrationSql.includes("idx_nodes_workspace_archived") &&
       migrationSql.includes("idx_flashcards_next_review") &&
       migrationSql.includes("idx_tutor_messages_thread_seq") &&
+    migrationSql.includes("idx_tutor_threads_pinned") &&
+    migrationSql.includes("ALTER TABLE tutor_threads ADD COLUMN pinned_at") &&
       migrationSql.includes("idx_plugin_boards_scope") &&
       migrationSql.includes("CREATE TABLE IF NOT EXISTS plugin_boards") &&
+    migrationSql.includes("ALTER TABLE plugin_boards ADD COLUMN pinned_at") &&
+    migrationSql.includes("ALTER TABLE curriculum_trees ADD COLUMN pinned_at") &&
+    migrationSql.includes("ALTER TABLE workspaces ADD COLUMN pinned_at") &&
+    migrationSql.includes("trg_nodes_touch_workspace_update") &&
+    migrationSql.includes("trg_curriculum_nodes_touch_tree_update") &&
       migrationSql.includes("ALTER TABLE workspaces ADD COLUMN archived_at") &&
       migrationSql.includes("ALTER TABLE nodes ADD COLUMN archived_at") &&
       migrationSql.includes("rolling_summary TEXT") &&
@@ -173,8 +180,20 @@ async function run(): Promise<void> {
     ) &&
       upgradeStatements.some((sql) =>
         sql.includes("ALTER TABLE tutor_threads ADD COLUMN summary_cursor_id")
+      ) &&
+      upgradeStatements.some((sql) =>
+        sql.includes("ALTER TABLE tutor_threads ADD COLUMN pinned_at")
+      ) &&
+      upgradeStatements.some((sql) =>
+        sql.includes("ALTER TABLE workspaces ADD COLUMN pinned_at")
+      ) &&
+      upgradeStatements.some((sql) =>
+        sql.includes("ALTER TABLE curriculum_trees ADD COLUMN pinned_at")
+      ) &&
+      upgradeStatements.some((sql) =>
+        sql.includes("ALTER TABLE plugin_boards ADD COLUMN pinned_at")
       ),
-    "existing tutor databases should gain rolling-memory columns safely"
+    "existing databases should gain pinning columns safely"
   );
   console.log("✓ SQLite insert batching and write serialization tests passed!");
 }

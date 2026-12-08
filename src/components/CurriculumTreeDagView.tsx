@@ -358,6 +358,7 @@ export function CurriculumTreeDagView({
         created_at: now,
         updated_at: now,
         archived_at: null,
+        pinned_at: null,
       };
       const treeNodes = draft.nodes.map((node) => ({
         ...node,

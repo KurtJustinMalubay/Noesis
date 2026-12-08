@@ -9,6 +9,7 @@ export interface Workspace {
   created_at: number;
   updated_at: number;
   archived_at: number | null;
+  pinned_at: number | null;
 }
 
 export interface CurriculumTree {
@@ -18,6 +19,7 @@ export interface CurriculumTree {
   created_at: number;
   updated_at: number;
   archived_at: number | null;
+  pinned_at: number | null;
 }
 
 export interface CurriculumTreeNode {
@@ -51,6 +53,7 @@ export interface GraphNode {
   is_hydrated: number; // 0 = skeleton only, 1 = lesson & flashcards fetched
   lesson_markdown: string | null;
   mermaid_diagram: string | null;
+  quiz_blueprint_json?: string | null;
   source_citations: string | null; // JSON array string
   updated_at: number;
   archived_at: number | null;
@@ -73,7 +76,16 @@ export interface Flashcard {
   next_review_at: number;
 }
 
-export type QuizQuestionType = "mcq" | "open_ended" | "coding";
+export type QuizQuestionType =
+  | "mcq"
+  | "true_false"
+  | "multi_select"
+  | "fill_blank"
+  | "matching"
+  | "ordering"
+  | "open_ended"
+  | "diagram"
+  | "coding";
 export type QuizDifficulty = "easy" | "medium" | "hard";
 export type QuizDifficultyMode =
   | QuizDifficulty
@@ -98,9 +110,15 @@ export interface QuizGenerationConfig {
   count: 3 | 5 | 8 | 10 | 12;
   language: QuizLanguage;
   difficultyMode?: QuizDifficultyMode;
+  formatMode?: "recommended" | "custom";
 }
 
-export type QuizAnswer = string | number;
+export interface LessonQuizBlueprint {
+  recommendedFormats: QuizQuestionType[];
+  diagramFocus: string;
+}
+
+export type QuizAnswer = string | number | number[];
 
 export interface QuizGradingResult {
   id: string;
@@ -116,6 +134,13 @@ export interface QuizQuestion {
   prompt: string;
   options?: string[];
   answerIndex?: number;
+  answerIndices?: number[];
+  matchingPairs?: Array<{ prompt: string; answer: string }>;
+  matchingOptions?: string[];
+  matchingAnswerIndices?: number[];
+  orderItems?: string[];
+  correctOrder?: number[];
+  diagram?: string;
   rubric?: string;
   referenceAnswer?: string;
   language?: string;
@@ -133,6 +158,7 @@ export interface QuizDraft {
   difficultyMode?: QuizDifficultyMode;
   languageByQuestion?: Record<string, QuizLanguage>;
   results?: QuizGradingResult[];
+  gradingAnswers?: Record<string, QuizAnswer>;
   score?: number;
 }
 

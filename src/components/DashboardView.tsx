@@ -231,11 +231,15 @@ export function DashboardView({
   const activeProviderLabel =
     aiSettings.provider === "gemini"
       ? "Gemini"
-      : getOpenAiPreset(aiSettings.openAiPreset).label;
+      : aiSettings.provider === "opencode"
+        ? "OpenCode"
+        : getOpenAiPreset(aiSettings.openAiPreset).label;
   const activeModelName =
     aiSettings.provider === "gemini"
       ? aiSettings.synthesisModel || aiSettings.fastModel
-      : aiSettings.openAiSynthesisModel || aiSettings.openAiFastModel;
+      : aiSettings.provider === "opencode"
+        ? "OpenCode default model"
+        : aiSettings.openAiSynthesisModel || aiSettings.openAiFastModel;
 
   const totals = snapshot?.totals ?? {
     workspaceCount: 0,
