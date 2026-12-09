@@ -2,10 +2,12 @@
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import {
+  ArrowLeft,
   Archive,
   Camera,
   Check,
   ChevronDown,
+  ChevronRight,
   CircleHelp,
   Command,
   Download,
@@ -84,6 +86,7 @@ import {
   getNativeFullscreen,
   setNativeFullscreen,
 } from "../../utils/windowControls";
+import { isAndroidApp } from "../../utils/platform";
 import {
   SegmentedSetting,
   SettingsField,
@@ -99,6 +102,7 @@ function formatPluginSize(bytes: number): string {
 export function SettingsModal({
   onToast,
   onClose,
+  onRegisterMobileBackHandler,
   onQuizCacheCleared,
   onOpenArchive,
   onOpenGuide,
@@ -107,6 +111,9 @@ export function SettingsModal({
 }: {
   onToast: (msg: string) => void;
   onClose: () => void;
+  onRegisterMobileBackHandler: (
+    handler: (() => boolean) | null
+  ) => void;
   onQuizCacheCleared: () => void;
   onOpenArchive: () => void;
   onOpenGuide: () => void;
@@ -275,6 +282,18 @@ export function SettingsModal({
   const [section, setSection] = useState<Section>(
     guideSectionRequest?.section ?? "profile"
   );
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => window.matchMedia("(max-width: 760px)").matches
+  );
+  const [mobileSettingsPage, setMobileSettingsPage] = useState<
+    "navigation" | "section"
+  >(() =>
+    window.matchMedia("(max-width: 760px)").matches && !guideSectionRequest
+      ? "navigation"
+      : "section"
+  );
+  const isMobileNavigation =
+    isMobileViewport && mobileSettingsPage === "navigation";
   const findGroupForSection = (target: Section) =>
     sectionGroups.find((g) => g.items.some((item) => item.id === target))
       ?.group ?? sectionGroups[0].group;
@@ -303,6 +322,9 @@ export function SettingsModal({
   const [restoreCandidate, setRestoreCandidate] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const mobileNavigationBackRef = useRef<HTMLButtonElement>(null);
+  const mobileSectionBackRef = useRef<HTMLButtonElement>(null);
+  const previousMobileNavigationRef = useRef(isMobileNavigation);
   const didSaveRef = useRef(false);
   const initialThemeRef = useRef({
     theme: store.preferences.theme,
@@ -367,7 +389,7 @@ export function SettingsModal({
     try {
       setStats(await getDatabaseStats());
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
+      onToast(toUserErrorMessage(err, "Could not load local storage details."));
     }
   };
 
@@ -399,11 +421,57 @@ export function SettingsModal({
   }, [closeRequest, hasUnsavedChanges]);
 
   useEffect(() => {
+    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const updateViewport = () => setIsMobileViewport(mobileViewport.matches);
+    updateViewport();
+    mobileViewport.addEventListener("change", updateViewport);
+    return () => mobileViewport.removeEventListener("change", updateViewport);
+  }, []);
+
+  useEffect(() => {
     if (guideSectionRequest) {
       setSection(guideSectionRequest.section);
       setExpandedGroup(findGroupForSection(guideSectionRequest.section));
+      setMobileSettingsPage("section");
     }
   }, [guideSectionRequest]);
+
+  useEffect(() => {
+    if (!isMobileViewport) {
+      onRegisterMobileBackHandler(null);
+      return () => onRegisterMobileBackHandler(null);
+    }
+
+    const handleMobileBack = () => {
+      if (showUnsavedChanges) {
+        setShowUnsavedChanges(false);
+      } else if (mobileSettingsPage === "section") {
+        setMobileSettingsPage("navigation");
+      } else {
+        requestClose();
+      }
+      return true;
+    };
+
+    onRegisterMobileBackHandler(handleMobileBack);
+    return () => onRegisterMobileBackHandler(null);
+  }, [
+    hasUnsavedChanges,
+    isMobileViewport,
+    mobileSettingsPage,
+    onClose,
+    onRegisterMobileBackHandler,
+    showUnsavedChanges,
+  ]);
+
+  useEffect(() => {
+    if (previousMobileNavigationRef.current === isMobileNavigation) return;
+    previousMobileNavigationRef.current = isMobileNavigation;
+    (isMobileNavigation
+      ? mobileNavigationBackRef
+      : mobileSectionBackRef
+    ).current?.focus({ preventScroll: true });
+  }, [isMobileNavigation]);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -418,11 +486,19 @@ export function SettingsModal({
       event.preventDefault();
       event.stopPropagation();
       if (showUnsavedChanges) setShowUnsavedChanges(false);
+      else if (isMobileNavigation) requestClose();
+      else if (isMobileViewport) setMobileSettingsPage("navigation");
       else requestClose();
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [hasUnsavedChanges, onClose, showUnsavedChanges]);
+  }, [
+    hasUnsavedChanges,
+    isMobileNavigation,
+    isMobileViewport,
+    onClose,
+    showUnsavedChanges,
+  ]);
 
   useEffect(() => {
     void refreshStats();
@@ -478,7 +554,7 @@ export function SettingsModal({
         if (active) setIsFullscreen(fullscreen);
       })
       .catch((error: unknown) =>
-        onToast(error instanceof Error ? error.message : String(error))
+        onToast(toUserErrorMessage(error, "Could not read fullscreen status."))
       );
     return () => {
       active = false;
@@ -510,14 +586,6 @@ export function SettingsModal({
       }
       if (provider === "opencode" && !openCodeBaseUrl.trim()) {
         onToast("Enter the URL for your OpenCode server.");
-        return;
-      }
-      if (
-        provider === "openai-compatible" &&
-        currentOpenAiPreset.requiresApiKey &&
-        !currentOpenAiApiKey.trim()
-      ) {
-        onToast(`Enter your ${currentOpenAiPreset.label} API key.`);
         return;
       }
       if (
@@ -566,7 +634,7 @@ export function SettingsModal({
       onToast("Preferences saved locally.");
       onClose();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
+      onToast(toUserErrorMessage(err, "Could not save preferences."));
     }
   };
 
@@ -628,7 +696,7 @@ export function SettingsModal({
             : `${currentOpenAiPreset.label} connection successful.`
       );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
+      onToast(toUserErrorMessage(err, "Could not test the AI connection."));
     } finally {
       setIsTestingConnection(false);
     }
@@ -658,7 +726,7 @@ export function SettingsModal({
           : "The endpoint returned no models."
       );
     } catch (error) {
-      onToast(error instanceof Error ? error.message : String(error));
+      onToast(toUserErrorMessage(error, "Could not fetch models."));
     } finally {
       setIsFetchingModels(false);
     }
@@ -684,7 +752,7 @@ export function SettingsModal({
           : "No enabled chat models were returned. You can still use the OpenCode default."
       );
     } catch (error) {
-      onToast(error instanceof Error ? error.message : String(error));
+      onToast(toUserErrorMessage(error, "Could not fetch OpenCode models."));
     } finally {
       setIsFetchingOpenCodeModels(false);
     }
@@ -700,7 +768,7 @@ export function SettingsModal({
       setStats(await getDatabaseStats());
       onToast(message);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
+      onToast(toUserErrorMessage(err, "Could not complete maintenance."));
     } finally {
       setIsMaintaining(false);
     }
@@ -710,7 +778,7 @@ export function SettingsModal({
     try {
       setQuizCacheDeleteCount(await countGeneratedDiagnostics());
     } catch (error) {
-      onToast(error instanceof Error ? error.message : String(error));
+      onToast(toUserErrorMessage(error, "Could not clear generated quiz cache."));
     }
   };
 
@@ -796,53 +864,77 @@ export function SettingsModal({
     <form
       role="dialog"
       aria-modal="true"
-      aria-labelledby="settings-dialog-title"
+      aria-label="Settings"
       onSubmit={handleSave}
-      className="settings-shell flex h-[min(680px,88vh)] w-full max-w-[940px] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_16px_48px_rgba(27,39,47,0.16)]"
+      className="settings-form settings-shell flex w-full max-w-[940px] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_16px_48px_rgba(27,39,47,0.16)]"
     >
-      <aside className="settings-sections flex w-[232px] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5">
-        <div className="flex shrink-0 items-center gap-2 px-2 py-1.5 text-sm font-bold text-[var(--color-ink)]">
-          <KeyRound className="h-4 w-4 text-[var(--color-accent)]" />
-          <span id="settings-dialog-title">Settings</span>
+      <aside
+        aria-hidden={isMobileViewport && !isMobileNavigation}
+        inert={isMobileViewport && !isMobileNavigation}
+        data-mobile-visible={isMobileNavigation ? "true" : "false"}
+        className="settings-sections flex w-[232px] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5"
+      >
+        <div className="settings-sidebar-heading flex shrink-0 items-center gap-2 px-2 py-1.5 text-sm font-bold text-[var(--color-ink)]">
+          <button
+            ref={mobileNavigationBackRef}
+            type="button"
+            onClick={requestClose}
+            className="settings-mobile-nav-back items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            aria-label="Back to app"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back</span>
+          </button>
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[var(--color-accent)]" />
+            <span>Settings</span>
+          </div>
         </div>
-        <div className="mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
+        <div className="settings-navigation-scroll mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
           <nav aria-label="Settings sections" className="space-y-2">
             {sectionGroups.map((group) => {
-              const isExpanded = expandedGroup === group.group;
+              const isExpanded =
+                isMobileNavigation || expandedGroup === group.group;
               const hasActiveSection = group.items.some(
                 (item) => item.id === section
               );
               return (
                 <div key={group.group} className="space-y-0.5">
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    onClick={() =>
-                      setExpandedGroup((current) =>
-                        current === group.group ? null : group.group
-                      )
-                    }
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
-                      hasActiveSection && !isExpanded
-                        ? "text-[var(--color-accent)]"
-                        : "text-[var(--color-muted)]"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span>{group.group}</span>
-                      {hasActiveSection && !isExpanded && (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out ${
-                        isExpanded ? "rotate-0" : "-rotate-90"
+                  {isMobileNavigation ? (
+                    <p className="px-2.5 py-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                      {group.group}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpandedGroup((current) =>
+                          current === group.group ? null : group.group
+                        )
+                      }
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                        hasActiveSection && !isExpanded
+                          ? "text-[var(--color-accent)]"
+                          : "text-[var(--color-muted)]"
                       }`}
-                    />
-                  </button>
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span>{group.group}</span>
+                        {hasActiveSection && !isExpanded && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out ${
+                          isExpanded ? "rotate-0" : "-rotate-90"
+                        }`}
+                      />
+                    </button>
+                  )}
                   <div
                     className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
                       isExpanded
@@ -852,33 +944,49 @@ export function SettingsModal({
                   >
                     <div className="min-h-0 overflow-hidden">
                       <div className="space-y-0.5 pt-0.5">
-                        {group.items.map(({ id, title, icon: Icon }) => (
-                          <button
-                            key={id}
-                            type="button"
-                            tabIndex={isExpanded ? 0 : -1}
-                            data-guide={
-                              id === "ai"
-                                ? "settings-ai"
-                                : id === "canvas"
-                                  ? "settings-appearance"
-                                  : undefined
-                            }
-                            aria-pressed={section === id}
-                            onClick={() => {
-                              setSection(id);
-                              setExpandedGroup(group.group);
-                            }}
-                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
-                              section === id
-                                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                                : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-                            }`}
-                          >
-                            <Icon className="h-4 w-4 shrink-0" />
-                            <span className="truncate">{title}</span>
-                          </button>
-                        ))}
+                        {group.items.map(
+                          ({ id, title, description, icon: Icon }) => (
+                            <button
+                              key={id}
+                              type="button"
+                              tabIndex={isExpanded ? 0 : -1}
+                              data-guide={
+                                id === "ai"
+                                  ? "settings-ai"
+                                  : id === "canvas"
+                                    ? "settings-appearance"
+                                    : undefined
+                              }
+                              aria-pressed={section === id}
+                              onClick={() => {
+                                setSection(id);
+                                setExpandedGroup(group.group);
+                                setMobileSettingsPage("section");
+                              }}
+                              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                                section === id
+                                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                                  : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                              }`}
+                            >
+                              <Icon className="h-4 w-4 shrink-0" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate">{title}</span>
+                                {isMobileNavigation && (
+                                  <span className="mt-0.5 block text-[10px] font-normal leading-4 text-[var(--color-muted)]">
+                                    {description}
+                                  </span>
+                                )}
+                              </span>
+                              {isMobileNavigation && (
+                                <ChevronRight
+                                  className="h-4 w-4 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
                   </div>
@@ -917,32 +1025,78 @@ export function SettingsModal({
 
           <UpdateIndicator onToast={onToast} />
         </div>
+        {isMobileNavigation && hasUnsavedChanges && (
+          <div className="settings-mobile-save border-t border-[var(--color-border)] pt-3">
+            <button
+              type="submit"
+              className="min-h-12 w-full rounded-lg bg-[var(--color-accent-button)] px-4 py-2 text-sm font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95"
+            >
+              Save preferences
+            </button>
+          </div>
+        )}
         <div className="mt-2 shrink-0 border-t border-[var(--color-border)] px-2 pt-2.5 text-[10px] leading-4 text-[var(--color-muted)]">
           Local-first preferences · Saved on this device
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col bg-[var(--color-panel)]">
-        <header className="flex items-center justify-between border-b border-[var(--color-border)] px-6 py-4">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[var(--color-ink)]">
+      <div
+        aria-hidden={isMobileNavigation}
+        inert={isMobileNavigation}
+        data-mobile-hidden={isMobileNavigation ? "true" : "false"}
+        className="settings-main flex min-w-0 flex-1 flex-col bg-[var(--color-panel)]"
+      >
+        <header className="settings-main-header flex items-center justify-between border-b border-[var(--color-border)] px-6 py-4">
+          <div className="settings-desktop-heading min-w-0">
+            <h2
+              id="settings-section-dialog-title"
+              className="text-sm font-bold text-[var(--color-ink)]"
+            >
               {sections.find((item) => item.id === section)?.title}
             </h2>
             <p className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]">
               {sections.find((item) => item.id === section)?.description}
             </p>
           </div>
+          <div className="settings-mobile-heading">
+            <button
+              ref={mobileSectionBackRef}
+              type="button"
+              onClick={() => setMobileSettingsPage("navigation")}
+              className="settings-mobile-section-back rounded-lg px-2 py-1.5 text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              aria-label="Back to settings sections"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Settings</span>
+            </button>
+            <div className="settings-mobile-section-copy min-w-0 flex-1">
+              <h2 className="truncate text-sm font-bold text-[var(--color-ink)]">
+                {sections.find((item) => item.id === section)?.title}
+              </h2>
+              <p className="truncate text-[10px] text-[var(--color-muted)]">
+                {sections.find((item) => item.id === section)?.description}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={requestClose}
+              className="rounded-lg p-2 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              aria-label="Close settings"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
           <button
             type="button"
             onClick={requestClose}
-            className="rounded-lg p-1.5 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            className="settings-desktop-close rounded-lg p-1.5 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             aria-label="Close settings"
           >
             <X className="h-4 w-4" />
           </button>
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 select-text">
+        <div className="settings-content mobile-native-scroll flex-1 space-y-5 overflow-y-auto px-6 py-5 select-text">
           {section === "profile" && (
             <section className="space-y-4">
               <div className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-4">
@@ -1413,6 +1567,13 @@ export function SettingsModal({
                     <p className="mt-1 text-[11px] text-slate-500">
                       Stored locally per provider preset; sent only to your configured endpoint.
                     </p>
+                    {currentOpenAiPreset.requiresApiKey &&
+                      !currentOpenAiApiKey.trim() && (
+                        <p className="mt-1 text-[11px] leading-4 text-amber-700">
+                          You can save this provider now and add its API key
+                          later. AI requests need the key to work.
+                        </p>
+                      )}
                     <div className="mt-2 flex gap-2">
                       <input
                         type={isOpenAiKeyVisible ? "text" : "password"}
@@ -1967,35 +2128,46 @@ export function SettingsModal({
                 />
               </SettingsField>
               <SettingsField label="Window">
-                <div className="space-y-2">
-                  <label className="flex items-center justify-between rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs text-slate-700">
-                    <span>Launch in fullscreen</span>
-                    <input
-                      type="checkbox"
-                      checked={preferences.launchInFullscreen}
-                      onChange={(event) =>
-                        setPreferences({
-                          ...preferences,
-                          launchInFullscreen: event.target.checked,
-                        })
+                {isAndroidApp() ? (
+                  <p className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs leading-5 text-slate-600">
+                    Android always uses the full-screen app layout.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="flex items-center justify-between rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs text-slate-700">
+                      <span>Launch in fullscreen</span>
+                      <input
+                        type="checkbox"
+                        checked={preferences.launchInFullscreen}
+                        onChange={(event) =>
+                          setPreferences({
+                            ...preferences,
+                            launchInFullscreen: event.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 accent-[var(--color-accent-button)]"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void setNativeFullscreen(!isFullscreen)
+                          .then(setIsFullscreen)
+                          .catch((error: unknown) =>
+                            onToast(
+                              toUserErrorMessage(
+                                error,
+                                "Could not change fullscreen mode."
+                              )
+                            )
+                          )
                       }
-                      className="h-4 w-4 accent-[var(--color-accent-button)]"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void setNativeFullscreen(!isFullscreen)
-                        .then(setIsFullscreen)
-                        .catch((error: unknown) =>
-                          onToast(error instanceof Error ? error.message : String(error))
-                        )
-                    }
-                    className="w-full rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-white"
-                  >
-                    {isFullscreen ? "Exit fullscreen now" : "Enter fullscreen now"}
-                  </button>
-                </div>
+                      className="w-full rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-white"
+                    >
+                      {isFullscreen ? "Exit fullscreen now" : "Enter fullscreen now"}
+                    </button>
+                  </div>
+                )}
               </SettingsField>
                 </div>
               </details>
@@ -2396,7 +2568,7 @@ export function SettingsModal({
           )}
         </div>
 
-        <footer className="flex justify-end gap-2 border-t border-[#ebe8e2] px-6 py-3">
+        <footer className="settings-footer flex justify-end gap-2 border-t border-[var(--color-border)] px-6 py-3">
           <button
             type="button"
             onClick={requestClose}
@@ -2424,7 +2596,9 @@ export function SettingsModal({
         onCancel={() => setQuizCacheDeleteCount(null)}
         onConfirm={confirmClearQuizCache}
         onError={(error: unknown) =>
-          onToast(error instanceof Error ? error.message : String(error))
+          onToast(
+            toUserErrorMessage(error, "Could not clear generated quiz cache.")
+          )
         }
       />
     )}

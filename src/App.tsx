@@ -11,11 +11,11 @@ import {
 import {
   Bot,
 } from "lucide-react";
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import { closeMiniAgendaWindow } from "./services/tauri/calendarIpc";
-import { exit } from "@tauri-apps/plugin-process";
 import { getDb } from "./db/client";
 import { useNoesisStore } from "./store/useNoesisStore";
 import { usePluginStore } from "./plugins/pluginStore";
@@ -28,6 +28,7 @@ import {
 import { DagCanvas } from "./components/DagCanvas";
 import { DashboardView } from "./components/DashboardView";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import { MobileBottomNavigation } from "./components/MobileBottomNavigation";
 import { ExitConfirmationModal } from "./components/ExitConfirmationModal";
 import {
   AppGuide,
@@ -36,7 +37,12 @@ import {
 import { AnimatedPresence } from "./components/AnimatedPresence";
 import { BootSplash } from "./components/BootSplash";
 import { NotificationConsentModal } from "./components/NotificationConsentModal";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { FloatingProgressHeader } from "./components/FloatingProgressHeader";
+import { isAndroidApp } from "./utils/platform";
+import { getMotionProfile } from "./utils/motionProfile";
+import { getStartupOnboardingStep } from "./utils/onboarding";
+import { toUserErrorMessage } from "./utils/errors";
 import type {
   CurriculumTree,
   CurriculumTreeNode,
@@ -91,6 +97,7 @@ import {
   getImportantAppNotification,
   grantNativeNotificationConsent,
   hasNativeNotificationConsent,
+  requestNativeNotificationPermission,
   sendNativeNotification,
 } from "./utils/nativeNotifications";
 import StudyCalendarView from "./components/StudyCalendarView";
@@ -102,23 +109,29 @@ import {
 } from "./db/repositories/tutorRepo";
 import type { TutorCommandRequest } from "./components/TutorDrawer";
 
+const loadLessonReader = () => import("./components/LessonReader");
+const loadTutorDrawer = () => import("./components/TutorDrawer");
+const loadModals = () => import("./components/Modals");
+const loadExcalidrawWorkspace = () =>
+  import("./components/ExcalidrawWorkspace");
+
 const LessonReader = lazy(() =>
-  import("./components/LessonReader").then((module) => ({
+  loadLessonReader().then((module) => ({
     default: module.LessonReader,
   }))
 );
 const TutorDrawer = lazy(() =>
-  import("./components/TutorDrawer").then((module) => ({
+  loadTutorDrawer().then((module) => ({
     default: module.TutorDrawer,
   }))
 );
 const Modals = lazy(() =>
-  import("./components/Modals").then((module) => ({
+  loadModals().then((module) => ({
     default: module.Modals,
   }))
 );
 const ExcalidrawWorkspace = lazy(() =>
-  import("./components/ExcalidrawWorkspace").then((module) => ({
+  loadExcalidrawWorkspace().then((module) => ({
     default: module.ExcalidrawWorkspace,
   }))
 );
@@ -224,10 +237,27 @@ const GUIDE_EDGES: GraphEdge[] = [
 function MainApp() {
   const [dbReady, setDbReady] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [bootAttempt, setBootAttempt] = useState(0);
   const [hasOpenedTutor, setHasOpenedTutor] = useState(false);
   const [tutorPanelReady, setTutorPanelReady] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     window.matchMedia("(max-width: 760px)").matches
+  );
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const closeMobileMenu = useCallback(() => setIsMobileMenuOpen(false), []);
+  const androidBackActionRef = useRef<(payload: { canGoBack: boolean }) => void>(
+    () => {}
+  );
+  const settingsMobileBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const registerSettingsMobileBackHandler = useCallback(
+    (handler: (() => boolean) | null) => {
+      settingsMobileBackHandlerRef.current = handler;
+    },
+    []
+  );
+  const toggleMobileMenu = useCallback(
+    () => setIsMobileMenuOpen((open) => !open),
+    []
   );
   const [excalidrawSidebarTarget, setExcalidrawSidebarTarget] =
     useState<HTMLDivElement | null>(null);
@@ -238,6 +268,7 @@ function MainApp() {
   const [mainView, setMainView] = useState<
     "dashboard" | "graph" | "excalidraw" | "curriculum" | "calendar"
   >("dashboard");
+  const previousMainViewRef = useRef(mainView);
   const [dashboardSnapshot, setDashboardSnapshot] =
     useState<DashboardSnapshot | null>(null);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
@@ -313,8 +344,7 @@ function MainApp() {
   const sidebarCollapsedRef = useRef(
     window.matchMedia("(max-width: 760px)").matches
   );
-  const startupGuideEvaluated = useRef(false);
-  const profilePromptEvaluated = useRef(false);
+  const startupOnboardingEvaluated = useRef(false);
   const launchFullscreenApplied = useRef(false);
   const checkingCalendarReminders = useRef(false);
   const notificationPromptDismissed = useRef(false);
@@ -329,8 +359,44 @@ function MainApp() {
   const store = useNoesisStore();
 
   useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        loadLessonReader(),
+        loadTutorDrawer(),
+        loadModals(),
+        loadExcalidrawWorkspace(),
+      ]).catch((error: unknown) => {
+        if (!cancelled) {
+          store.showToast(
+            toUserErrorMessage(
+              error,
+              "Some screens could not be prepared. Reopen the screen to retry."
+            )
+          );
+        }
+      });
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [store.showToast]);
+
+  useEffect(() => {
     void refreshRecentTutorThreads();
   }, [refreshRecentTutorThreads, store.isTutorOpen, mainView]);
+
+  useEffect(() => {
+    if (previousMainViewRef.current === mainView) return;
+    previousMainViewRef.current = mainView;
+    if (!window.matchMedia("(max-width: 760px)").matches) return;
+
+    store.setTutorOpen(false);
+    setIsExcalidrawLessonOpen(false);
+    if (store.selectedNodeId) void store.selectNode(null);
+  }, [mainView, store.selectedNodeId, store.selectNode, store.setTutorOpen]);
 
   useEffect(() => {
     if (!dbReady || !store.activeWorkspaceId) return;
@@ -427,7 +493,23 @@ function MainApp() {
     },
     [promptForNativeNotifications]
   );
-  const enableNativeNotifications = useCallback(() => {
+  const enableNativeNotifications = useCallback(async () => {
+    try {
+      if (!(await requestNativeNotificationPermission())) {
+        setNotificationConsentError(
+          "Noesis does not have permission to show notifications. Allow notifications in your device settings and try again."
+        );
+        return;
+      }
+    } catch (error) {
+      setNotificationConsentError(
+        `Could not request notification permission: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+      return;
+    }
+
     if (!grantNativeNotificationConsent()) {
       setNotificationConsentError(
         "Could not save your notification choice. Check local app storage and try again."
@@ -484,7 +566,7 @@ function MainApp() {
   ]);
 
   useEffect(() => {
-    if (!isTauri() || studyCalendarEnabled) return;
+    if (!isTauri() || isAndroidApp() || studyCalendarEnabled) return;
     void closeMiniAgendaWindow().catch((error: unknown) =>
       store.showToast(
         `Unable to close the Mini Agenda: ${
@@ -715,7 +797,7 @@ function MainApp() {
   }, [calendarEvents, studyCalendarEnabled]);
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || isAndroidApp()) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
@@ -769,6 +851,12 @@ function MainApp() {
   const openTopBarView = async (
     targetView: "graph" | "curriculum" | "excalidraw"
   ) => {
+    if (targetView === "curriculum") {
+      setIsCreatingCurriculumTree(false);
+      setMainView("curriculum");
+      return;
+    }
+
     if (mainView === "dashboard" && !activeWorkspace) {
       if (activeWorkspaces.length > 0) {
         pendingViewAfterWorkspaceSelectRef.current = targetView;
@@ -784,7 +872,11 @@ function MainApp() {
         setMainView("graph");
         return;
       }
-      store.setActiveModal("new_workspace");
+      if (targetView === "excalidraw") {
+        store.setActiveModal("new_workspace");
+        return;
+      }
+      setMainView(targetView);
       return;
     }
 
@@ -792,6 +884,18 @@ function MainApp() {
       openExcalidrawView();
     } else {
       setMainView(targetView);
+    }
+  };
+  const navigateFromMobile = (view: typeof mainView) => {
+    closeMobileMenu();
+    collapseTutorForSidebarNavigation();
+    if (view === "dashboard") {
+      setMainView("dashboard");
+    } else if (view === "calendar") {
+      setMainView("calendar");
+      promptForNativeNotifications();
+    } else {
+      void openTopBarView(view);
     }
   };
   const linkPendingCurriculumWorkspace = async () => {
@@ -807,10 +911,13 @@ function MainApp() {
   useEffect(() => {
     let active = true;
     let credentialMigrationError: string | null = null;
+    setBootError(null);
     initializeAiSettingsCredentials()
       .catch((error) => {
-        credentialMigrationError =
-          error instanceof Error ? error.message : String(error);
+        credentialMigrationError = toUserErrorMessage(
+          error,
+          "Secure AI settings could not be loaded."
+        );
       })
       .then(() => getDb())
       .then(async () => {
@@ -826,10 +933,26 @@ function MainApp() {
         }
       })
       .catch((error) => {
-        if (active) setBootError(String(error));
+        console.error("Noesis startup failed:", error);
+        if (active) {
+          setBootError(
+            toUserErrorMessage(error, "Could not initialize the local database.")
+          );
+        }
       });
     return () => {
       active = false;
+    };
+  }, [bootAttempt]);
+
+  useEffect(() => {
+    const motionNavigator = navigator as Navigator & {
+      deviceMemory?: number;
+    };
+    document.documentElement.dataset.motionProfile =
+      getMotionProfile(motionNavigator);
+    return () => {
+      delete document.documentElement.dataset.motionProfile;
     };
   }, []);
 
@@ -1151,35 +1274,32 @@ function MainApp() {
   useEffect(() => {
     if (
       !dbReady ||
-      startupGuideEvaluated.current ||
+      startupOnboardingEvaluated.current ||
       store.activeModal !== "none"
     ) {
       return;
     }
-    startupGuideEvaluated.current = true;
-    if (!store.preferences.privacyAcknowledged) {
+    const onboardingStep = getStartupOnboardingStep(
+      store.preferences.termsAcceptedVersion,
+      store.preferences.quickSetupCompleted,
+      store.preferences.showAppTutorial
+    );
+    if (onboardingStep === "terms") {
       store.setActiveModal("privacy");
       return;
     }
-    if (store.preferences.showAppTutorial) {
+    startupOnboardingEvaluated.current = true;
+    if (onboardingStep === "quick_setup") {
+      store.setActiveModal("quick_setup");
+    } else if (onboardingStep === "guide") {
       setIsGuideOpen(true);
-      return;
-    }
-    if (
-      !profilePromptEvaluated.current &&
-      !store.preferences.profilePromptSeen &&
-      !store.preferences.profileName.trim()
-    ) {
-      profilePromptEvaluated.current = true;
-      store.setActiveModal("profile");
     }
   }, [
     dbReady,
     store.activeModal,
-    store.preferences.profileName,
-    store.preferences.profilePromptSeen,
+    store.preferences.quickSetupCompleted,
     store.preferences.showAppTutorial,
-    store.preferences.privacyAcknowledged,
+    store.preferences.termsAcceptedVersion,
   ]);
 
   const closeGuide = () => {
@@ -1297,6 +1417,91 @@ function MainApp() {
     mainView === "graph"
       ? Boolean(selectedNode)
       : mainView === "excalidraw" && isExcalidrawLessonOpen;
+  androidBackActionRef.current = ({ canGoBack }) => {
+    if (isMobileMenuOpen) {
+      closeMobileMenu();
+      return;
+    }
+    if (isExitConfirmationOpen) {
+      setIsExitConfirmationOpen(false);
+      return;
+    }
+    if (isNotificationConsentOpen) {
+      setIsNotificationConsentOpen(false);
+      return;
+    }
+    if (isGuideOpen) {
+      setIsGuideOpen(false);
+      return;
+    }
+    if (
+      store.activeModal === "quick_setup" &&
+      !store.preferences.quickSetupCompleted
+    ) {
+      return;
+    }
+    if (
+      store.activeModal === "settings" &&
+      settingsMobileBackHandlerRef.current?.()
+    ) {
+      return;
+    }
+    if (store.isTutorOpen) {
+      store.setTutorOpen(false);
+      return;
+    }
+    if (store.activeModal !== "none") {
+      store.setActiveModal("none");
+      return;
+    }
+    if (mainView === "graph" && selectedNode) {
+      void store.selectNode(null);
+      return;
+    }
+    if (mainView === "excalidraw" && isExcalidrawLessonOpen) {
+      setIsExcalidrawLessonOpen(false);
+      return;
+    }
+    if (canGoBack) {
+      window.history.back();
+      return;
+    }
+    if (mainView !== "dashboard") {
+      setMainView("dashboard");
+      return;
+    }
+    setIsExitConfirmationOpen(true);
+  };
+
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    let disposed = false;
+    let unregister: (() => Promise<void>) | undefined;
+    void onBackButtonPress((payload) => {
+      androidBackActionRef.current(payload);
+    })
+      .then((listener) => {
+        if (disposed) {
+          void listener.unregister();
+          return;
+        }
+        unregister = () => listener.unregister();
+      })
+      .catch((error: unknown) => {
+        if (!disposed) {
+          store.showToast(
+            `Could not enable Android back navigation: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+      void unregister?.();
+    };
+  }, [store.showToast]);
+
   const appShellStyle: CSSProperties & { "--reading-scale": number } = {
     "--reading-scale": store.preferences.readingScale / 100,
   };
@@ -1306,6 +1511,8 @@ function MainApp() {
       data-font={store.preferences.fontFamily}
       data-reading-scale={store.preferences.readingScale}
       data-high-contrast-text={store.preferences.highContrastText}
+      data-android-app={isAndroidApp()}
+      data-mobile-menu-open={isMobileMenuOpen}
       style={appShellStyle}
       className="app-shell relative flex h-screen w-screen overflow-hidden bg-[var(--color-app-bg)] text-[var(--color-ink)]"
     >
@@ -1317,18 +1524,27 @@ function MainApp() {
           <p className="mt-2 max-w-md text-xs text-[var(--color-muted)]">
             {bootError}
           </p>
+          <button
+            type="button"
+            onClick={() => setBootAttempt((attempt) => attempt + 1)}
+            className="mt-5 min-h-11 rounded-xl bg-[var(--color-accent-button)] px-5 text-sm font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+          >
+            Retry startup
+          </button>
         </div>
       ) : dbReady ? (
         <>
           <div className="boot-app-content boot-app-content-ready flex h-full w-full">
             <WorkspaceSidebar
-              collapsed={sidebarCollapsed}
+              collapsed={isMobileMenuOpen ? false : sidebarCollapsed}
+              mobileOpen={isMobileMenuOpen}
               isLockedView={false}
               isExcalidrawActive={mainView === "excalidraw"}
               onExcalidrawSidebarSlotChange={setExcalidrawSidebarSlot}
-              onNewExcalidrawBoard={() =>
+              onNewExcalidrawBoard={() => {
+                closeMobileMenu();
                 setExcalidrawCreateBoardRequest((request) => request + 1)
-              }
+              }}
               hasExcalidrawLesson={Boolean(lessonNode)}
               isExcalidrawLessonOpen={isExcalidrawLessonOpen}
               onToggleExcalidrawLesson={() =>
@@ -1345,23 +1561,40 @@ function MainApp() {
               nodes={store.nodes}
               documentCount={store.documents.length}
               openArchiveRequest={openArchiveRequest}
-              onToggle={toggleSidebar}
+              onToggle={() => {
+                if (isMobileMenuOpen) closeMobileMenu();
+                else toggleSidebar();
+              }}
               onSelect={(id) => {
+                closeMobileMenu();
                 collapseTutorForSidebarNavigation();
                 setMainView("graph");
                 return store.selectWorkspace(id);
               }}
-              onArchive={store.archiveWorkspace}
+              onArchive={async (id) => {
+                closeMobileMenu();
+                await store.archiveWorkspace(id);
+              }}
               onToggleWorkspacePin={store.setWorkspacePinned}
-              onRestore={store.restoreWorkspace}
-              onPermanentlyDelete={store.permanentlyDeleteWorkspace}
+              onRestore={async (id) => {
+                closeMobileMenu();
+                await store.restoreWorkspace(id);
+              }}
+              onPermanentlyDelete={async (id) => {
+                closeMobileMenu();
+                await store.permanentlyDeleteWorkspace(id);
+              }}
               onGetDeleteSummary={getWorkspaceDeletionSummary}
               onNewWorkspace={() => {
+                closeMobileMenu();
                 collapseTutorForSidebarNavigation();
                 setMainView("graph");
                 store.setActiveModal("new_workspace");
               }}
-              onReview={() => void openGlobalReviewQueue()}
+              onReview={() => {
+                closeMobileMenu();
+                void openGlobalReviewQueue();
+              }}
               flashcardsEnabled={flashcardsEnabled}
               isDashboardActive={
                 mainView === "dashboard" || mainView === "calendar"
@@ -1369,6 +1602,7 @@ function MainApp() {
               isCurriculumActive={mainView === "curriculum"}
               currentView={mainView}
               onNavigate={(view) => {
+                closeMobileMenu();
                 collapseTutorForSidebarNavigation();
                 if (view === "dashboard") {
                   setMainView("dashboard");
@@ -1386,6 +1620,7 @@ function MainApp() {
               curriculumTreeProgress={curriculumTreeProgress}
               selectedCurriculumTreeId={selectedCurriculumTreeId}
               onSelectCurriculumTree={(id) => {
+                closeMobileMenu();
                 collapseTutorForSidebarNavigation();
                 setSelectedCurriculumTreeId(id);
               }}
@@ -1450,11 +1685,13 @@ function MainApp() {
                 );
               }}
               onNewCurriculumMap={() => {
+                closeMobileMenu();
                 collapseTutorForSidebarNavigation();
                 setMainView("curriculum");
                 setIsCreatingCurriculumTree(true);
               }}
               onNewChat={() => {
+                closeMobileMenu();
                 setHasOpenedTutor(true);
                 store.setTutorOpen(true);
                 setTutorCommandRequest({
@@ -1490,6 +1727,7 @@ function MainApp() {
                 void refreshRecentTutorThreads();
               }}
               onSelectTutorThread={(thread) => {
+                closeMobileMenu();
                 if (
                   thread.workspace_id &&
                   thread.workspace_id !== store.activeWorkspaceId
@@ -1505,19 +1743,37 @@ function MainApp() {
                   expanded: true,
                 });
               }}
-              onVault={() => store.setActiveModal("vault")}
+              onVault={() => {
+                closeMobileMenu();
+                store.setActiveModal("vault");
+              }}
               onSettings={() => {
+                closeMobileMenu();
                 setSettingsGuideRequest(null);
                 store.setActiveModal("settings");
               }}
-              onEditProfile={() => store.setActiveModal("profile")}
+              onEditProfile={() => {
+                closeMobileMenu();
+                store.setActiveModal("profile");
+              }}
               profileName={store.preferences.profileName}
               profileFocus={store.preferences.profileFocus}
               profileAvatar={store.preferences.profileAvatar}
               onToast={(message) => store.showToast(message)}
             />
+            {isMobileMenuOpen && (
+              <button
+                type="button"
+                className="mobile-sidebar-backdrop"
+                aria-hidden="true"
+                tabIndex={-1}
+                onClick={closeMobileMenu}
+              />
+            )}
 
             <div
+              inert={isMobileMenuOpen}
+              aria-hidden={isMobileMenuOpen}
               className="flex min-w-0 flex-1 flex-col"
               data-sidebar-motion={
                 mainView === "excalidraw"
@@ -1544,6 +1800,7 @@ function MainApp() {
               className="app-page-panel absolute inset-0 flex h-full min-h-0 min-w-0"
             >
               <CurriculumTreeView
+                isActive={mainView === "curriculum"}
                 workspaces={activeWorkspaces}
                 archivedWorkspaces={store.archivedWorkspaces}
                 workspaceProgress={store.workspaceProgress}
@@ -1685,13 +1942,7 @@ function MainApp() {
                   ) : mainView === "excalidraw" ? (
                     activeWorkspace ? (
                       <div className="view-crossfade flex h-full min-h-0 min-w-0 flex-1">
-                        <Suspense
-                          fallback={
-                            <div className="flex flex-1 items-center justify-center text-xs text-[var(--color-muted)]">
-                              Loading Excalidraw…
-                            </div>
-                          }
-                        >
+                        <Suspense fallback={null}>
                           <ExcalidrawWorkspace
                             workspaceId={activeWorkspace.id}
                             openBoardRequest={lessonBoardOpenRequest}
@@ -1886,73 +2137,81 @@ function MainApp() {
             )}
 
             {hasOpenedTutor && (
-              <Suspense fallback={null}>
-                <TutorDrawer
-                  isOpen={store.isTutorOpen}
-                  activeLesson={
-                    mainView === "dashboard"
-                      ? null
-                      : mainView === "excalidraw"
-                        ? lessonNode
-                        : selectedNode
-                  }
-                  activeNodeTitle={
-                    mainView === "dashboard"
-                      ? undefined
-                      : (mainView === "excalidraw" ? lessonNode : selectedNode)
-                          ?.title
-                  }
-                  dashboardContext={dashboardContext}
-                  userProfile={{
-                    name: store.preferences.profileName,
-                    focus: store.preferences.profileFocus,
-                    learningLevel: store.preferences.profileLearningLevel,
-                  }}
-                  studyCalendarEnabled={studyCalendarEnabled}
-                  flashcardsEnabled={flashcardsEnabled}
-                  calendarWorkspaces={activeWorkspaces.map((workspace) => {
-                    const progress = store.workspaceProgress[workspace.id];
-                    return {
-                      id: workspace.id,
-                      title: workspace.title,
-                      unmasteredCount: Math.max(
-                        0,
-                        (progress?.nodeCount ?? 0) -
-                          (progress?.masteredCount ?? 0)
-                      ),
-                    };
-                  })}
-                  workspaceId={store.activeWorkspaceId}
-                  commandRequest={tutorCommandRequest}
-                  onCommandHandled={handleTutorCommandHandled}
-                  onThreadsUpdated={refreshRecentTutorThreads}
-                  onSlashAction={(action, arg) => {
-                    if (action === "new_workspace") {
-                      if (arg) setNewWorkspacePrompt(arg);
-                      setMainView("graph");
-                      store.setActiveModal("new_workspace");
-                    } else if (action === "new_curriculum") {
-                      setMainView("curriculum");
-                      setIsCreatingCurriculumTree(true);
-                    } else if (action === "start_quiz") {
-                      const targetNode =
-                        mainView === "excalidraw" ? lessonNode : selectedNode;
-                      if (!targetNode) {
-                        store.showToast("Open a lesson node first to start a quiz.");
-                        return;
-                      }
-                      void store.openDiagnosticForNode(targetNode.id);
-                    } else if (action === "open_flashcards") {
-                      void openGlobalReviewQueue();
-                    } else if (action === "open_vault") {
-                      store.setActiveModal("vault");
+              <AppErrorBoundary
+                key={store.isTutorOpen ? "tutor-open" : "tutor-closed"}
+                title="Tutor couldn't be opened"
+                description="The tutor panel stopped unexpectedly. Close it and try again; your study space is still available."
+                theme={store.preferences.theme}
+                onExit={() => store.setTutorOpen(false)}
+              >
+                <Suspense fallback={null}>
+                  <TutorDrawer
+                    isOpen={store.isTutorOpen}
+                    activeLesson={
+                      mainView === "dashboard"
+                        ? null
+                        : mainView === "excalidraw"
+                          ? lessonNode
+                          : selectedNode
                     }
-                  }}
-                  onPanelReady={() => setTutorPanelReady(true)}
-                  onClose={() => store.setTutorOpen(false)}
-                  onToast={store.showToast}
-                />
-              </Suspense>
+                    activeNodeTitle={
+                      mainView === "dashboard"
+                        ? undefined
+                        : (mainView === "excalidraw" ? lessonNode : selectedNode)
+                            ?.title
+                    }
+                    dashboardContext={dashboardContext}
+                    userProfile={{
+                      name: store.preferences.profileName,
+                      focus: store.preferences.profileFocus,
+                      learningLevel: store.preferences.profileLearningLevel,
+                    }}
+                    studyCalendarEnabled={studyCalendarEnabled}
+                    flashcardsEnabled={flashcardsEnabled}
+                    calendarWorkspaces={activeWorkspaces.map((workspace) => {
+                      const progress = store.workspaceProgress[workspace.id];
+                      return {
+                        id: workspace.id,
+                        title: workspace.title,
+                        unmasteredCount: Math.max(
+                          0,
+                          (progress?.nodeCount ?? 0) -
+                            (progress?.masteredCount ?? 0)
+                        ),
+                      };
+                    })}
+                    workspaceId={store.activeWorkspaceId}
+                    commandRequest={tutorCommandRequest}
+                    onCommandHandled={handleTutorCommandHandled}
+                    onThreadsUpdated={refreshRecentTutorThreads}
+                    onSlashAction={(action, arg) => {
+                      if (action === "new_workspace") {
+                        if (arg) setNewWorkspacePrompt(arg);
+                        setMainView("graph");
+                        store.setActiveModal("new_workspace");
+                      } else if (action === "new_curriculum") {
+                        setMainView("curriculum");
+                        setIsCreatingCurriculumTree(true);
+                      } else if (action === "start_quiz") {
+                        const targetNode =
+                          mainView === "excalidraw" ? lessonNode : selectedNode;
+                        if (!targetNode) {
+                          store.showToast("Open a lesson node first to start a quiz.");
+                          return;
+                        }
+                        void store.openDiagnosticForNode(targetNode.id);
+                      } else if (action === "open_flashcards") {
+                        void openGlobalReviewQueue();
+                      } else if (action === "open_vault") {
+                        store.setActiveModal("vault");
+                      }
+                    }}
+                    onPanelReady={() => setTutorPanelReady(true)}
+                    onClose={() => store.setTutorOpen(false)}
+                    onToast={store.showToast}
+                  />
+                </Suspense>
+              </AppErrorBoundary>
             )}
           </div>
 
@@ -1966,6 +2225,11 @@ function MainApp() {
               }}
               aria-label="Open tutor"
               title="Open tutor"
+              data-canvas-view={
+                mainView === "graph" || mainView === "curriculum"
+                  ? "true"
+                  : undefined
+              }
               className={`group/tutor absolute right-0 z-30 inline-flex h-11 translate-x-0.5 items-center gap-0 rounded-l-full rounded-r-none border border-r-0 border-white/15 bg-[var(--color-accent-button)] pl-2.5 pr-2 text-xs font-semibold text-white shadow-[-4px_6px_18px_rgba(27,39,47,0.18)] hover:translate-x-0 hover:gap-2 hover:pl-3.5 hover:pr-4 hover:brightness-105 focus-visible:translate-x-0 focus-visible:gap-2 focus-visible:pl-3.5 focus-visible:pr-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] motion-safe:transition-[transform,padding,gap,filter,box-shadow] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transform-none motion-reduce:transition-none ${
                 mainView === "excalidraw" ? "bottom-20" : "bottom-5"
               }`}
@@ -1977,6 +2241,14 @@ function MainApp() {
             </button>
           )}
         </main>
+        <MobileBottomNavigation
+          currentView={mainView}
+          isMenuOpen={isMobileMenuOpen}
+          studyCalendarEnabled={studyCalendarEnabled}
+          onNavigate={navigateFromMobile}
+          onToggleMenu={toggleMobileMenu}
+          onCloseMenu={closeMobileMenu}
+        />
         </div>
         </div>
 
@@ -1984,6 +2256,8 @@ function MainApp() {
             <Suspense fallback={null}>
               <Modals
             activeModal={store.activeModal}
+            isQuickSetupRequired={!store.preferences.quickSetupCompleted}
+            onQuickSetupComplete={() => setIsGuideOpen(true)}
             activeWorkspaceId={store.activeWorkspaceId}
             selectedNodeId={store.selectedNodeId}
             initialWorkspacePrompt={newWorkspacePrompt}
@@ -2067,6 +2341,7 @@ function MainApp() {
             onOpenArchive={() => store.setActiveModal("archive")}
             onBackToSettings={() => store.setActiveModal("settings")}
             onOpenGuide={() => setIsGuideOpen(true)}
+            onRegisterMobileBackHandler={registerSettingsMobileBackHandler}
             archivedWorkspaces={store.archivedWorkspaces}
             archivedCurriculumTrees={archivedCurriculumTrees}
             onRestoreWorkspace={store.restoreWorkspace}
@@ -2145,7 +2420,7 @@ function MainApp() {
       <AnimatedPresence
         present={Boolean(store.toastMessage)}
         motion="toast"
-        className="pointer-events-none fixed bottom-5 right-5 z-[9999]"
+        className="app-toast pointer-events-none fixed bottom-5 right-5 z-[9999]"
         exitDuration={170}
       >
         {store.toastMessage ? (

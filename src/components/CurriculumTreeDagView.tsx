@@ -52,6 +52,7 @@ import { FloatingProgressHeader } from "./FloatingProgressHeader";
 import { summarizeCurriculumProgress } from "../utils/curriculumProgress";
 
 interface CurriculumTreeDagViewProps {
+  isActive: boolean;
   workspaces: Workspace[];
   archivedWorkspaces: Workspace[];
   workspaceProgress: Record<string, WorkspaceProgressSummary>;
@@ -127,6 +128,7 @@ function findArchivedWorkspaceMatch(
 }
 
 export function CurriculumTreeDagView({
+  isActive,
   workspaces,
   archivedWorkspaces,
   workspaceProgress,
@@ -190,7 +192,7 @@ export function CurriculumTreeDagView({
     [edges]
   );
   const graphNodes = useMemo<GraphNode[]>(() => {
-    if (!selectedTree) return [];
+    if (!isActive || !selectedTree) return [];
     const layered = validateAndLayerDag(
       selectedTree.id,
       nodes.map((node) => ({
@@ -248,7 +250,7 @@ export function CurriculumTreeDagView({
     return selectedTree.layout_mode === "auto"
       ? computeSugiyamaLayout(baseNodes, graphEdges)
       : baseNodes;
-  }, [edges, graphEdges, nodes, selectedTree, workspaceProgress]);
+  }, [edges, graphEdges, isActive, nodes, selectedTree, workspaceProgress]);
 
   const refreshGraph = async (treeId: string) => {
     const graph = await getCurriculumTreeGraph(treeId);
@@ -261,6 +263,7 @@ export function CurriculumTreeDagView({
   };
 
   useEffect(() => {
+    if (!isActive) return;
     let active = true;
     void Promise.all([listCurriculumTrees(), listArchivedCurriculumTrees()])
       .then(([items, archivedItems]) => {
@@ -278,9 +281,10 @@ export function CurriculumTreeDagView({
     return () => {
       active = false;
     };
-  }, []);
+  }, [isActive, onArchivedTreesChange, onSelectTree, onTreesChange]);
 
   useEffect(() => {
+    if (!isActive) return;
     let active = true;
     setSelectedNodeId(null);
     setUndoStack([]);
@@ -310,7 +314,7 @@ export function CurriculumTreeDagView({
     return () => {
       active = false;
     };
-  }, [onTreesChange, selectedTreeId, workspaceDeletionRevision]);
+  }, [isActive, onTreesChange, selectedTreeId, workspaceDeletionRevision]);
 
   const snapshotGraph = (): CurriculumGraphSnapshot | null =>
     selectedTree ? copySnapshot(selectedTree, nodes, edges) : null;
@@ -629,7 +633,7 @@ export function CurriculumTreeDagView({
   }
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-canvas)]">
+    <section className="curriculum-tree-view flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-canvas)]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {error && (
             <p

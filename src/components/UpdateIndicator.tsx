@@ -4,6 +4,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { Download, LoaderCircle, RefreshCw } from "lucide-react";
 import { isMicrosoftStoreInstall as checkMicrosoftStoreInstall } from "../services/tauri/appIpc";
+import { isAndroidApp } from "../utils/platform";
 
 interface UpdateIndicatorProps {
   onToast: (message: string) => void;
@@ -24,7 +25,12 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
   const installInFlight = useRef(false);
 
   const checkForUpdate = async (notify: boolean) => {
-    if (!isTauri() || checkInFlight.current || installInFlight.current) return;
+    if (
+      !isTauri() ||
+      isAndroidApp() ||
+      checkInFlight.current ||
+      installInFlight.current
+    ) return;
     checkInFlight.current = true;
     setIsChecking(true);
     try {
@@ -55,7 +61,7 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
 
   useEffect(() => {
     let active = true;
-    if (!isTauri()) return;
+    if (!isTauri() || isAndroidApp()) return;
     void checkMicrosoftStoreInstall()
       .then((isStoreInstall) => {
         if (active) setIsMicrosoftStoreInstall(isStoreInstall);
@@ -117,7 +123,9 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
     }
   };
 
-  if (!isTauri() || isMicrosoftStoreInstall !== false) return null;
+  if (!isTauri() || isAndroidApp() || isMicrosoftStoreInstall !== false) {
+    return null;
+  }
 
   const label = isInstalling
     ? contentLength

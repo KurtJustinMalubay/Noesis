@@ -11,7 +11,7 @@ const STEPS = [
       "The Dashboard brings your active study priorities into one place.",
     points: [
       "Continue Studying highlights concepts to revisit; archived study spaces stay out of active study.",
-      "Use the header to move between Dashboard, Study Spaces, and other enabled tools.",
+      "On compact screens, use the bottom navigation for Home, Curriculum, Study, and More; Plan appears when enabled. On wider screens, use the sidebar.",
     ],
   },
   {
@@ -23,6 +23,7 @@ const STEPS = [
       "Choose your theme, font, and reading scale in Appearance & Themes.",
     points: [
       "Try a setting, then choose Save preferences to keep it. Cancel leaves your saved settings unchanged.",
+      "On compact screens, use Back to return to the section list; settings content scrolls within its page.",
     ],
   },
   {
@@ -34,7 +35,7 @@ const STEPS = [
       "Choose a cloud provider or connect a local model in AI & Speed.",
     points: [
       "Use Test to verify the connection, then save. For local models, set the runtime context to match Noesis's configured limit.",
-      "API keys and study data stay on this device unless you choose a cloud provider.",
+      "Saved credentials use platform secure storage. Cloud AI providers receive your prompt and relevant study context when you request AI help.",
     ],
   },
   {
@@ -48,7 +49,9 @@ const STEPS = [
       "Choose Start manually to make your own map. Add PDFs or notes in Document Vault.",
       "Choose Auto Layout to arrange topics for you, or Free Place to move them anywhere.",
       "Drag a topic’s bottom dot to another topic’s top dot to connect them. Select a line and choose Disconnect to remove it.",
+      "Drag the canvas to pan; use the mouse wheel, zoom controls, or a two-finger pinch to zoom.",
       "In Free Place, double-click empty canvas to add a topic.",
+      "On compact screens, open More to reach New study space and Document Vault.",
     ],
   },
   {
@@ -83,6 +86,7 @@ const STEPS = [
     points: [
       "Quizzes check understanding; passing can unlock later topics.",
       "Tutor offers guided hints or direct answers. Flashcards appear here when enabled.",
+      "On Android, the composer moves above a docked keyboard; a floating keyboard leaves the layout in place.",
     ],
   },
   {
@@ -94,7 +98,7 @@ const STEPS = [
     points: [
       "Add events from a date or use the inline quick-add controls.",
       "Filter by active study space or pin the Mini Agenda for quick access.",
-      "Allow Windows notifications for reminders 15 minutes before and at an event; date-only events use 8:45 and 9:00 AM.",
+      "Allow Noesis notifications in the app and operating-system settings to receive reminders; date-only events use 8:45 and 9:00 AM.",
       "Ask Tutor to create a draft with /plan; review it before adding events.",
     ],
   },
@@ -105,7 +109,7 @@ const STEPS = [
     title: "Sketch and connect ideas",
     description: "Excalidraw gives you a visual canvas alongside your study space.",
     points: [
-      "Open it from the header. Its sidebar contains your boards and drawing controls.",
+      "Open it from navigation. On compact screens, choose More to find Excalidraw; its sidebar contains your boards and drawing controls.",
       "Use the Lesson control to keep the current topic nearby while sketching.",
     ],
   },
@@ -146,6 +150,31 @@ interface AppGuideProps {
 
 export type SettingsTourSection = "canvas" | "ai";
 
+function findVisibleGuideTarget(targetName: string): HTMLElement | null {
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>("[data-guide]")).find(
+      (candidate) => {
+        if (!candidate.dataset.guide?.split(/\s+/).includes(targetName)) {
+          return false;
+        }
+        if (candidate.closest('[inert], [aria-hidden="true"]')) return false;
+        const rect = candidate.getBoundingClientRect();
+        const style = window.getComputedStyle(candidate);
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.right > 0 &&
+          rect.bottom > 0 &&
+          rect.left < window.innerWidth &&
+          rect.top < window.innerHeight &&
+          style.visibility !== "hidden" &&
+          style.opacity !== "0"
+        );
+      }
+    ) ?? null
+  );
+}
+
 export function AppGuide({
   isOpen,
   currentView,
@@ -162,6 +191,10 @@ export function AppGuide({
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
   const targetRectRef = useRef<DOMRect | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const isGuideOpenRef = useRef(isOpen);
+  isGuideOpenRef.current = isOpen;
   const onCloseRef = useRef(onClose);
   const { mounted, visible } = useDelayedUnmount(isOpen, 170);
   const steps = STEPS.filter((item) => {
@@ -205,6 +238,23 @@ export function AppGuide({
   }, [isOpen, onNavigate, studyCalendarEnabled, excalidrawEnabled]);
 
   useEffect(() => {
+    if (!isOpen || !mounted) return;
+    previousFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    dialogRef.current?.focus();
+    return () => {
+      const opener = previousFocus.current;
+      if (opener?.isConnected && !opener.closest("[inert]")) {
+        opener.focus();
+      } else if (!isGuideOpenRef.current) {
+        findVisibleGuideTarget("dashboard-tab")?.focus();
+      }
+    };
+  }, [isOpen, mounted]);
+
+  useEffect(() => {
     if (isOpen && stepAdvanceOnView === currentView) {
       setStepIndex((current) =>
         current === stepIndex
@@ -222,7 +272,7 @@ export function AppGuide({
     }
 
     const updateTarget = () => {
-      const target = document.querySelector(`[data-guide="${step.target}"]`);
+      const target = findVisibleGuideTarget(step.target);
       const nextRect = target?.getBoundingClientRect() ?? null;
       const previousRect = targetRectRef.current;
       if (
@@ -255,6 +305,34 @@ export function AppGuide({
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
+      } else if (event.key === "Tab") {
+        const focusTargets = Array.from(
+          dialogRef.current?.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          ) ?? []
+        ).filter(
+          (target) =>
+            target.getClientRects().length > 0 &&
+            window.getComputedStyle(target).visibility !== "hidden"
+        );
+        if (focusTargets.length === 0) {
+          event.preventDefault();
+          dialogRef.current?.focus();
+          return;
+        }
+        const activeIndex = focusTargets.findIndex(
+          (target) => target === document.activeElement
+        );
+        if (
+          (event.shiftKey && activeIndex <= 0) ||
+          (!event.shiftKey && activeIndex === focusTargets.length - 1)
+        ) {
+          event.preventDefault();
+          focusTargets[event.shiftKey ? focusTargets.length - 1 : 0]?.focus();
+        } else if (activeIndex < 0) {
+          event.preventDefault();
+          focusTargets[event.shiftKey ? focusTargets.length - 1 : 0]?.focus();
+        }
       } else if (
         (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
         event.target instanceof Element &&
@@ -271,11 +349,14 @@ export function AppGuide({
         navigateToStep(stepIndex + 1);
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [isOpen, onNavigate, stepIndex]);
 
   if (!mounted) return null;
+  const placeGuideAtBottom =
+    targetRect !== null &&
+    targetRect.top + targetRect.height / 2 < window.innerHeight / 2;
 
   return (
     <div
@@ -299,11 +380,15 @@ export function AppGuide({
         />
       )}
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Noesis App Guide"
         data-motion="popover"
-        className="motion-popover pointer-events-auto fixed bottom-5 right-5 max-h-[min(82vh,760px)] w-[min(520px,calc(100vw-32px))] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 font-[var(--font-ui)] text-[var(--text-primary)] shadow-[0_16px_48px_rgba(0,0,0,0.28)] sm:bottom-6 sm:right-6 sm:p-6"
+        tabIndex={-1}
+        className={`motion-popover pointer-events-auto fixed left-4 right-4 ${
+          placeGuideAtBottom ? "bottom-4" : "top-4"
+        } max-h-[min(62dvh,520px)] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 font-[var(--font-ui)] text-[var(--text-primary)] shadow-[0_16px_48px_rgba(0,0,0,0.28)] sm:left-auto sm:right-6 sm:max-h-[min(82vh,760px)] sm:w-[min(520px,calc(100vw-32px))] sm:p-6`}
       >
         <header className="flex items-center justify-between gap-3">
           <div className="min-w-0">

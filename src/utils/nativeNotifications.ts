@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import {
   isPermissionGranted,
+  requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
 
@@ -25,6 +26,12 @@ export function grantNativeNotificationConsent(): boolean {
     console.error("Could not save native notification consent.", error);
     return false;
   }
+}
+
+export async function requestNativeNotificationPermission(): Promise<boolean> {
+  if (!isTauri()) return false;
+  if (await isPermissionGranted()) return true;
+  return (await requestPermission()) === "granted";
 }
 
 export async function sendNativeNotification(

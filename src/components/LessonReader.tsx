@@ -40,6 +40,7 @@ import {
   type DomWordEntry,
 } from "../utils/wordHighlight";
 import { normalizeEscapedMarkdownLineBreaks } from "../utils/normalizeEscapedMarkdownLineBreaks.ts";
+import { shouldReduceMotion } from "../utils/motionProfile";
 import type { GraphNode } from "../types/domain";
 import type { AppTheme } from "../ai/keyStore";
 import {
@@ -317,8 +318,7 @@ export function LessonReader({
     } else {
       setIsVisible(false);
       if (
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
-        false
+        shouldReduceMotion()
       ) {
         setIsRendered(false);
       } else {
@@ -413,9 +413,7 @@ export function LessonReader({
     setIsExampleComposerOpen(true);
     window.requestAnimationFrame(() => {
       examplesSectionRef.current?.scrollIntoView({
-        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
+        behavior: shouldReduceMotion() ? "auto" : "smooth",
         block: "start",
       });
       window.requestAnimationFrame(() =>
@@ -438,10 +436,7 @@ export function LessonReader({
       window.requestAnimationFrame(() => {
         const confirmation = regenerationConfirmationRef.current;
         confirmation?.scrollIntoView({
-          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-            .matches
-            ? "auto"
-            : "smooth",
+          behavior: shouldReduceMotion() ? "auto" : "smooth",
           block: "center",
         });
         confirmation?.focus({ preventScroll: true });
@@ -733,7 +728,8 @@ export function LessonReader({
             <button
               type="button"
               onClick={() => setIsExpanded((expanded) => !expanded)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              data-panel-expand="true"
+              className="panel-expand-toggle flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               aria-label={isExpanded ? "Restore lesson panel size" : "Expand lesson panel"}
               aria-pressed={isExpanded}
               title={isExpanded ? "Restore panel size" : "Expand panel"}
@@ -756,10 +752,10 @@ export function LessonReader({
           </div>
         </div>
 
-        <h2 className="mt-3 font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-ink)]">
+        <h2 className="mt-3 min-w-0 break-words font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-ink)]">
           {node.title}
         </h2>
-        <p className="mt-1.5 max-w-[60ch] text-[13px] leading-5 text-[var(--color-muted)]">
+        <p className="mt-1.5 min-w-0 max-w-[60ch] break-words text-[13px] leading-5 text-[var(--color-muted)]">
           <RichContent inline>{node.summary_hint}</RichContent>
         </p>
 
@@ -990,7 +986,7 @@ export function LessonReader({
             setIsFollowingSpeech(false);
           }
         }}
-        className={`lesson-reader-content relative flex-1 space-y-6 overflow-y-auto bg-[var(--color-panel)] px-5 py-6 select-text sm:px-6 ${
+        className={`lesson-reader-content mobile-native-scroll relative min-w-0 flex-1 space-y-6 overflow-y-auto bg-[var(--color-panel)] px-5 py-6 select-text sm:px-6 ${
           isExpanded ? "lesson-reader-content-expanded" : ""
         }`}
       >

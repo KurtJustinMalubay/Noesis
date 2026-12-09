@@ -5,6 +5,7 @@ mod commands;
 mod db;
 mod drawio;
 mod error;
+#[cfg(not(target_os = "android"))]
 mod kokoro;
 mod models;
 mod secure_storage;
@@ -12,27 +13,9 @@ mod store_distribution;
 
 pub(crate) use db::get_sqlite_pool;
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let mut builder = tauri::Builder::default()
-        .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_sql::Builder::new().build())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init());
-
-    #[cfg(desktop)]
-    {
-        builder = builder
-            .plugin(tauri_plugin_updater::Builder::new().build())
-            .plugin(tauri_plugin_process::init());
-    }
-
-    builder
-        .register_uri_scheme_protocol("drawio", |context, request| {
-            drawio::serve_asset(request, context.app_handle())
-        })
-        .invoke_handler(tauri::generate_handler![
+macro_rules! app_invoke_handler {
+    ($($extra:path),* $(,)?) => {
+        tauri::generate_handler![
             commands::system::greet,
             calendar::get_calendar_events,
             calendar::upsert_calendar_event,
@@ -52,12 +35,6 @@ pub fn run() {
             store_distribution::is_microsoft_store_install,
             drawio::drawio_runtime_status,
             drawio::drawio_download_runtime,
-            kokoro::kokoro_model_status,
-            kokoro::kokoro_download_model,
-            kokoro::kokoro_delete_models,
-            kokoro::kokoro_speak,
-            kokoro::kokoro_stop,
-            kokoro::kokoro_warmup,
             secure_storage::get_ai_credential,
             secure_storage::set_ai_credential,
             backup::create_local_backup,
@@ -65,8 +42,55 @@ pub fn run() {
             backup::stage_local_backup_restore,
             backup::get_pending_backup_settings,
             backup::apply_pending_local_backup_restore,
-            backup::cancel_pending_local_backup_restore
-        ])
+            backup::cancel_pending_local_backup_restore,
+            $($extra),*
+        ]
+    };
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_sql::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init());
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.plugin(
+            tauri_plugin_keyring_store::Builder::new()
+                .service(secure_storage::SERVICE_NAME)
+                .build(),
+        );
+        builder = builder.plugin(tauri_plugin_tts::init());
+    }
+
+    #[cfg(target_os = "android")]
+    let builder = builder.invoke_handler(app_invoke_handler!());
+
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.invoke_handler(app_invoke_handler![
+        kokoro::kokoro_model_status,
+        kokoro::kokoro_download_model,
+        kokoro::kokoro_delete_models,
+        kokoro::kokoro_speak,
+        kokoro::kokoro_stop,
+        kokoro::kokoro_warmup
+    ]);
+
+    builder
+        .register_uri_scheme_protocol("drawio", |context, request| {
+            drawio::serve_asset(request, context.app_handle())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

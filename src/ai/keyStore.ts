@@ -3,6 +3,7 @@ import {
   hasNativeCredentialStore,
   setAiCredential,
 } from "../services/tauri/credentialIpc.ts";
+import { toUserErrorMessage } from "../utils/errors.ts";
 
 export type OpenAiCompatiblePresetId =
   | "openai"
@@ -307,7 +308,9 @@ export interface UserPreferences {
   profileLearningLevel: string;
   profileAvatar: string;
   profilePromptSeen: boolean;
+  quickSetupCompleted: boolean;
   privacyAcknowledged: boolean;
+  termsAcceptedVersion: string | null;
   kokoroVoice: KokoroVoiceId;
   kokoroSpeed: number;
   webSpeechRate: number;
@@ -335,7 +338,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   profileLearningLevel: "",
   profileAvatar: "",
   profilePromptSeen: false,
+  quickSetupCompleted: false,
   privacyAcknowledged: false,
+  termsAcceptedVersion: null,
   kokoroVoice: "af_heart",
   kokoroSpeed: 1,
   webSpeechRate: 1,
@@ -585,8 +590,11 @@ export function initializeAiSettingsCredentials(): Promise<void> {
   if (aiCredentialsInitialization) return aiCredentialsInitialization;
   aiCredentialsInitialization = initializeAiSettingsCredentialsOnce().catch(
     (error: unknown) => {
-      aiCredentialsInitializationError =
-        error instanceof Error ? error.message : String(error);
+      aiCredentialsInitializationError = toUserErrorMessage(
+        error,
+        "Secure AI credential storage could not be initialized."
+      );
+      aiCredentialsInitialization = null;
       throw error;
     }
   );
@@ -690,19 +698,33 @@ export async function saveAiSettings(settings: AiSettings): Promise<void> {
     : getCredentialValues(loadAiSettings());
   const updates = getCredentialPairs(nextCredentials);
   const changed: Array<[string, string]> = [];
+  const securelyStoredCredentials = new Set<string>();
+  const credentialsWereSecurelyStored = aiCredentialsSecurelyStored;
 
   if (hasNativeCredentialStore()) {
     try {
       const previousPairs = new Map(getCredentialPairs(previousCredentials));
       for (const [key, secret] of updates) {
-        if (
-          aiCredentialsSecurelyStored &&
-          previousPairs.get(key) === secret
-        ) {
+        const previousSecret = previousPairs.get(key) ?? "";
+        if (previousSecret === secret) {
+          if (!secret || credentialsWereSecurelyStored) continue;
+          try {
+            await setAiCredential(key, secret);
+            changed.push([key, previousSecret]);
+            securelyStoredCredentials.add(key);
+          } catch (error) {
+            aiCredentialsInitializationError = toUserErrorMessage(
+              error,
+              "Secure AI credential storage could not be initialized."
+            );
+            continue;
+          }
           continue;
         }
+        if (!secret && !previousSecret) continue;
         await setAiCredential(key, secret);
-        changed.push([key, previousPairs.get(key) ?? ""]);
+        changed.push([key, previousSecret]);
+        if (secret) securelyStoredCredentials.add(key);
       }
     } catch (error) {
       const rollbackErrors: string[] = [];
@@ -725,6 +747,15 @@ export async function saveAiSettings(settings: AiSettings): Promise<void> {
       throw error;
     }
   }
+
+  const nextCredentialsAreSecurelyStored =
+    hasNativeCredentialStore() &&
+    updates.every(
+      ([key, secret]) =>
+        !secret ||
+        credentialsWereSecurelyStored ||
+        securelyStoredCredentials.has(key)
+    );
 
   const openAiFastModel =
     settings.openAiFastModel.trim() || settings.localModel.trim();
@@ -772,6 +803,13 @@ export async function saveAiSettings(settings: AiSettings): Promise<void> {
         DEFAULT_SETTINGS.localTopP
       ),
       lessonDepth: settings.lessonDepth,
+      ...(hasNativeCredentialStore() && !nextCredentialsAreSecurelyStored
+        ? {
+            apiKey: nextCredentials.apiKey,
+            openAiApiKeys: nextCredentials.openAiApiKeys,
+            openCodePassword: nextCredentials.openCodePassword,
+          }
+        : {}),
     });
   try {
     localStorage.setItem(STORAGE_KEY, persistedSettings);
@@ -799,8 +837,10 @@ export async function saveAiSettings(settings: AiSettings): Promise<void> {
   }
   aiCredentials = nextCredentials;
   aiCredentialsInitialized = true;
-  aiCredentialsSecurelyStored = hasNativeCredentialStore();
-  aiCredentialsInitializationError = null;
+  aiCredentialsSecurelyStored = nextCredentialsAreSecurelyStored;
+  if (aiCredentialsSecurelyStored) {
+    aiCredentialsInitializationError = null;
+  }
 }
 
 export function loadUserPreferences(): UserPreferences {
@@ -912,10 +952,22 @@ export function loadUserPreferences(): UserPreferences {
         typeof parsed.profilePromptSeen === "boolean"
           ? parsed.profilePromptSeen
           : DEFAULT_PREFERENCES.profilePromptSeen,
+      quickSetupCompleted:
+        typeof parsed.quickSetupCompleted === "boolean"
+          ? parsed.quickSetupCompleted
+          : Boolean(
+              parsed.profilePromptSeen ||
+                (typeof parsed.profileName === "string" &&
+                  parsed.profileName.trim())
+            ),
       privacyAcknowledged:
         typeof parsed.privacyAcknowledged === "boolean"
           ? parsed.privacyAcknowledged
           : DEFAULT_PREFERENCES.privacyAcknowledged,
+      termsAcceptedVersion:
+        typeof parsed.termsAcceptedVersion === "string"
+          ? parsed.termsAcceptedVersion.slice(0, 40)
+          : DEFAULT_PREFERENCES.termsAcceptedVersion,
       kokoroVoice: KOKORO_VOICE_OPTIONS.some(
         (voice) => voice.id === parsed.kokoroVoice
       )

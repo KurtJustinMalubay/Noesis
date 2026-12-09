@@ -42,6 +42,11 @@ import {
   startDictation,
   stopSpeaking,
 } from "../utils/speech";
+import { getComposerKeyboardInset } from "../utils/keyboardInset";
+import {
+  getMotionDuration,
+  shouldReduceMotion,
+} from "../utils/motionProfile";
 import {
   askGroundedTutor,
   summarizeTutorThread,
@@ -72,6 +77,7 @@ import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 import { parseStudyPlanResponse } from "../calendar/studyPlan";
 import type { CalendarEventInput } from "../calendar/types";
 import { bulkCreateCalendarEvents } from "../db/repositories/calendarRepo";
+import { isAndroidApp } from "../utils/platform";
 
 export type TutorSlashAction =
   | "new_workspace"
@@ -598,6 +604,9 @@ export function TutorDrawer({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerContainerRef = useRef<HTMLDivElement>(null);
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  const keyboardInsetRef = useRef(0);
   const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const enterFramesRef = useRef<number[]>([]);
   const enterFallbackRef = useRef<number | null>(null);
@@ -623,6 +632,50 @@ export function TutorDrawer({
   } | null>(null);
   const onPanelReadyRef = useRef(onPanelReady);
   onPanelReadyRef.current = onPanelReady;
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!isOpen || !isAndroidApp() || !viewport) {
+      keyboardInsetRef.current = 0;
+      setKeyboardInset(0);
+      return;
+    }
+
+    const updateKeyboardInset = () => {
+      const composerFocused =
+        document.activeElement === composerRef.current;
+      const currentInset = keyboardInsetRef.current;
+      const composerBottom =
+        composerRef.current?.form?.getBoundingClientRect().bottom;
+      const roundedInset = composerFocused
+        ? getComposerKeyboardInset(
+            composerBottom ?? document.documentElement.clientHeight,
+            currentInset,
+            viewport.offsetTop,
+            viewport.height
+          )
+        : 0;
+      if (roundedInset !== currentInset) {
+        keyboardInsetRef.current = roundedInset;
+        setKeyboardInset(roundedInset);
+      }
+    };
+
+    viewport.addEventListener("resize", updateKeyboardInset);
+    viewport.addEventListener("scroll", updateKeyboardInset);
+    window.addEventListener("resize", updateKeyboardInset);
+    document.addEventListener("focusin", updateKeyboardInset);
+    document.addEventListener("focusout", updateKeyboardInset);
+    updateKeyboardInset();
+
+    return () => {
+      viewport.removeEventListener("resize", updateKeyboardInset);
+      viewport.removeEventListener("scroll", updateKeyboardInset);
+      window.removeEventListener("resize", updateKeyboardInset);
+      document.removeEventListener("focusin", updateKeyboardInset);
+      document.removeEventListener("focusout", updateKeyboardInset);
+    };
+  }, [isOpen]);
 
   const isSending = Boolean(
     activeThreadId && sendingThreadId === activeThreadId
@@ -935,15 +988,12 @@ export function TutorDrawer({
     } else {
       controllerRef.current?.abort();
       setIsVisible(false);
-      if (
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
-        false
-      ) {
+      if (shouldReduceMotion()) {
         setIsRendered(false);
       } else {
         exitTimerRef.current = window.setTimeout(
           () => setIsRendered(false),
-          320
+          getMotionDuration(320)
         );
       }
     }
@@ -1685,7 +1735,8 @@ export function TutorDrawer({
           <button
             type="button"
             onClick={() => setIsExpanded((e) => !e)}
-            className="grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            data-panel-expand="true"
+            className="panel-expand-toggle grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             aria-label={isExpanded ? "Collapse tutor panel" : "Expand tutor panel"}
             aria-pressed={isExpanded}
             title={isExpanded ? "Collapse" : "Expand"}
@@ -1956,7 +2007,7 @@ export function TutorDrawer({
                               setRenamingThreadId(thread.id);
                               setRenameValue(thread.title);
                             }}
-                            className="rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-panel)] hover:text-[var(--color-ink)] group-hover:opacity-100 focus:opacity-100"
+                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-panel)] hover:text-[var(--color-ink)] group-hover:opacity-100 focus:opacity-100"
                             title="Rename chat"
                             aria-label={`Rename ${thread.title}`}
                           >
@@ -1966,7 +2017,7 @@ export function TutorDrawer({
                             type="button"
                             onClick={() => void requestThreadDeletion(thread)}
                             disabled={preparingDeleteThreadId === thread.id}
-                            className="rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-rose-50 hover:text-rose-700 group-hover:opacity-100 focus:opacity-100"
+                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-rose-50 hover:text-rose-700 group-hover:opacity-100 focus:opacity-100"
                             title="Delete chat"
                             aria-label={`Delete ${thread.title}`}
                           >
@@ -1990,7 +2041,7 @@ export function TutorDrawer({
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className={`min-h-0 flex-1 overflow-y-auto bg-[var(--color-panel-subtle)] select-text ${
+        className={`mobile-native-scroll min-h-0 flex-1 overflow-y-auto bg-[var(--color-panel-subtle)] select-text ${
           isExpanded ? "px-4 py-6" : "p-4"
         }`}
       >
@@ -2092,6 +2143,12 @@ export function TutorDrawer({
       </div>
 
       <div
+        ref={composerContainerRef}
+        style={
+          keyboardInset > 0
+            ? { transform: `translate3d(0, -${keyboardInset}px, 0)` }
+            : undefined
+        }
         className={
           isExpanded
             ? "bg-[var(--color-panel-subtle)] px-4 pb-5 pt-2"
@@ -2202,7 +2259,10 @@ export function TutorDrawer({
             })}
           </div>
         )}
-        <form onSubmit={(event) => void handleSend(event)} className="flex items-end gap-2">
+        <form
+          onSubmit={(event) => void handleSend(event)}
+          className="tutor-composer flex items-end gap-2"
+        >
           <textarea
             ref={composerRef}
             rows={1}

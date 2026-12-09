@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useNoesisStore } from "../store/useNoesisStore";
+import { CURRENT_TERMS_VERSION } from "../utils/terms";
 import { PrivacyTermsContent } from "./PrivacyTermsContent";
 
 export function PrivacyNoticeModal({
@@ -12,8 +13,10 @@ export function PrivacyNoticeModal({
 }) {
   const store = useNoesisStore();
   const content = useRef<HTMLDivElement>(null);
+  const acceptCheckbox = useRef<HTMLInputElement>(null);
   const continueButton = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const [accepted, setAccepted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -23,41 +26,57 @@ export function PrivacyNoticeModal({
         : null;
     content.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (content.current?.closest("[inert]")) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         return;
       }
       if (event.key !== "Tab") return;
+      const focusTargets: (HTMLElement | null)[] = [
+        content.current,
+        acceptCheckbox.current,
+        continueButton.current,
+      ];
+      const activeIndex = focusTargets.findIndex(
+        (target) => target === document.activeElement
+      );
       event.preventDefault();
-      if (event.shiftKey) {
-        if (document.activeElement === content.current) {
-          continueButton.current?.focus();
-        } else {
-          content.current?.focus();
-        }
-      } else if (document.activeElement === continueButton.current) {
-        content.current?.focus();
-      } else {
-        continueButton.current?.focus();
-      }
+      const nextIndex =
+        activeIndex < 0
+          ? 0
+          : (activeIndex +
+              (event.shiftKey ? focusTargets.length - 1 : 1)) %
+            focusTargets.length;
+      focusTargets[nextIndex]?.focus();
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
-      previousFocus.current?.focus();
+      const activeDialog =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement.closest('[aria-modal="true"]')
+          : null;
+      if (activeDialog && !activeDialog.closest("[inert]")) return;
+      if (
+        previousFocus.current?.isConnected &&
+        !previousFocus.current.closest("[inert]")
+      ) {
+        previousFocus.current.focus();
+      }
     };
   }, []);
 
   const acknowledge = async () => {
-    if (isSaving) return;
+    if (isSaving || !accepted) return;
     setIsSaving(true);
     try {
       await store.setPreferences({
         ...store.preferences,
         privacyAcknowledged: true,
+        termsAcceptedVersion: CURRENT_TERMS_VERSION,
       });
-      onToast("Disclosure acknowledged. You can reopen it in Settings.");
+      onToast("Terms accepted. You can review them again in Settings.");
       onClose();
     } catch (error) {
       onToast(
@@ -83,30 +102,47 @@ export function PrivacyNoticeModal({
         </span>
         <div>
           <h2 id="privacy-notice-title" className="text-base font-bold">
-            Terms &amp; Privacy
+            Terms of Service &amp; Privacy Notice
           </h2>
           <p className="text-xs text-[var(--color-muted)]">
-            Please review this draft data-use notice before continuing.
+            Review the agreement and privacy details before continuing.
           </p>
         </div>
       </header>
       <div
         ref={content}
         tabIndex={0}
-        aria-label="Draft Terms and Privacy notice content"
+        aria-label="Terms of Service and Privacy Notice"
         className="min-h-0 flex-1 overflow-y-auto px-6 py-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
       >
         <PrivacyTermsContent />
       </div>
-      <footer className="flex shrink-0 justify-end border-t border-[var(--color-border)] px-6 py-4">
+      <footer className="flex shrink-0 flex-col gap-3 border-t border-[var(--color-border)] px-6 py-4">
+        <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-[var(--color-ink)]">
+          <input
+            ref={acceptCheckbox}
+            type="checkbox"
+            checked={accepted}
+            onChange={(event) => setAccepted(event.target.checked)}
+            className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-accent)]"
+          />
+          <span>
+            I have read and agree to the Terms of Service and acknowledge the
+            Privacy Notice.
+          </span>
+        </label>
         <button
           ref={continueButton}
           type="button"
-          disabled={isSaving}
+          aria-disabled={isSaving || !accepted}
           onClick={() => void acknowledge()}
-          className="rounded-lg bg-[var(--color-accent-button)] px-4 py-2.5 text-sm font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-60"
+          className={`min-h-11 self-end rounded-lg bg-[var(--color-accent-button)] px-4 py-2.5 text-sm font-semibold text-[var(--color-accent-foreground)] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] ${
+            isSaving || !accepted
+              ? "cursor-not-allowed opacity-60"
+              : "hover:brightness-95"
+          }`}
         >
-          {isSaving ? "Saving…" : "I understand, continue"}
+          {isSaving ? "Saving…" : "Accept and continue"}
         </button>
       </footer>
     </section>

@@ -308,8 +308,8 @@ export function DashboardView({
   ).length;
 
   return (
-    <div className="view-crossfade h-full overflow-y-auto px-6 py-6 select-text">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <div className="dashboard-content view-crossfade h-full min-w-0 w-full overflow-x-hidden overflow-y-auto px-6 py-6 select-text">
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
         <section
           className="dashboard-settle flex flex-col gap-4 border-b border-[var(--color-border)] pb-5 sm:flex-row sm:items-end sm:justify-between"
           style={{ animationDelay: "0ms" }}
@@ -377,7 +377,7 @@ export function DashboardView({
           </div>
         </section>
 
-        <section className="grid overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] sm:grid-cols-2 lg:grid-cols-4">
+        <section className="dashboard-stats grid overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             staggerMs={30}
             label="Concepts mastered"
@@ -501,9 +501,9 @@ export function DashboardView({
           />
         </section>
 
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-stretch">
+        <div className="dashboard-activity-grid grid min-w-0 gap-6 lg:grid-cols-12 lg:items-stretch">
           {/* Left: Continue Studying (Container-Aware) + Curriculum Maps */}
-          <div className="flex flex-col gap-5 lg:col-span-7">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
             <section
               ref={continueStudyingRef}
               className="dashboard-settle flex flex-1 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5"
@@ -705,7 +705,7 @@ export function DashboardView({
           </div>
 
           {/* Right: Study Spaces & Recent Quizzes */}
-          <div className="flex flex-col gap-5 lg:col-span-5">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
             <section
               ref={workspacesRef}
               className="dashboard-settle flex flex-1 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5"
@@ -1062,7 +1062,7 @@ function StatCard({
     <button
       type="button"
       onClick={onClick}
-      aria-label={`${label}: ${value}. ${actionLabel}`}
+      aria-label={`${label}: ${value}.${hint ? ` ${hint}.` : ""} ${actionLabel}`}
       title={actionLabel}
       style={{ animationDelay: `${staggerMs}ms` }}
       className={`dashboard-settle group flex min-h-24 flex-col justify-between border-b border-[var(--color-border)] p-4 text-left last:border-b-0 lg:border-b-0 lg:border-r lg:last:border-r-0 ${TACTILE_CARD_CLASSES}`}
@@ -1096,7 +1096,7 @@ function StatCard({
         )}
         {footer}
         {hint && (
-          <p className="mt-1.5 truncate text-[10px] text-[var(--color-muted)]">
+          <p className="mt-1.5 text-[10px] text-[var(--color-muted)] sm:truncate">
             {hint}
           </p>
         )}

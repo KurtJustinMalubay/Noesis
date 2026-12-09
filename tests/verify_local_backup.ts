@@ -9,6 +9,7 @@ const storage = new Map<string, string>([
     JSON.stringify({
       profileName: "Backup profile",
       privacyAcknowledged: true,
+      termsAcceptedVersion: "2026-12-10",
     }),
   ],
   [
@@ -48,13 +49,18 @@ assert(
   !backup.includes("backup-gemini-secret") &&
     !backup.includes("backup-openai-secret") &&
     !backup.includes("backup-opencode-secret") &&
-    !backup.includes("privacyAcknowledged"),
+    !backup.includes("privacyAcknowledged") &&
+    !backup.includes("termsAcceptedVersion"),
   "portable backups must exclude credentials and device-specific acknowledgement"
 );
 
 storage.set(
   "noesis.preferences.v1",
-  JSON.stringify({ profileName: "Current profile", privacyAcknowledged: false })
+  JSON.stringify({
+    profileName: "Current profile",
+    privacyAcknowledged: false,
+    termsAcceptedVersion: "current-device-version",
+  })
 );
 storage.set(
   "noesis.ai.settings.v1",
@@ -79,7 +85,8 @@ const restoredKeys = restoredAiSettings.openAiApiKeys as Record<
 >;
 assert(
   restoredPreferences.profileName === "Backup profile" &&
-    restoredPreferences.privacyAcknowledged === false,
+    restoredPreferences.privacyAcknowledged === false &&
+    restoredPreferences.termsAcceptedVersion === "current-device-version",
   "restore should apply user preferences without transferring first-run acknowledgement"
 );
 assert(
@@ -93,6 +100,29 @@ assert(
   storage.get("noesis.review-count.2026-03-19") === "4" &&
     storage.get("external.extension.setting") === "keep-me",
   "restore should preserve included local study counters and unrelated app storage"
+);
+
+const backupWithTransferredAcceptance = JSON.parse(backup) as Record<
+  string,
+  string
+>;
+const backupPreferences = JSON.parse(
+  backupWithTransferredAcceptance["noesis.preferences.v1"]
+) as Record<string, unknown>;
+backupPreferences.termsAcceptedVersion = "transferred-device-version";
+backupWithTransferredAcceptance["noesis.preferences.v1"] =
+  JSON.stringify(backupPreferences);
+storage.set(
+  "noesis.preferences.v1",
+  JSON.stringify({ profileName: "Fresh device", privacyAcknowledged: false })
+);
+applyLocalSettingsBackup(JSON.stringify(backupWithTransferredAcceptance));
+const freshDevicePreferences = JSON.parse(
+  storage.get("noesis.preferences.v1") ?? "{}"
+) as Record<string, unknown>;
+assert(
+  freshDevicePreferences.termsAcceptedVersion === undefined,
+  "restoring another device's backup must not transfer its terms acceptance"
 );
 
 console.log("✓ Local backup preference and credential exclusion tests passed!");

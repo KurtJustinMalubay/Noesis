@@ -17,6 +17,7 @@ import {
   type KokoroStatus,
 } from "../services/tauri/kokoroIpc";
 import { speakText, stopSpeaking } from "../utils/speech";
+import { isAndroidApp } from "../utils/platform";
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 MB";
@@ -42,7 +43,7 @@ export function KokoroVoiceSettings({
   const [isTestingVoice, setIsTestingVoice] = useState(false);
 
   const refreshStatus = async () => {
-    if (!isTauri()) return;
+    if (!isTauri() || isAndroidApp()) return;
     try {
       const next = await getKokoroModelStatus();
       setStatus(next);
@@ -55,7 +56,7 @@ export function KokoroVoiceSettings({
   };
 
   useEffect(() => {
-    if (!kokoroEnabled || !isTauri()) return;
+    if (!kokoroEnabled || !isTauri() || isAndroidApp()) return;
     void refreshStatus();
 
     let unlisten: (() => void) | undefined;
@@ -80,7 +81,7 @@ export function KokoroVoiceSettings({
   }, []);
 
   const handleDownload = async () => {
-    if (!isTauri()) {
+    if (!isTauri() || isAndroidApp()) {
       onToast("Kokoro model downloads require the desktop app.");
       return;
     }
@@ -101,7 +102,7 @@ export function KokoroVoiceSettings({
   };
 
   const handleDeleteModels = async () => {
-    if (!isTauri()) return;
+    if (!isTauri() || isAndroidApp()) return;
     try {
       await deleteKokoroModels();
       await refreshStatus();
@@ -124,6 +125,7 @@ export function KokoroVoiceSettings({
     if (
       kokoroEnabled &&
       isTauri() &&
+      !isAndroidApp() &&
       status?.modelReady &&
       status.downloadedVoices.includes(preferences.kokoroVoice)
     ) {
@@ -178,21 +180,24 @@ export function KokoroVoiceSettings({
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-3.5 space-y-3">
+      <section className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold text-slate-800">
-              System / Windows Voice (Default Fallback)
+            <div className="text-xs font-semibold text-[var(--color-ink)]">
+              {isAndroidApp()
+                ? "System Voice (Android)"
+                : "System / Windows Voice (Default Fallback)"}
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Used when Kokoro is disabled or if a neural voice model is not
-              downloaded yet.
+            <p className="mt-0.5 text-xs text-[var(--color-muted)]">
+              {isAndroidApp()
+                ? "Uses your device's installed text-to-speech engine."
+                : "Used when Kokoro is disabled or if a neural voice model is not downloaded yet."}
             </p>
           </div>
           <button
             type="button"
             onClick={handleTestVoice}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink)] hover:brightness-95"
           >
             {isTestingVoice ? (
               <>
@@ -210,7 +215,7 @@ export function KokoroVoiceSettings({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block">
-            <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600">
+            <div className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--color-muted)]">
               <span>Speed</span>
               <span>{preferences.webSpeechRate.toFixed(1)}×</span>
             </div>
@@ -231,7 +236,7 @@ export function KokoroVoiceSettings({
           </label>
 
           <label className="block">
-            <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600">
+            <div className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--color-muted)]">
               <span>Pitch</span>
               <span>{preferences.webSpeechPitch.toFixed(1)}</span>
             </div>
@@ -253,7 +258,8 @@ export function KokoroVoiceSettings({
         </div>
       </section>
 
-      {!kokoroEnabled ? (
+      {!isAndroidApp() &&
+        (!kokoroEnabled ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3.5 py-3 text-[11px] leading-5 text-slate-600">
           Want natural offline neural speech? Enable{" "}
           <span className="font-semibold text-slate-800">
@@ -385,7 +391,7 @@ export function KokoroVoiceSettings({
             </label>
           </div>
         </section>
-      )}
+        ))}
     </div>
   );
 }

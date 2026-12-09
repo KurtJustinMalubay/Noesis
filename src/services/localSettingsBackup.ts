@@ -108,14 +108,24 @@ function sanitizeEntries(
           current && typeof current === "object" && !Array.isArray(current)
             ? (current as Record<string, unknown>).privacyAcknowledged
             : undefined;
+        const acceptedTermsVersion =
+          current && typeof current === "object" && !Array.isArray(current)
+            ? (current as Record<string, unknown>).termsAcceptedVersion
+            : undefined;
+        const devicePreferences: Record<string, unknown> = {};
         if (typeof acknowledged === "boolean") {
-          entries["noesis.preferences.v1"] = JSON.stringify({
-            privacyAcknowledged: acknowledged,
-          });
+          devicePreferences.privacyAcknowledged = acknowledged;
+        }
+        if (typeof acceptedTermsVersion === "string") {
+          devicePreferences.termsAcceptedVersion = acceptedTermsVersion;
+        }
+        if (Object.keys(devicePreferences).length > 0) {
+          entries["noesis.preferences.v1"] =
+            JSON.stringify(devicePreferences);
         }
       } catch {
         throw new Error(
-          "The existing privacy acknowledgement could not be preserved during restore."
+          "Existing device-specific acknowledgements could not be preserved during restore."
         );
       }
     }
@@ -136,6 +146,8 @@ function sanitizeEntries(
         }`
       );
     }
+    delete preferences.privacyAcknowledged;
+    delete preferences.termsAcceptedVersion;
     if (preserveCurrentSecrets) {
       const currentRaw = currentEntries["noesis.preferences.v1"];
       if (currentRaw) {
@@ -146,10 +158,15 @@ function sanitizeEntries(
           if (typeof acknowledged === "boolean") {
             preferences.privacyAcknowledged = acknowledged;
           }
+          const acceptedTermsVersion = (current as Record<string, unknown>)
+            .termsAcceptedVersion;
+          if (typeof acceptedTermsVersion === "string") {
+            preferences.termsAcceptedVersion = acceptedTermsVersion;
+          } else {
+            delete preferences.termsAcceptedVersion;
+          }
         }
       }
-    } else {
-      delete preferences.privacyAcknowledged;
     }
     entries["noesis.preferences.v1"] = JSON.stringify(preferences);
   }

@@ -1,5 +1,6 @@
 import { Bell } from "lucide-react";
 import { AnimatedPresence } from "./AnimatedPresence";
+import { isAndroidApp } from "../utils/platform";
 
 interface NotificationConsentModalProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ export function NotificationConsentModal({
   onEnable,
   onDismiss,
 }: NotificationConsentModalProps) {
+  const isAndroid = isAndroidApp();
   return (
     <AnimatedPresence
       present={isOpen}
@@ -37,15 +39,14 @@ export function NotificationConsentModal({
           </h2>
         </div>
         <p className="mt-3 text-sm leading-6 text-[var(--color-muted)]">
-          Noesis can show Windows notifications for upcoming calendar events,
+          Noesis can show native notifications for upcoming calendar events,
           important errors, and updates. Calendar event titles and workspace
           names may appear in notification banners.
         </p>
         <p className="mt-2 text-xs leading-5 text-[var(--color-muted)]">
-          Windows desktop apps do not show a separate runtime permission
-          dialog. After you opt in, Windows controls whether notifications can
-          appear. If they are blocked, enable Noesis under Settings, System,
-          Notifications.
+          {isAndroid
+            ? "Android may ask for notification permission. You can change this later in the app's notification settings."
+            : "After you opt in, your operating system controls whether notifications can appear. If they are blocked, enable Noesis in your system notification settings."}
         </p>
         {error && (
           <p

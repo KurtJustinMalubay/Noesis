@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type TransitionEvent } from "react";
 import noesisLogo from "../assets/noesis-plain.png";
+import {
+  getMotionDuration,
+  shouldReduceMotion,
+} from "../utils/motionProfile";
 
 const MINIMUM_DISPLAY_MS = 550;
 const EXIT_FALLBACK_MS = 320;
@@ -27,11 +31,10 @@ export function BootSplash({ ready, status }: BootSplashProps) {
 
   useEffect(() => {
     if (!isExiting) return;
-    const reducedMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const reducedMotion = shouldReduceMotion();
     exitTimerRef.current = window.setTimeout(
       () => setIsMounted(false),
-      reducedMotion ? 120 : EXIT_FALLBACK_MS
+      reducedMotion ? 120 : getMotionDuration(EXIT_FALLBACK_MS)
     );
     return () => {
       if (exitTimerRef.current !== null) {
@@ -43,11 +46,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
 
   const handleTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || !isExiting) return;
-    const reducedMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    if (event.propertyName !== (reducedMotion ? "opacity" : "transform")) {
-      return;
-    }
+    if (event.propertyName !== "opacity") return;
     if (exitTimerRef.current !== null) {
       window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = null;

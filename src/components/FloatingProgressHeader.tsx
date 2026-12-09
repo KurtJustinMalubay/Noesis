@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 
 interface FloatingProgressHeaderProps {
@@ -15,16 +15,28 @@ export function FloatingProgressHeader({
   label,
 }: FloatingProgressHeaderProps) {
   const [isMinimized, setIsMinimized] = useState(false);
+  useEffect(() => {
+    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const keepHeaderVisible = () => {
+      if (mobileViewport.matches) setIsMinimized(false);
+    };
+
+    keepHeaderVisible();
+    mobileViewport.addEventListener("change", keepHeaderVisible);
+    return () =>
+      mobileViewport.removeEventListener("change", keepHeaderVisible);
+  }, []);
+
   const progress = totalCount
     ? Math.round((masteredCount / totalCount) * 100)
     : 0;
   return (
-    <div className="pointer-events-none absolute left-4 top-4 z-20 max-w-[calc(100%-2rem)]">
+    <div className="floating-progress-header pointer-events-none absolute left-4 top-4 z-20 max-w-[calc(100%-2rem)]">
       <div
         role="group"
         aria-label={`${title} ${label} progress`}
         data-minimized={isMinimized}
-        className="pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[var(--color-ink)] shadow-[var(--shadow-floating)] motion-safe:transition-[padding,box-shadow] motion-safe:duration-200 motion-reduce:transition-none"
+        className="floating-progress-header-content pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[var(--color-ink)] shadow-[var(--shadow-floating)] motion-safe:transition-[padding,box-shadow] motion-safe:duration-200 motion-reduce:transition-none"
       >
         <span
           title={title}
@@ -34,7 +46,7 @@ export function FloatingProgressHeader({
         </span>
         <div
           aria-hidden={isMinimized}
-          className={`flex shrink-0 items-center overflow-hidden motion-safe:transition-[max-width,opacity,margin] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none ${
+          className={`floating-progress-header-details flex shrink-0 items-center overflow-hidden motion-safe:transition-[max-width,opacity,margin] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none ${
             isMinimized
               ? "pointer-events-none -ml-2 max-w-0 opacity-0"
               : "max-w-[11rem] gap-2 opacity-100"

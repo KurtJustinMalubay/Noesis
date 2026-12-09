@@ -57,7 +57,7 @@ import {
   loadTutorMessagesForSummary,
   updateTutorRollingSummary,
   type TutorLessonContext,
-  type TutorMessageCursor,
+  type TutorMessageSummaryCursor,
   type TutorThread,
 } from "../db/repositories/tutorRepo";
 
@@ -474,7 +474,7 @@ export async function summarizeTutorThread(
   if (tutorSummaryInFlight.has(thread.id)) return;
   tutorSummaryInFlight.add(thread.id);
   try {
-    const cursor: TutorMessageCursor | null =
+    const cursor: TutorMessageSummaryCursor | null =
       thread.summary_cursor_created_at !== null && thread.summary_cursor_id
         ? {
             createdAt: thread.summary_cursor_created_at,

@@ -1,4 +1,4 @@
-# Noesis v1.6.1
+# Noesis v2.0.0
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
@@ -31,7 +31,8 @@ full-text search index are stored locally in SQLite with FTS5.
 - **SM-2 Review Queue:** Schedule flashcard reviews to reinforce long-term
   recall.
 - **Study calendar and speech:** Plan study sessions and reminders, and listen
-  to lessons using system voices or optional locally downloaded Kokoro voices.
+  to lessons using system voices or optional locally downloaded Kokoro voices
+  on desktop. Android uses available system/browser voices.
 - **Recoverable Archive:** Move whole study spaces out of Recent or archive
   individual concepts within a study space; restore them later or permanently
   delete them from their archive.
@@ -42,21 +43,24 @@ full-text search index are stored locally in SQLite with FTS5.
 
 ## Data, credentials, and backups
 
-The app shows a draft Terms & Privacy disclosure on first launch; it remains
-available in **Settings → Terms & Privacy**. The disclosure is not a finalized
-legal policy and needs owner/contact, age/guardian, jurisdiction, and
-retention/deletion details plus legal review before public release.
+The app presents a versioned Terms of Service and Privacy Notice for acceptance
+on first launch; it remains available in **Settings → Terms & Privacy**.
+Acceptance is device-specific and is not included in portable backups. Review
+the publisher and contact details and obtain jurisdiction-specific legal review
+before public distribution.
 
 On Windows, saved AI credentials are migrated to Windows Credential Manager.
-Noesis verifies the migration before removing the old local settings values. If
-the secure store is unavailable, the old values are kept and AI requests using
-them are blocked until they can be saved securely.
+On Android, they are stored using Android Keystore-backed encrypted storage.
+Noesis verifies credential migration before removing the old local settings
+values. If the secure store is unavailable, the old values are kept and AI
+requests using them are blocked until they can be saved securely. Secure AI
+credential storage is currently supported on Windows and Android.
 
 Use **Settings → Vault & Data → Create backup** to export study data and local
 preferences. The archive includes the SQLite database (including extracted
 vault text, search data, boards, quizzes, and study progress) and selected
-app-local settings. It excludes AI credentials and device-specific privacy
-acknowledgement. Original imported file bytes are not retained by Noesis, so
+app-local settings. It excludes AI credentials and device-specific Terms &
+Privacy acceptance. Original imported file bytes are not retained by Noesis, so
 backups contain extracted text rather than the original PDFs. Backup archives
 are not encrypted; store them somewhere private. Restore verifies archive and
 database integrity, then restarts the app; the previous database is retained
@@ -102,6 +106,35 @@ manually, run `npm run tauri clean`; the next Rust build will take longer.
 In the app, open **Settings → AI & Speed** to configure Gemini or a local
 OpenAI-compatible endpoint. Local model discovery can populate the model
 selector from the configured server.
+
+## Android
+
+Android builds require JDK 17, the Android SDK command-line tools, platform
+tools, Android platform/build tools, the NDK, and CMake. Configure
+`JAVA_HOME`, `ANDROID_HOME` (or `ANDROID_SDK_ROOT`), and `NDK_HOME`, then build
+separate debug APKs for 64-bit and legacy 32-bit ARM phones from the repository
+root:
+
+```powershell
+npx tauri android build --debug --target aarch64 armv7 --apk --split-per-abi --ci
+```
+
+With a phone connected and USB debugging enabled, install the matching APK using
+Android SDK platform-tools:
+
+```powershell
+# 64-bit ARM
+adb install -r src-tauri/gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk
+
+# 32-bit ARM
+adb install -r src-tauri/gen/android/app/build/outputs/apk/arm/debug/app-arm-debug.apk
+```
+
+The debug APK is for local testing, not Play Store distribution. The Android
+package ID is `com.sashimiprod.noesis`; the minimum Android version is API 24.
+The Android Rust library omits DWARF symbols to reduce APK size; native Rust
+stepping therefore requires a symbolized build. The desktop mini-agenda and
+updater are not available on Android.
 
 ## GitHub Releases and Auto-Updates
 

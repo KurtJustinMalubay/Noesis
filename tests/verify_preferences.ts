@@ -34,6 +34,14 @@ assert(
   "new users should see the privacy notice on the first launch"
 );
 assert(
+  loadUserPreferences().quickSetupCompleted === false,
+  "new users should remain eligible to run optional quick setup"
+);
+assert(
+  loadUserPreferences().termsAcceptedVersion === null,
+  "new users must accept the current terms version"
+);
+assert(
   loadUserPreferences().reduceMotion === DEFAULT_PREFERENCES.reduceMotion,
   "new users should use the default motion preference"
 );
@@ -46,6 +54,23 @@ storedPreferences = JSON.stringify({ showAppTutorial: true });
 assert(
   loadUserPreferences().showAppTutorial === true,
   "an explicit startup guide preference should be preserved"
+);
+storedPreferences = JSON.stringify({
+  profileName: "Existing learner",
+  profilePromptSeen: true,
+});
+assert(
+  loadUserPreferences().quickSetupCompleted,
+  "existing users who completed the old profile setup should not be forced into the new wizard"
+);
+storedPreferences = JSON.stringify({
+  profileName: "Setup in progress",
+  profilePromptSeen: false,
+  quickSetupCompleted: false,
+});
+assert(
+  !loadUserPreferences().quickSetupCompleted,
+  "an explicitly incomplete setup should resume even if the profile was saved"
 );
 
 storedPreferences = JSON.stringify({
@@ -103,6 +128,16 @@ storedPreferences = JSON.stringify({ highContrastText: true });
 assert(
   loadUserPreferences().highContrastText,
   "high-contrast text preference should load when enabled"
+);
+storedPreferences = JSON.stringify({ termsAcceptedVersion: "2026-12-10" });
+assert(
+  loadUserPreferences().termsAcceptedVersion === "2026-12-10",
+  "the accepted terms version should persist for this device"
+);
+storedPreferences = JSON.stringify({ termsAcceptedVersion: 42 });
+assert(
+  loadUserPreferences().termsAcceptedVersion === null,
+  "invalid accepted terms versions should require agreement again"
 );
 
 const pluginStorage = new Map<string, string>([

@@ -1,7 +1,12 @@
 import { getDb } from "../client";
 import { serializeDbWrite } from "../writeQueue";
+import {
+  compareTutorMessageOrder,
+  tutorMessageRoleOrder,
+  type TutorMessageRole,
+} from "./tutorMessageOrder";
 
-export type TutorMessageRole = "user" | "assistant";
+export type { TutorMessageRole } from "./tutorMessageOrder";
 
 export interface TutorLessonContext {
   id: string;
@@ -35,6 +40,12 @@ export interface TutorMessage {
 }
 
 export interface TutorMessageCursor {
+  createdAt: number;
+  id: string;
+  role: TutorMessageRole;
+}
+
+export interface TutorMessageSummaryCursor {
   createdAt: number;
   id: string;
 }
@@ -122,6 +133,8 @@ function mapMessage(row: TutorMessageRow): TutorMessage {
     created_at: row.created_at,
   };
 }
+
+const MESSAGE_ROLE_ORDER_SQL = "CASE role WHEN 'user' THEN 0 ELSE 1 END";
 
 const THREAD_SELECT = `
   SELECT
@@ -362,54 +375,91 @@ export async function clearTutorThreadMessages(
 
 export async function loadTutorMessagesForSummary(
   threadId: string,
-  cursor: TutorMessageCursor | null
+  cursor: TutorMessageSummaryCursor | null
 ): Promise<TutorMessage[]> {
   const db = await getDb();
   const cutoffRows = await db.select<
-    Array<{ created_at: number; id: string }>
+    Array<{ created_at: number; id: string; role: TutorMessageRole }>
   >(
-    `SELECT created_at, id
+    `SELECT created_at, id, role
      FROM tutor_messages
      WHERE thread_id = $1
-     ORDER BY created_at DESC, id DESC
+     ORDER BY created_at DESC, ${MESSAGE_ROLE_ORDER_SQL} DESC, id DESC
      LIMIT 1 OFFSET 5`,
     [threadId]
   );
   const cutoff = cutoffRows[0];
   if (!cutoff) return [];
 
+  let cursorRoleOrder: number | null = null;
+  if (cursor) {
+    const cursorRows = await db.select<Array<{ role: TutorMessageRole }>>(
+      "SELECT role FROM tutor_messages WHERE thread_id = $1 AND id = $2",
+      [threadId, cursor.id]
+    );
+    const cursorRole = cursorRows[0]?.role;
+    if (!cursorRole) {
+      throw new Error("Unable to continue tutor summary: cursor message was not found.");
+    }
+    cursorRoleOrder = tutorMessageRoleOrder(cursorRole);
+  }
+
   const cursorClause = cursor
-    ? "AND (created_at > $2 OR (created_at = $2 AND id > $3))"
+    ? `AND (
+         created_at > $2
+         OR (created_at = $2 AND (
+           ${MESSAGE_ROLE_ORDER_SQL} > $3
+           OR (${MESSAGE_ROLE_ORDER_SQL} = $3 AND id > $4)
+         ))
+       )`
     : "";
   const batchSize = cursor ? 12 : 6;
   const params: unknown[] = cursor
     ? [
         threadId,
         cursor.createdAt,
+        cursorRoleOrder,
         cursor.id,
         cutoff.created_at,
+        tutorMessageRoleOrder(cutoff.role),
         cutoff.id,
         batchSize,
       ]
-    : [threadId, cutoff.created_at, cutoff.id, batchSize];
+    : [
+        threadId,
+        cutoff.created_at,
+        tutorMessageRoleOrder(cutoff.role),
+        cutoff.id,
+        batchSize,
+      ];
+  const cutoffCreatedAtParameter = cursor ? 5 : 2;
+  const cutoffRoleOrderParameter = cursor ? 6 : 3;
+  const cutoffIdParameter = cursor ? 7 : 4;
+  const limitParameter = cursor ? 8 : 5;
   const rows = await db.select<TutorMessageRow[]>(
     `SELECT id, thread_id, role, content, attached_lesson_title, citations_json, created_at
      FROM tutor_messages
      WHERE thread_id = $1
        ${cursorClause}
-       AND (created_at < $${cursor ? 4 : 2}
-         OR (created_at = $${cursor ? 4 : 2} AND id < $${cursor ? 5 : 3}))
-     ORDER BY created_at ASC, id ASC
-     LIMIT $${cursor ? 6 : 4}`,
+       AND (
+         created_at < $${cutoffCreatedAtParameter}
+         OR (created_at = $${cutoffCreatedAtParameter} AND (
+           ${MESSAGE_ROLE_ORDER_SQL} < $${cutoffRoleOrderParameter}
+           OR (${MESSAGE_ROLE_ORDER_SQL} = $${cutoffRoleOrderParameter}
+             AND id < $${cutoffIdParameter})
+         ))
+       )
+     ORDER BY created_at ASC, ${MESSAGE_ROLE_ORDER_SQL} ASC, id ASC
+     LIMIT $${limitParameter}`,
     params
   );
-  return rows.map(mapMessage);
+  return rows.map(mapMessage).sort(compareTutorMessageOrder);
 }
 
 export async function updateTutorRollingSummary(
   threadId: string,
   summary: string,
-  cursor: TutorMessageCursor
+  cursor: TutorMessageSummaryCursor
 ): Promise<void> {
   const db = await getDb();
   await serializeDbWrite(() =>
@@ -434,16 +484,28 @@ export async function loadTutorMessagePage(
         `SELECT id, thread_id, role, content, attached_lesson_title, citations_json, created_at
          FROM tutor_messages
          WHERE thread_id = $1
-           AND (created_at < $2 OR (created_at = $2 AND id < $3))
-         ORDER BY created_at DESC, id DESC
-         LIMIT $4`,
-        [threadId, before.createdAt, before.id, PAGE_SIZE]
+           AND (
+             created_at < $2
+             OR (created_at = $2 AND (
+               ${MESSAGE_ROLE_ORDER_SQL} < $3
+               OR (${MESSAGE_ROLE_ORDER_SQL} = $3 AND id < $4)
+             ))
+           )
+         ORDER BY created_at DESC, ${MESSAGE_ROLE_ORDER_SQL} DESC, id DESC
+         LIMIT $5`,
+        [
+          threadId,
+          before.createdAt,
+          tutorMessageRoleOrder(before.role),
+          before.id,
+          PAGE_SIZE,
+        ]
       )
     : await db.select<TutorMessageRow[]>(
         `SELECT id, thread_id, role, content, attached_lesson_title, citations_json, created_at
          FROM tutor_messages
          WHERE thread_id = $1
-         ORDER BY created_at DESC, id DESC
+         ORDER BY created_at DESC, ${MESSAGE_ROLE_ORDER_SQL} DESC, id DESC
          LIMIT $2`,
         [threadId, PAGE_SIZE]
       );
@@ -454,17 +516,28 @@ export async function loadTutorMessagePage(
         `SELECT 1 AS has_older
          FROM tutor_messages
          WHERE thread_id = $1
-           AND (created_at < $2 OR (created_at = $2 AND id < $3))
+           AND (
+             created_at < $2
+             OR (created_at = $2 AND (
+               ${MESSAGE_ROLE_ORDER_SQL} < $3
+               OR (${MESSAGE_ROLE_ORDER_SQL} = $3 AND id < $4)
+             ))
+           )
          LIMIT 1`,
-        [threadId, oldest.created_at, oldest.id]
+        [
+          threadId,
+          oldest.created_at,
+          tutorMessageRoleOrder(oldest.role),
+          oldest.id,
+        ]
       )
     : [];
 
   return {
-    messages: rows.reverse().map(mapMessage),
+    messages: rows.reverse().map(mapMessage).sort(compareTutorMessageOrder),
     hasMore: olderRows.length > 0,
     nextCursor: oldest
-      ? { createdAt: oldest.created_at, id: oldest.id }
+      ? { createdAt: oldest.created_at, id: oldest.id, role: oldest.role }
       : null,
   };
 }
