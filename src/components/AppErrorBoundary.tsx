@@ -34,7 +34,7 @@ export class AppErrorBoundary extends Component<
       <main
         role="alert"
         data-theme={this.props.theme}
-        className="fixed inset-0 z-[100] grid place-items-center p-6"
+        className="pointer-events-auto fixed inset-0 z-[100] grid place-items-center p-6"
         style={{
           backgroundColor: "var(--color-app-bg, #f7f8fa)",
           color: "var(--color-ink, #202124)",

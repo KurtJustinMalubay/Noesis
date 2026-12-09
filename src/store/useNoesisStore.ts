@@ -98,6 +98,7 @@ import {
 } from "../ai/keyStore";
 import { usePluginStore } from "../plugins/pluginStore";
 import { FLASHCARDS_PLUGIN_ID } from "../plugins/registry";
+import { toUserErrorMessage } from "../utils/errors";
 import type {
   CurriculumProgress,
   CurriculumSourceDocument,
@@ -113,6 +114,7 @@ export type ActiveModal =
   | "completion"
   | "new_workspace"
   | "profile"
+  | "quick_setup"
   | "privacy";
 
 interface GraphSnapshot {
@@ -1891,10 +1893,14 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
     }
   },
   showToast: (msg) => {
-    set({ toastMessage: msg });
-    if (msg) {
+    const message =
+      msg === null || !msg.trim()
+        ? msg
+        : toUserErrorMessage(msg, "Something went wrong. Please try again.");
+    set({ toastMessage: message });
+    if (message) {
       setTimeout(() => {
-        if (get().toastMessage === msg) {
+        if (get().toastMessage === message) {
           set({ toastMessage: null });
         }
       }, 4000);

@@ -121,7 +121,7 @@ export function SidebarRecentRow({
         />
       )}
       {!collapsed && actions && (
-        <span className="ml-auto mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <span className="mobile-action-reveal ml-auto mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           {actions}
         </span>
       )}

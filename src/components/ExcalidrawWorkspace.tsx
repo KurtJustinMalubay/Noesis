@@ -481,7 +481,7 @@ export function ExcalidrawWorkspace({
             onClick={() => void toggleBoardPin(board, !isPinned)}
             title={isPinned ? "Unpin board" : "Pin board"}
             aria-label={`${isPinned ? "Unpin" : "Pin"} ${board.title}`}
-            className={`rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+            className={`mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
               isPinned ? "opacity-100 text-[var(--color-accent)]" : ""
             }`}
           >

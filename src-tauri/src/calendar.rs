@@ -8,10 +8,13 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter};
+#[cfg(desktop)]
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::get_sqlite_pool;
 
+#[cfg(desktop)]
 const MINI_AGENDA_LABEL: &str = "mini-agenda";
 static CALENDAR_SCHEMA_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 const CALENDAR_EVENT_SELECT: &str = r#"
@@ -672,6 +675,7 @@ pub async fn delete_calendar_event(app: AppHandle, id: String) -> Result<bool, S
     Ok(deleted)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn toggle_mini_agenda_window(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(MINI_AGENDA_LABEL) {
@@ -700,6 +704,13 @@ pub async fn toggle_mini_agenda_window(app: AppHandle) -> Result<(), String> {
         .map_err(|error| format!("Could not focus mini-agenda window: {error}"))
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn toggle_mini_agenda_window(_app: AppHandle) -> Result<(), String> {
+    Err("Mini agenda windows are only available on desktop.".to_string())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn close_mini_agenda_window(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(MINI_AGENDA_LABEL) {
@@ -708,6 +719,12 @@ pub async fn close_mini_agenda_window(app: AppHandle) -> Result<(), String> {
             .map_err(|error| format!("Could not close mini-agenda window: {error}"))?;
     }
     Ok(())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn close_mini_agenda_window(_app: AppHandle) -> Result<(), String> {
+    Err("Mini agenda windows are only available on desktop.".to_string())
 }
 
 #[cfg(test)]

@@ -286,6 +286,11 @@ export function RichContent({
   );
   const richComponents = useMemo<Components>(
     () => ({
+      table: ({ children }) => (
+        <div className="max-w-full overflow-x-auto">
+          <table>{children}</table>
+        </div>
+      ),
       code: ({ className: codeClassName, children: codeChildren }) => {
         if (codeClassName?.split(/\s+/).includes("language-mermaid")) {
           return (

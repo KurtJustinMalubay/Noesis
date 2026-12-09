@@ -3,6 +3,7 @@
   "identifier": "default",
   "description": "Capability for the main and mini agenda windows",
   "windows": ["main", "mini-agenda"],
+  "platforms": ["linux", "macOS", "windows"],
   "permissions": [
     "core:default",
     "core:window:allow-set-fullscreen",
@@ -14,7 +15,7 @@
     "dialog:default",
     "updater:default",
     "process:allow-restart",
-    "process:allow-exit",
+    "core:app:allow-exit",
     "fs:default",
     "fs:allow-read-file",
     {

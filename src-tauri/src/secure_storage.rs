@@ -1,12 +1,12 @@
 #[cfg(windows)]
 use keyring::{Entry, Error as KeyringError};
 
-#[cfg(windows)]
-const SERVICE_NAME: &str = "Noesis AI Provider";
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
+pub(crate) const SERVICE_NAME: &str = "Noesis AI Provider";
+#[cfg(any(windows, target_os = "android"))]
 const MAX_CREDENTIAL_BYTES: usize = 2_500;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 fn validate_key(key: &str) -> Result<(), String> {
     let valid_key = matches!(key, "gemini-api-key" | "opencode-password")
         || key
@@ -40,9 +40,10 @@ fn credential_entry(key: &str) -> Result<Entry, String> {
 }
 
 #[tauri::command]
-pub fn get_ai_credential(key: String) -> Result<Option<String>, String> {
+pub fn get_ai_credential(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
+        let _ = app;
         let entry = credential_entry(&key)?;
         match entry.get_password() {
             Ok(secret) => Ok(Some(secret)),
@@ -52,17 +53,30 @@ pub fn get_ai_credential(key: String) -> Result<Option<String>, String> {
             )),
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
     {
-        let _ = key;
-        Err("Secure AI credential storage is currently supported on Windows only.".to_string())
+        use tauri_plugin_keyring_store::KeyringExt;
+
+        validate_key(&key)?;
+        app.keyring().store.get_password(&key).map_err(|error| {
+            format!("Could not read the saved AI credential from Android Keystore: {error}")
+        })
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        let _ = (app, key);
+        Err(
+            "Secure AI credential storage is currently supported on Windows and Android only."
+                .to_string(),
+        )
     }
 }
 
 #[tauri::command]
-pub fn set_ai_credential(key: String, secret: String) -> Result<(), String> {
+pub fn set_ai_credential(app: tauri::AppHandle, key: String, secret: String) -> Result<(), String> {
     #[cfg(windows)]
     {
+        let _ = app;
         let entry = credential_entry(&key)?;
         if secret.is_empty() {
             return match entry.delete_credential() {
@@ -81,9 +95,31 @@ pub fn set_ai_credential(key: String, secret: String) -> Result<(), String> {
             format!("Could not save the AI credential to Windows Credential Manager: {error}")
         })
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
     {
-        let _ = (key, secret);
-        Err("Secure AI credential storage is currently supported on Windows only.".to_string())
+        use tauri_plugin_keyring_store::KeyringExt;
+
+        validate_key(&key)?;
+        if secret.len() > MAX_CREDENTIAL_BYTES {
+            return Err("The AI credential is too large for secure storage.".to_string());
+        }
+        let store = &app.keyring().store;
+        if secret.is_empty() {
+            store.delete(&key).map_err(|error| {
+                format!("Could not remove the saved AI credential from Android Keystore: {error}")
+            })
+        } else {
+            store.set_password(&key, &secret).map_err(|error| {
+                format!("Could not save the AI credential to Android Keystore: {error}")
+            })
+        }
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        let _ = (app, key, secret);
+        Err(
+            "Secure AI credential storage is currently supported on Windows and Android only."
+                .to_string(),
+        )
     }
 }

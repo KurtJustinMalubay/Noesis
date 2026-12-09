@@ -1,16 +1,20 @@
 {
   "name": "noesis",
   "private": true,
-  "version": "1.6.1",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "test:excalidraw": "node --experimental-strip-types tests/verify_excalidraw.ts",
     "test:quiz-diagram": "node --experimental-strip-types tests/verify_quiz_diagram.ts",
+    "test:speech": "node --experimental-strip-types tests/verify_speech_text.ts",
+    "test:keyboard": "node --experimental-strip-types tests/verify_mobile_keyboard_inset.ts",
+    "test:motion": "node --experimental-strip-types tests/verify_motion_profile.ts",
+    "test:terms": "node --experimental-strip-types tests/verify_terms.ts",
     "preview": "vite preview",
     "tauri": "node scripts/tauri-clean.mjs",
-    "test": "node --experimental-strip-types tests/verify_engines.ts && node --experimental-strip-types tests/verify_preferences.ts && node --experimental-strip-types tests/verify_credential_migration.ts && node --experimental-strip-types tests/verify_local_backup.ts && node --experimental-strip-types tests/verify_json_safe_parser.ts && node --experimental-strip-types tests/verify_streaming.ts && node --experimental-strip-types tests/verify_token_optimizer.ts && node --experimental-strip-types tests/verify_db_batch.ts && node --experimental-strip-types tests/verify_debounce.ts && node --experimental-strip-types tests/verify_curriculum_tree.ts && node --experimental-strip-types tests/verify_lesson_examples.ts && node --experimental-strip-types tests/verify_lesson_images.ts && node --experimental-strip-types tests/verify_lesson_json.ts && node --experimental-strip-types tests/verify_lesson_generation_queue.ts && node --experimental-strip-types tests/verify_quiz_diagram.ts && node --experimental-strip-types tests/verify_quiz.ts && node --experimental-strip-types tests/verify_ai_usage.ts && node --experimental-strip-types tests/verify_plugins.ts && node --experimental-strip-types tests/verify_calendar_dates.ts && node --experimental-strip-types tests/verify_calendar_plan.ts && node --experimental-strip-types tests/verify_calendar_reminders.ts && node --experimental-strip-types tests/verify_rich_content.ts && cargo test --manifest-path src-tauri/Cargo.toml"
+    "test": "node --experimental-strip-types tests/verify_error_messages.ts && node --experimental-strip-types tests/verify_engines.ts && node --experimental-strip-types tests/verify_preferences.ts && node --experimental-strip-types tests/verify_credential_migration.ts && node --experimental-strip-types tests/verify_provider_selection.ts && node --experimental-strip-types tests/verify_android_window_controls.ts && node --experimental-strip-types tests/verify_local_backup.ts && node --experimental-strip-types tests/verify_json_safe_parser.ts && node --experimental-strip-types tests/verify_streaming.ts && node --experimental-strip-types tests/verify_token_optimizer.ts && node --experimental-strip-types tests/verify_db_batch.ts && node --experimental-strip-types tests/verify_debounce.ts && node --experimental-strip-types tests/verify_curriculum_tree.ts && node --experimental-strip-types tests/verify_lesson_examples.ts && node --experimental-strip-types tests/verify_lesson_images.ts && node --experimental-strip-types tests/verify_lesson_json.ts && node --experimental-strip-types tests/verify_lesson_generation_queue.ts && node --experimental-strip-types tests/verify_quiz_diagram.ts && node --experimental-strip-types tests/verify_quiz.ts && node --experimental-strip-types tests/verify_ai_usage.ts && node --experimental-strip-types tests/verify_plugins.ts && node --experimental-strip-types tests/verify_calendar_dates.ts && node --experimental-strip-types tests/verify_calendar_plan.ts && node --experimental-strip-types tests/verify_calendar_reminders.ts && node --experimental-strip-types tests/verify_rich_content.ts && node --experimental-strip-types tests/verify_tutor_message_order.ts && cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
@@ -45,6 +49,7 @@
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
+    "tauri-plugin-tts-api": "^0.2.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

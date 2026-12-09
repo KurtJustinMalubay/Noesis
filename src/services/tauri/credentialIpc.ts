@@ -4,7 +4,7 @@ export async function getAiCredential(
   key: string
 ): Promise<string | null> {
   if (!isTauri()) {
-    throw new Error("Secure AI credential storage requires the Noesis desktop app.");
+    throw new Error("Secure AI credential storage requires the Noesis app.");
   }
   return invoke<string | null>("get_ai_credential", { key });
 }
@@ -14,7 +14,7 @@ export async function setAiCredential(
   secret: string
 ): Promise<void> {
   if (!isTauri()) {
-    throw new Error("Secure AI credential storage requires the Noesis desktop app.");
+    throw new Error("Secure AI credential storage requires the Noesis app.");
   }
   await invoke("set_ai_credential", { key, secret });
 }

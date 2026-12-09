@@ -10,6 +10,7 @@ import {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { toggleMiniAgendaWindow } from "../services/tauri/calendarIpc";
+import { isAndroidApp } from "../utils/platform";
 import {
   Check,
   ChevronDown,
@@ -549,22 +550,24 @@ export default function StudyCalendarView({
   };
 
   return (
-    <main className="h-full min-h-0 flex-1 overflow-y-auto bg-[var(--color-canvas)] px-4 py-4 text-[var(--color-ink)] sm:px-7 lg:px-9">
+    <main className="study-calendar-view h-full min-h-0 flex-1 overflow-y-auto bg-[var(--color-canvas)] px-4 py-4 text-[var(--color-ink)] sm:px-7 lg:px-9">
       <div className="mx-auto flex min-h-full max-w-[1500px] flex-col">
         <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-serif text-xl font-semibold tracking-tight text-[var(--color-ink)] sm:text-2xl">
             Study calendar
           </h1>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void pinMiniAgenda()}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-              title="Pin or unpin the mini agenda"
-            >
-              <Pin size={15} strokeWidth={1.8} />
-              <span className="hidden sm:inline">Pin mini agenda</span>
-            </button>
+            {!isAndroidApp() && (
+              <button
+                type="button"
+                onClick={() => void pinMiniAgenda()}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
+                title="Pin or unpin the mini agenda"
+              >
+                <Pin size={15} strokeWidth={1.8} />
+                <span className="hidden sm:inline">Pin mini agenda</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => startAdd()}

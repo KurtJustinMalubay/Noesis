@@ -37,6 +37,8 @@ import type { UserPreferences } from "../ai/keyStore";
 import { stripMathMarkup } from "./ui/normalizeMathMarkdown";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 import { ArchivedConceptsDialog } from "./ArchivedConceptsDialog";
+import { toUserErrorMessage } from "../utils/errors";
+import { getMotionDuration } from "../utils/motionProfile";
 
 interface DagCanvasProps {
   nodeKind?: "concept" | "subject";
@@ -199,6 +201,12 @@ export function DagCanvas({
   const panRef = useRef(pan);
   const scaleRef = useRef(scale);
   const cameraTimer = useRef<number | null>(null);
+  const cameraCommitTimer = useRef<number | null>(null);
+  const cameraFrame = useRef<number | null>(null);
+  const pendingCamera = useRef<{
+    pan: { x: number; y: number };
+    scale: number;
+  } | null>(null);
   const layoutTimer = useRef<number | null>(null);
   const invalidTargetTimer = useRef<number | null>(null);
   const nodeDragRef = useRef<NodeDragState | null>(null);
@@ -214,6 +222,22 @@ export function DagCanvas({
     scale: number;
     pan: { x: number; y: number };
   } | null>(null);
+
+  useEffect(() => {
+    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const keepToolbarExpanded = () => {
+      if (mobileViewport.matches) {
+        setIsToolbarExpanded(true);
+        setIsMoreMenuOpen(false);
+      }
+    };
+
+    keepToolbarExpanded();
+    mobileViewport.addEventListener("change", keepToolbarExpanded);
+    return () =>
+      mobileViewport.removeEventListener("change", keepToolbarExpanded);
+  }, []);
+
   const { nodeWidth, nodeHeight, verticalGap } = DEFAULT_LAYOUT_CONFIG;
   useEffect(() => {
     const container = containerRef.current;
@@ -251,16 +275,55 @@ export function DagCanvas({
     nextScale: number
   ) => {
     const dotGrid = dotGridRef.current;
-    if (!dotGrid) return;
+    if (!dotGrid || !showDots) return;
     const gridSize = 24 * nextScale;
-    const dotSize = nextScale * 0.65;
     const offset = (value: number) =>
-      ((value % gridSize) + gridSize) % gridSize - dotSize;
-    if (showDots) {
-      dotGrid.style.backgroundImage = `radial-gradient(circle at ${dotSize}px ${dotSize}px, var(--color-canvas-dot) ${dotSize}px, transparent ${dotSize}px)`;
-    }
+      ((value % gridSize) + gridSize) % gridSize;
     dotGrid.style.backgroundSize = `${gridSize}px ${gridSize}px`;
-    dotGrid.style.backgroundPosition = `${offset(nextPan.x)}px ${offset(nextPan.y)}px`;
+    dotGrid.style.transform = `translate3d(${offset(nextPan.x)}px, ${offset(nextPan.y)}px, 0)`;
+  };
+  const applyCameraToDom = (
+    nextPan: { x: number; y: number },
+    nextScale: number
+  ) => {
+    if (graphTrackRef.current) {
+      graphTrackRef.current.style.transform =
+        `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextScale})`;
+    }
+    updateDotGridCamera(nextPan, nextScale);
+  };
+  const queueCameraDomUpdate = (
+    nextPan: { x: number; y: number },
+    nextScale: number
+  ) => {
+    pendingCamera.current = { pan: nextPan, scale: nextScale };
+    if (cameraFrame.current !== null) return;
+    cameraFrame.current = window.requestAnimationFrame(() => {
+      cameraFrame.current = null;
+      const nextCamera = pendingCamera.current;
+      pendingCamera.current = null;
+      if (nextCamera) {
+        applyCameraToDom(nextCamera.pan, nextCamera.scale);
+      }
+    });
+  };
+  const scheduleCameraStateCommit = () => {
+    if (cameraCommitTimer.current !== null) {
+      window.clearTimeout(cameraCommitTimer.current);
+    }
+    cameraCommitTimer.current = window.setTimeout(() => {
+      cameraCommitTimer.current = null;
+      setPan(panRef.current);
+      setScale(scaleRef.current);
+    }, 120);
+  };
+  const commitCameraState = () => {
+    if (cameraCommitTimer.current !== null) {
+      window.clearTimeout(cameraCommitTimer.current);
+      cameraCommitTimer.current = null;
+    }
+    setPan(panRef.current);
+    setScale(scaleRef.current);
   };
   const displayNodes = useMemo(
     () =>
@@ -371,6 +434,18 @@ export function DagCanvas({
         180) /
         Math.PI +
       90;
+    const hasVisibleNodes = displayNodes.some((node) => {
+      const left = node.pos_x * scale + pan.x;
+      const top = node.pos_y * scale + pan.y;
+      const right = left + nodeWidth * scale;
+      const bottom = top + nodeHeight * scale;
+      return (
+        right > 0 &&
+        left < canvasSize.width &&
+        bottom > 0 &&
+        top < canvasSize.height
+      );
+    });
 
     return {
       width,
@@ -382,11 +457,7 @@ export function DagCanvas({
       mapY,
       bounds,
       direction,
-      isOffscreen:
-        centerScreenX < 0 ||
-        centerScreenX > canvasSize.width ||
-        centerScreenY < 0 ||
-        centerScreenY > canvasSize.height,
+      hasVisibleNodes,
     };
   }, [
     canvasSize.height,
@@ -396,6 +467,8 @@ export function DagCanvas({
     graphIndexes.maxY,
     graphIndexes.minX,
     graphIndexes.minY,
+    nodeHeight,
+    nodeWidth,
     pan.x,
     pan.y,
     scale,
@@ -466,7 +539,7 @@ export function DagCanvas({
   }, [connection?.sourceId, displayNodes, edges]);
 
   const showError = (error: unknown) => {
-    onToast(error instanceof Error ? error.message : String(error));
+    onToast(toUserErrorMessage(error, "Could not complete the canvas action."));
   };
 
   const runCanvasAction = async (action: () => Promise<unknown>) => {
@@ -486,11 +559,12 @@ export function DagCanvas({
     if (cameraTimer.current !== null) {
       window.clearTimeout(cameraTimer.current);
     }
-    setCameraDuration(duration);
+    const motionDuration = getMotionDuration(duration);
+    setCameraDuration(motionDuration);
     cameraTimer.current = window.setTimeout(() => {
       setCameraDuration(null);
       cameraTimer.current = null;
-    }, duration);
+    }, motionDuration);
   };
 
   const stopCameraAnimation = () => {
@@ -557,6 +631,12 @@ export function DagCanvas({
   useEffect(
     () => () => {
       if (cameraTimer.current !== null) window.clearTimeout(cameraTimer.current);
+      if (cameraCommitTimer.current !== null) {
+        window.clearTimeout(cameraCommitTimer.current);
+      }
+      if (cameraFrame.current !== null) {
+        window.cancelAnimationFrame(cameraFrame.current);
+      }
       if (layoutTimer.current !== null) window.clearTimeout(layoutTimer.current);
       if (invalidTargetTimer.current !== null) {
         window.clearTimeout(invalidTargetTimer.current);
@@ -659,7 +739,7 @@ export function DagCanvas({
       );
       const nextScale = Math.min(
         1.6,
-        Math.max(0.35, Number((pinch.scale * (distance / pinch.distance)).toFixed(3)))
+        Math.max(0.35, pinch.scale * (distance / pinch.distance))
       );
       const ratio = nextScale / pinch.scale;
       const nextPan = {
@@ -668,11 +748,7 @@ export function DagCanvas({
       };
       panRef.current = nextPan;
       scaleRef.current = nextScale;
-      if (graphTrackRef.current) {
-        graphTrackRef.current.style.transform =
-          `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextScale})`;
-      }
-      updateDotGridCamera(nextPan, nextScale);
+      queueCameraDomUpdate(nextPan, nextScale);
       return;
     }
     if (!isDragging) return;
@@ -681,11 +757,7 @@ export function DagCanvas({
       y: e.clientY - dragOrigin.current.y,
     };
     panRef.current = nextPan;
-    if (graphTrackRef.current) {
-      graphTrackRef.current.style.transform =
-        `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${scaleRef.current})`;
-    }
-    updateDotGridCamera(nextPan, scaleRef.current);
+    queueCameraDomUpdate(nextPan, scaleRef.current);
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -696,8 +768,7 @@ export function DagCanvas({
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
-        setPan(panRef.current);
-        setScale(scaleRef.current);
+        commitCameraState();
         if (activeTouchPointersRef.current.size === 1) {
           const [remaining] = Array.from(activeTouchPointersRef.current.values());
           dragOrigin.current = {
@@ -724,7 +795,7 @@ export function DagCanvas({
       setSelectedEdge(null);
       onDeselectNode?.();
     }
-    setPan(panRef.current);
+    commitCameraState();
     setIsDragging(false);
   };
 
@@ -743,20 +814,22 @@ export function DagCanvas({
         y: panRef.current.y - e.deltaY,
       };
       panRef.current = nextPan;
-      setPan(nextPan);
-      updateDotGridCamera(nextPan, scaleRef.current);
+      queueCameraDomUpdate(nextPan, scaleRef.current);
+      scheduleCameraStateCommit();
       return;
     }
-    animateCamera(e.ctrlKey ? 0 : 120);
+    stopCameraAnimation();
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const rawScale = e.ctrlKey
-      ? scaleRef.current * Math.exp(-e.deltaY * 0.008)
-      : scaleRef.current + (e.deltaY < 0 ? 0.08 : -0.08);
-    const nextScale = Math.min(
-      1.6,
-      Math.max(0.35, Number(rawScale.toFixed(3)))
-    );
+    const wheelDelta =
+      e.deltaY *
+      (e.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? rect.height
+          : 1);
+    const rawScale = scaleRef.current * Math.exp(-wheelDelta * 0.0015);
+    const nextScale = Math.min(1.6, Math.max(0.35, rawScale));
     const ratio = nextScale / scaleRef.current;
     const cursorX = e.clientX - rect.left;
     const cursorY = e.clientY - rect.top;
@@ -766,8 +839,8 @@ export function DagCanvas({
     };
     panRef.current = nextPan;
     scaleRef.current = nextScale;
-    setScale(nextScale);
-    setPan(nextPan);
+    queueCameraDomUpdate(nextPan, nextScale);
+    scheduleCameraStateCommit();
   };
 
   const screenToWorld = (clientX: number, clientY: number) => {
@@ -1255,7 +1328,6 @@ export function DagCanvas({
   };
 
   const layerStep = nodeHeight + verticalGap;
-  const dotSize = scale * 0.65;
   return (
     <div
       ref={containerRef}
@@ -1277,19 +1349,23 @@ export function DagCanvas({
       <div
         ref={dotGridRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute"
         style={
           showDots
             ? {
-                backgroundImage: `radial-gradient(circle at ${dotSize}px ${dotSize}px, var(--color-canvas-dot) ${dotSize}px, transparent ${dotSize}px)`,
+                backgroundImage:
+                  "radial-gradient(circle at 0 0, var(--color-canvas-dot) 0.65px, transparent 0.65px)",
                 backgroundSize: `${24 * scale}px ${24 * scale}px`,
-                backgroundPosition: `${
-                  ((pan.x % (24 * scale)) + 24 * scale) % (24 * scale) - dotSize
-                }px ${
-                  ((pan.y % (24 * scale)) + 24 * scale) % (24 * scale) - dotSize
-                }px`,
+                backgroundPosition: "0 0",
+                inset: "-40px",
+                transform: `translate3d(${
+                  ((pan.x % (24 * scale)) + 24 * scale) % (24 * scale)
+                }px, ${
+                  ((pan.y % (24 * scale)) + 24 * scale) % (24 * scale)
+                }px, 0)`,
+                willChange: "transform",
               }
-            : undefined
+            : { display: "none" }
         }
       />
       <div
@@ -1297,9 +1373,10 @@ export function DagCanvas({
         style={{
           transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
           transformOrigin: "0 0",
+          willChange: isDragging || pinchRef.current ? "transform" : "auto",
           transition:
             cameraDuration !== null && !isDragging
-              ? `transform ${cameraDuration}ms var(--ease-spring)`
+            ? `transform ${cameraDuration}ms var(--ease-spring)`
               : "none",
         }}
         className="pointer-events-none absolute left-0 top-0"
@@ -1780,7 +1857,7 @@ export function DagCanvas({
                 aria-label={`${node.title} prerequisite input`}
                 title="Prerequisite input"
                 onPointerDown={(e) => e.stopPropagation()}
-                className={`pointer-events-auto absolute -top-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition ${
+                className={`canvas-connection-port pointer-events-auto absolute -top-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition ${
                   hasInvalidInputConnection || invalidTargetId === node.id
                     ? "bg-red-500 ring-4 ring-red-200"
                     : hasInputConnection
@@ -1800,7 +1877,7 @@ export function DagCanvas({
                 onPointerMove={handleOutputPointerMove}
                 onPointerUp={handleOutputPointerUp}
                 onPointerCancel={handleOutputPointerCancel}
-                className={`touch-none pointer-events-auto absolute -bottom-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition hover:scale-150 ${
+                className={`canvas-connection-port touch-none pointer-events-auto absolute -bottom-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition hover:scale-150 ${
                   isMastered
                     ? "bg-[var(--color-success)]"
                     : isInProgress
@@ -1912,7 +1989,7 @@ export function DagCanvas({
           data-canvas-popover
           onSubmit={(e) => void handleEditorSubmit(e)}
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute z-40 w-[320px] rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-[var(--color-ink)] shadow-2xl"
+          className="absolute z-40 max-h-[calc(100%_-_5rem)] w-[320px] max-w-[calc(100%_-_2rem)] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-[var(--color-ink)] shadow-2xl"
           style={{ left: editor.left, top: editor.top }}
         >
           <div className="mb-3 flex items-center justify-between">
@@ -2121,6 +2198,7 @@ export function DagCanvas({
 
       <div
         data-canvas-toolbar
+        data-canvas-main-toolbar
         className={`absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-2rem)] items-center transition-all duration-200 ease-out motion-reduce:transition-none ${
           isToolbarExpanded
             ? "flex-wrap gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"
@@ -2134,6 +2212,7 @@ export function DagCanvas({
         <div
           aria-hidden={!isToolbarExpanded}
           inert={!isToolbarExpanded}
+          data-canvas-primary-controls
           className={`flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
             isToolbarExpanded
               ? "max-w-[1000px] translate-x-0 opacity-100"
@@ -2144,7 +2223,10 @@ export function DagCanvas({
           className="flex items-center gap-1 rounded-lg bg-[var(--color-panel-subtle)] p-0.5"
         >
           {showHistoryControls && (
-            <>
+            <div
+              data-canvas-history-controls
+              className="flex items-center gap-1"
+            >
               <button
                 type="button"
                 disabled={!canUndo}
@@ -2166,7 +2248,7 @@ export function DagCanvas({
                 <Redo2 className="h-4 w-4" />
               </button>
               <div className="mx-1 h-4 w-px bg-[var(--color-border)]" />
-            </>
+            </div>
           )}
           <button
             type="button"
@@ -2214,38 +2296,42 @@ export function DagCanvas({
             aria-label="Fit graph to screen"
           >
             <Compass className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            Fit to screen
+            <span data-canvas-fit-label>Fit to screen</span>
           </button>
         </div>
-        <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
         <div
-          className="flex items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-0.5"
+          data-canvas-layout-controls
+          className="flex items-center gap-1"
         >
-          <button
-            type="button"
-            onClick={() => void runCanvasAction(() => onSetLayoutMode("auto"))}
-            className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition ${
-              layoutMode === "auto"
-                ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-            }`}
-          >
-            Auto-Layout
-          </button>
-          <button
-            type="button"
-            onClick={() => void runCanvasAction(() => onSetLayoutMode("free"))}
-            className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition ${
-              layoutMode === "free"
-                ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-            }`}
-          >
-            Free Place
-          </button>
+          <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
+          <div className="flex items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-0.5">
+            <button
+              type="button"
+              onClick={() => void runCanvasAction(() => onSetLayoutMode("auto"))}
+              className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition ${
+                layoutMode === "auto"
+                  ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
+                  : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              }`}
+            >
+              Auto-Layout
+            </button>
+            <button
+              type="button"
+              onClick={() => void runCanvasAction(() => onSetLayoutMode("free"))}
+              className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition ${
+                layoutMode === "free"
+                  ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
+                  : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              }`}
+            >
+              Free Place
+            </button>
+          </div>
+          <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
         </div>
-        <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
         <div
+          data-canvas-add-controls
           className="flex items-center gap-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-0.5"
         >
           <button
@@ -2279,6 +2365,90 @@ export function DagCanvas({
               role="menu"
               className="absolute bottom-full left-0 mb-2 flex min-w-48 flex-col gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 text-[var(--color-ink)] shadow-xl"
             >
+              {showHistoryControls && (
+                <div
+                  role="group"
+                  aria-label="History"
+                  data-canvas-mobile-history
+                  className="hidden"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!canUndo}
+                    onClick={() => {
+                      setIsMoreMenuOpen(false);
+                      void runCanvasAction(onUndo);
+                    }}
+                    className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!canRedo}
+                    onClick={() => {
+                      setIsMoreMenuOpen(false);
+                      void runCanvasAction(onRedo);
+                    }}
+                    className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Redo
+                  </button>
+                </div>
+              )}
+              <div
+                role="group"
+                aria-label="Layout and editing"
+                data-canvas-mobile-layout
+                className="hidden"
+              >
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={layoutMode === "auto"}
+                  onClick={() => {
+                    setIsMoreMenuOpen(false);
+                    void runCanvasAction(() => onSetLayoutMode("auto"));
+                  }}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] ${
+                    layoutMode === "auto"
+                      ? "bg-[var(--color-panel-subtle)] font-semibold"
+                      : ""
+                  }`}
+                >
+                  Auto-Layout
+                </button>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={layoutMode === "free"}
+                  onClick={() => {
+                    setIsMoreMenuOpen(false);
+                    void runCanvasAction(() => onSetLayoutMode("free"));
+                  }}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] ${
+                    layoutMode === "free"
+                      ? "bg-[var(--color-panel-subtle)] font-semibold"
+                      : ""
+                  }`}
+                >
+                  Free Place
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMoreMenuOpen(false);
+                    const rect = containerRef.current?.getBoundingClientRect();
+                    openAddEditor((rect?.width ?? 900) / 2 - 150, 70);
+                  }}
+                  className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
+                >
+                  Add Node
+                </button>
+              </div>
               {layoutMode === "free" && (
                 <>
                   <button
@@ -2327,6 +2497,7 @@ export function DagCanvas({
           )}
         </div>
         <button
+          data-canvas-toolbar-toggle
           type="button"
           onClick={() => setIsToolbarExpanded((expanded) => !expanded)}
           className="group/canvas-toolbar flex min-h-9 min-w-9 items-center justify-center rounded-lg text-[var(--color-muted)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] focus-visible:outline motion-reduce:transition-none"
@@ -2343,13 +2514,16 @@ export function DagCanvas({
           )}
         </button>
       </div>
-      <div className="absolute right-4 top-4 z-20 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[10px] text-[var(--color-muted)] shadow-sm">
+      <div
+        data-canvas-hint
+        className="absolute right-4 top-4 z-20 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[10px] text-[var(--color-muted)] shadow-sm"
+      >
         <span className="inline-flex items-center gap-1">
           <Link2 className="h-3 w-3" />
           Hover to trace lineage
         </span>
       </div>
-      {minimap?.isOffscreen && (
+      {minimap && !minimap.hasVisibleNodes && (
         <div
           data-canvas-toolbar
           className="absolute right-4 top-14 z-30 w-[172px] rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-2 shadow-[var(--shadow-popover)] backdrop-blur"

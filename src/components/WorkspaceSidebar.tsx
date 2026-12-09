@@ -45,6 +45,7 @@ import type { TutorThread } from "../db/repositories/tutorRepo";
 
 interface WorkspaceSidebarProps {
   collapsed: boolean;
+  mobileOpen: boolean;
   isLockedView: boolean;
   isExcalidrawActive: boolean;
   onExcalidrawSidebarSlotChange: (element: HTMLDivElement | null) => void;
@@ -116,6 +117,7 @@ const RECENT_COMPACT_COUNT = 5;
 
 export function WorkspaceSidebar({
   collapsed,
+  mobileOpen,
   isLockedView,
   isExcalidrawActive,
   onExcalidrawSidebarSlotChange,
@@ -198,6 +200,7 @@ export function WorkspaceSidebar({
   const [query, setQuery] = useState("");
   const [curriculumQuery, setCurriculumQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const sidebarRef = useRef<HTMLElement | null>(null);
   const [showArchivedWorkspaces, setShowArchivedWorkspaces] = useState(false);
   const [showArchivedCurriculumTrees, setShowArchivedCurriculumTrees] =
     useState(false);
@@ -213,6 +216,52 @@ export function WorkspaceSidebar({
     useState(false);
   const [isDeletingCurriculumTree, setIsDeletingCurriculumTree] =
     useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const sidebar = sidebarRef.current;
+    if (!sidebar) return;
+    sidebar
+      .querySelector<HTMLButtonElement>('[aria-label="Close navigation menu"]')
+      ?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(
+        sidebar.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(
+        (element) =>
+          element.getClientRects().length > 0 &&
+          element.getAttribute("aria-hidden") !== "true"
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const activeElement = document.activeElement;
+      if (
+        event.shiftKey &&
+        (activeElement === first || !sidebar.contains(activeElement))
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (activeElement === last || !sidebar.contains(activeElement))
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    sidebar.addEventListener("keydown", handleKeyDown);
+    return () => sidebar.removeEventListener("keydown", handleKeyDown);
+  }, [mobileOpen]);
   const [confirmationTarget, setConfirmationTarget] = useState<{
     workspace: Workspace;
     summary: WorkspaceDeletionSummary;
@@ -477,7 +526,7 @@ export function WorkspaceSidebar({
           disabled={updatingPinnedThreadId !== null}
           title={isPinned ? "Unpin chat" : "Pin chat"}
           aria-label={`${isPinned ? "Unpin" : "Pin"} chat ${thread.title}`}
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-md transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+          className={`mobile-action-control grid h-7 w-7 shrink-0 place-items-center rounded-md transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
             isPinned
               ? "text-[var(--color-accent)]"
               : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
@@ -619,6 +668,11 @@ export function WorkspaceSidebar({
   return (
     <>
     <aside
+      id="app-sidebar-navigation"
+      ref={sidebarRef}
+      role={mobileOpen ? "dialog" : undefined}
+      aria-modal={mobileOpen || undefined}
+      aria-label={mobileOpen ? "Navigation menu" : "App sidebar"}
       data-collapsed={collapsed}
       data-locked-view={isLockedView}
       className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-sidebar)] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
@@ -673,8 +727,10 @@ export function WorkspaceSidebar({
                 ? "pointer-events-none translate-x-2 opacity-0"
                 : "translate-x-0 opacity-100"
             }`}
-            title="Collapse sidebar (Ctrl+\\)"
-            aria-label="Collapse sidebar"
+            title={
+              mobileOpen ? "Close navigation menu" : "Collapse sidebar (Ctrl+\\)"
+            }
+            aria-label={mobileOpen ? "Close navigation menu" : "Collapse sidebar"}
             tabIndex={collapsed ? -1 : 0}
             aria-hidden={collapsed}
           >
@@ -765,72 +821,82 @@ export function WorkspaceSidebar({
             </button>
           </div>
         )}
-        <div
-          aria-hidden="true"
-          className={`my-1.5 border-t border-[var(--color-border)] ${
-            collapsed ? "mx-2" : "mx-3"
-          }`}
-        />
-        <nav
-          aria-label="Main navigation"
-          className="shrink-0 space-y-1 px-2 py-1"
-        >
-          <SidebarAction
-            collapsed={collapsed}
-            icon={LayoutDashboard}
-            label="Dashboard"
-            guide="dashboard-tab"
-            active={currentView === "dashboard"}
-            ariaPressed={currentView === "dashboard"}
-            onClick={() => onNavigate("dashboard")}
-          />
-          {studyCalendarEnabled && (
-            <SidebarAction
-              collapsed={collapsed}
-              icon={CalendarDays}
-              label="Calendar"
-              guide="calendar-tab"
-              active={currentView === "calendar"}
-              ariaPressed={currentView === "calendar"}
-              onClick={() => onNavigate("calendar")}
+        {(!mobileOpen || excalidrawEnabled) && (
+          <>
+            <div
+              aria-hidden="true"
+              className={`my-1.5 border-t border-[var(--color-border)] ${
+                collapsed ? "mx-2" : "mx-3"
+              }`}
             />
-          )}
-          <SidebarAction
-            collapsed={collapsed}
-            icon={GitBranch}
-            label="Curriculum"
-            guide="curriculum-tab"
-            active={currentView === "curriculum"}
-            ariaPressed={currentView === "curriculum"}
-            onClick={() => onNavigate("curriculum")}
-          />
-          <SidebarAction
-            collapsed={collapsed}
-            icon={Network}
-            label="Study Space"
-            guide="workspace-tab"
-            active={currentView === "graph"}
-            ariaPressed={currentView === "graph"}
-            onClick={() => onNavigate("graph")}
-          />
-          {excalidrawEnabled && (
-            <SidebarAction
-              collapsed={collapsed}
-              icon={ExcalidrawIcon}
-              label="Excalidraw"
-              guide="excalidraw-tab"
-              active={currentView === "excalidraw"}
-              ariaPressed={currentView === "excalidraw"}
-              onClick={() => onNavigate("excalidraw")}
+            <nav
+              aria-label="Main navigation"
+              className="shrink-0 space-y-1 px-2 py-1"
+            >
+              {!mobileOpen && (
+                <SidebarAction
+                  collapsed={collapsed}
+                  icon={LayoutDashboard}
+                  label="Dashboard"
+                  guide="dashboard-tab"
+                  active={currentView === "dashboard"}
+                  ariaPressed={currentView === "dashboard"}
+                  onClick={() => onNavigate("dashboard")}
+                />
+              )}
+              {studyCalendarEnabled && !mobileOpen && (
+                <SidebarAction
+                  collapsed={collapsed}
+                  icon={CalendarDays}
+                  label="Calendar"
+                  guide="calendar-tab"
+                  active={currentView === "calendar"}
+                  ariaPressed={currentView === "calendar"}
+                  onClick={() => onNavigate("calendar")}
+                />
+              )}
+              {!mobileOpen && (
+                <SidebarAction
+                  collapsed={collapsed}
+                  icon={GitBranch}
+                  label="Curriculum"
+                  guide="curriculum-tab"
+                  active={currentView === "curriculum"}
+                  ariaPressed={currentView === "curriculum"}
+                  onClick={() => onNavigate("curriculum")}
+                />
+              )}
+              {!mobileOpen && (
+                <SidebarAction
+                  collapsed={collapsed}
+                  icon={Network}
+                  label="Study Space"
+                  guide="workspace-tab"
+                  active={currentView === "graph"}
+                  ariaPressed={currentView === "graph"}
+                  onClick={() => onNavigate("graph")}
+                />
+              )}
+              {excalidrawEnabled && (
+                <SidebarAction
+                  collapsed={collapsed}
+                  icon={ExcalidrawIcon}
+                  label="Excalidraw"
+                  guide="excalidraw-tab"
+                  active={currentView === "excalidraw"}
+                  ariaPressed={currentView === "excalidraw"}
+                  onClick={() => onNavigate("excalidraw")}
+                />
+              )}
+            </nav>
+            <div
+              aria-hidden="true"
+              className={`my-1.5 border-t border-[var(--color-border)] ${
+                collapsed ? "mx-2" : "mx-3"
+              }`}
             />
-          )}
-        </nav>
-        <div
-          aria-hidden="true"
-          className={`my-1.5 border-t border-[var(--color-border)] ${
-            collapsed ? "mx-2" : "mx-3"
-          }`}
-        />
+          </>
+        )}
         {!isDashboardActive && !collapsed && (
           <div
             className="mx-2 mb-1 flex h-7 items-center gap-2 px-2.5 text-[var(--color-muted)]"
@@ -1172,7 +1238,7 @@ export function WorkspaceSidebar({
                             }
                             title={isPinned ? "Unpin map" : "Pin map"}
                             aria-label={`${isPinned ? "Unpin" : "Pin"} ${tree.title}`}
-                            className={`rounded p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+                            className={`mobile-action-control rounded p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
                               isPinned
                                 ? "text-[var(--color-accent)]"
                                 : "text-[var(--color-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
@@ -1193,7 +1259,7 @@ export function WorkspaceSidebar({
                             }}
                             title="Edit curriculum map"
                             aria-label={`Edit ${tree.title}`}
-                            className="rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
+                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -1202,7 +1268,7 @@ export function WorkspaceSidebar({
                             onClick={() => setCurriculumTreeToArchive(tree)}
                             title="Archive curriculum map"
                             aria-label={`Archive ${tree.title}`}
-                            className="rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
+                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Archive className="h-3.5 w-3.5" />
                           </button>
@@ -1476,7 +1542,7 @@ export function WorkspaceSidebar({
                               onClick={() =>
                                 void toggleWorkspacePin(workspace, !isPinned)
                               }
-                              className={`rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+                              className={`mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
                                 isPinned
                                   ? "opacity-100 text-[var(--color-accent)]"
                                   : ""
@@ -1501,7 +1567,7 @@ export function WorkspaceSidebar({
                                   "archive"
                                 )
                               }
-                              className="rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
+                              className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
                               title="Archive study space"
                               aria-label={`Archive ${workspace.title}`}
                             >

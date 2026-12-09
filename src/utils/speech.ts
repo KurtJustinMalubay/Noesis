@@ -1,9 +1,18 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  onSpeechEvent,
+  speak as speakNative,
+  stop as stopNative,
+  type SpeechEvent,
+  type SpeechEventType,
+} from "tauri-plugin-tts-api";
 import { loadUserPreferences } from "../ai/keyStore";
 import { usePluginStore } from "../plugins/pluginStore";
 import { KOKORO_TTS_PLUGIN_ID } from "../plugins/registry";
 import { speakWithKokoro, stopKokoroSpeech } from "../services/tauri/kokoroIpc";
+import { isAndroidApp } from "./platform";
+import { splitNativeSpeechText } from "./speechText.ts";
 
 let speechGeneration = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -21,6 +30,28 @@ let activeKokoroWordHandler: {
   callback: (progress: SpeakWordProgress) => void;
 } | null = null;
 let kokoroWordListenerReady: Promise<void> | null = null;
+let nativeTtsListenersReady: Promise<void> | null = null;
+
+interface NativeSpeechSession {
+  generation: number;
+  callbacks: SpeakCallbacks;
+  chunks: string[];
+  chunkIndex: number;
+  utteranceId: string | null;
+  started: boolean;
+  pendingEvents: Array<{ type: SpeechEventType; event: SpeechEvent }>;
+}
+
+let activeNativeSpeech: NativeSpeechSession | null = null;
+
+const NATIVE_TTS_EVENT_TYPES: SpeechEventType[] = [
+  "speech:start",
+  "speech:finish",
+  "speech:cancel",
+  "speech:error",
+  "speech:interrupted",
+  "speech:backgroundPause",
+];
 
 function ensureKokoroWordListener(): Promise<void> {
   if (!kokoroWordListenerReady) {
@@ -208,6 +239,7 @@ export function splitMarkdownIntoSpeechSections(
 export function stopSpeaking(): void {
   speechGeneration += 1;
   activeKokoroWordHandler = null;
+  activeNativeSpeech = null;
   if (pendingSpeakTimer !== null) {
     window.clearTimeout(pendingSpeakTimer);
     pendingSpeakTimer = null;
@@ -221,9 +253,14 @@ export function stopSpeaking(): void {
   ) {
     window.speechSynthesis.cancel();
   }
-  if (isTauri()) {
+  if (isTauri() && !isAndroidApp()) {
     void stopKokoroSpeech().catch(() => {
       // Ignore if backend command is unavailable
+    });
+  }
+  if (isTauri() && isAndroidApp()) {
+    void stopNative().catch((error: unknown) => {
+      console.error("Could not stop Android text-to-speech.", error);
     });
   }
 }
@@ -237,9 +274,197 @@ export interface SpeakCallbacks {
   pitch?: number;
 }
 
+function finishNativeSpeech(
+  session: NativeSpeechSession,
+  event: SpeechEvent
+): void {
+  if (activeNativeSpeech !== session) return;
+  activeNativeSpeech = null;
+  if (event.error) {
+    session.callbacks.onError?.(event.error);
+  } else {
+    session.callbacks.onEnd?.();
+  }
+}
+
+function dispatchNativeSpeechEvent(
+  type: SpeechEventType,
+  event: SpeechEvent
+): void {
+  const session = activeNativeSpeech;
+  if (!session || session.generation !== speechGeneration) return;
+
+  if (type === "speech:interrupted" || type === "speech:backgroundPause") {
+    if (event.id && session.utteranceId && event.id !== session.utteranceId) {
+      return;
+    }
+    finishNativeSpeech(session, event);
+    return;
+  }
+
+  if (!event.id) return;
+  if (!session.utteranceId) {
+    session.pendingEvents.push({ type, event });
+    return;
+  }
+  if (event.id !== session.utteranceId) return;
+
+  if (type === "speech:start") {
+    if (!session.started) {
+      session.started = true;
+      session.callbacks.onStart?.();
+    }
+  } else if (type === "speech:error") {
+    finishNativeSpeech(session, {
+      ...event,
+      error: event.error || "Could not play voice audio.",
+    });
+  } else if (
+    type === "speech:finish" &&
+    session.chunkIndex < session.chunks.length - 1
+  ) {
+    session.chunkIndex += 1;
+    session.utteranceId = null;
+    session.pendingEvents = [];
+    void startNativeSpeechChunk(session).catch((error: unknown) =>
+      handleNativeSpeechFailure(session, error)
+    );
+  } else if (
+    type === "speech:finish" ||
+    type === "speech:cancel"
+  ) {
+    finishNativeSpeech(session, event);
+  }
+}
+
+function ensureNativeTtsListeners(): Promise<void> {
+  if (!nativeTtsListenersReady) {
+    nativeTtsListenersReady = Promise.all(
+      NATIVE_TTS_EVENT_TYPES.map((type) =>
+        onSpeechEvent(type, (event) => dispatchNativeSpeechEvent(type, event))
+      )
+    )
+      .then(() => {})
+      .catch((error: unknown) => {
+        nativeTtsListenersReady = null;
+        throw error;
+      });
+  }
+  return nativeTtsListenersReady;
+}
+
+async function startNativeSpeechChunk(
+  session: NativeSpeechSession
+): Promise<void> {
+  if (
+    activeNativeSpeech !== session ||
+    session.generation !== speechGeneration
+  ) {
+    return;
+  }
+
+  const language =
+    typeof navigator !== "undefined" ? navigator.language : undefined;
+  const response = await speakNative({
+    text: session.chunks[session.chunkIndex],
+    ...(language ? { language } : {}),
+    rate: session.callbacks.rate,
+    pitch: session.callbacks.pitch,
+    queueMode: "flush",
+  });
+  if (activeNativeSpeech !== session) return;
+  if (!response.success || !response.utteranceId) {
+    throw new Error("The Android speech engine did not accept the utterance.");
+  }
+
+  session.utteranceId = response.utteranceId;
+  const pendingEvents = session.pendingEvents.splice(0);
+  for (const pending of pendingEvents) {
+    if (pending.event.id === session.utteranceId) {
+      dispatchNativeSpeechEvent(pending.type, pending.event);
+    }
+  }
+  if (activeNativeSpeech === session && !session.started) {
+    session.started = true;
+    session.callbacks.onStart?.();
+  }
+}
+
+function handleNativeSpeechFailure(
+  session: NativeSpeechSession,
+  error: unknown
+): void {
+  if (activeNativeSpeech !== session) return;
+  activeNativeSpeech = null;
+  if (session.started) {
+    session.callbacks.onError?.(
+      error instanceof Error ? error.message : "Could not play voice audio."
+    );
+    return;
+  }
+  console.error(
+    "Android native text-to-speech failed; trying browser speech.",
+    error
+  );
+  speakWithWebSpeech(session.chunks.join(""), session.callbacks);
+}
+
+function speakWithAndroidTts(
+  text: string,
+  callbacks: SpeakCallbacks
+): boolean {
+  speechGeneration += 1;
+  const generation = speechGeneration;
+  activeKokoroWordHandler = null;
+  activeUtterance = null;
+  if (pendingSpeakTimer !== null) {
+    window.clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+  }
+  if (
+    typeof window !== "undefined" &&
+    "speechSynthesis" in window &&
+    (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+  ) {
+    window.speechSynthesis.cancel();
+  }
+
+  const session: NativeSpeechSession = {
+    generation,
+    callbacks,
+    chunks: splitNativeSpeechText(text),
+    chunkIndex: 0,
+    utteranceId: null,
+    started: false,
+    pendingEvents: [],
+  };
+  activeNativeSpeech = session;
+
+  void ensureNativeTtsListeners()
+    .then(() => startNativeSpeechChunk(session))
+    .catch((error: unknown) => handleNativeSpeechFailure(session, error));
+
+  return true;
+}
+
 export function speakText(
   rawText: string,
   callbacks: SpeakCallbacks = {}
+): boolean {
+  const cleaned = stripMarkdownForSpeech(rawText);
+  if (!cleaned) {
+    callbacks.onEnd?.();
+    return false;
+  }
+  if (isTauri() && isAndroidApp()) {
+    return speakWithAndroidTts(cleaned, callbacks);
+  }
+  return speakWithWebSpeech(cleaned, callbacks);
+}
+
+function speakWithWebSpeech(
+  cleaned: string,
+  callbacks: SpeakCallbacks
 ): boolean {
   const hasWebSpeech =
     typeof window !== "undefined" &&
@@ -247,12 +472,6 @@ export function speakText(
     typeof SpeechSynthesisUtterance !== "undefined";
   if (!hasWebSpeech) {
     callbacks.onError?.("Text-to-speech is not available on this device.");
-    return false;
-  }
-
-  const cleaned = stripMarkdownForSpeech(rawText);
-  if (!cleaned) {
-    callbacks.onEnd?.();
     return false;
   }
 
@@ -338,7 +557,7 @@ export function speakWithAppVoice(
     .getState()
     .enabledPluginIds.includes(KOKORO_TTS_PLUGIN_ID);
 
-  if (!kokoroEnabled || !isTauri()) {
+  if (!kokoroEnabled || !isTauri() || isAndroidApp()) {
     return speakText(rawText, {
       ...callbacks,
       rate: prefs.webSpeechRate,

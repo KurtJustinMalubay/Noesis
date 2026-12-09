@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  getMotionDuration,
+  shouldReduceMotion,
+} from "../utils/motionProfile";
 
 const DEFAULT_EXIT_DURATION = 160;
 
@@ -25,15 +29,12 @@ export function useDelayedUnmount(
     } else {
       setVisible(false);
       if (mounted) {
-        const reducedMotion =
-          window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
-          false;
-        if (reducedMotion) {
+        if (shouldReduceMotion()) {
           setMounted(false);
         } else {
           timeout = window.setTimeout(
             () => setMounted(false),
-            exitDuration
+            getMotionDuration(exitDuration)
           );
         }
       }
@@ -66,7 +67,12 @@ export function AnimatedPresence({
   onBackdropClick,
   children,
 }: AnimatedPresenceProps) {
-  const { mounted, visible } = useDelayedUnmount(present, exitDuration);
+  const defaultExitDuration =
+    motion === "side-panel" ? 220 : DEFAULT_EXIT_DURATION;
+  const { mounted, visible } = useDelayedUnmount(
+    present,
+    exitDuration ?? defaultExitDuration
+  );
   const retainedChildren = useRef(children);
 
   useEffect(() => {

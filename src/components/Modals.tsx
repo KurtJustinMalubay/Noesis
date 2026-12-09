@@ -9,6 +9,7 @@ import { CompletionPromptModal } from "./modals/CompletionPromptModal";
 import { DocumentVaultModal } from "./modals/DocumentVaultModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { QuickProfileModal } from "./modals/QuickProfileModal";
+import { QuickSetupModal } from "./modals/QuickSetupModal";
 import { PrivacyNoticeModal } from "./PrivacyNoticeModal";
 import type { ActiveModal } from "../store/useNoesisStore";
 import type { CurriculumTree, Workspace } from "../types/domain";
@@ -37,6 +38,8 @@ import type { QuizBatchProgress } from "../ai/quizService";
 
 interface ModalsProps {
   activeModal: ActiveModal;
+  isQuickSetupRequired: boolean;
+  onQuickSetupComplete: () => void;
   activeWorkspaceId: string | null;
   selectedNodeId: string | null;
   initialWorkspacePrompt?: string;
@@ -120,11 +123,16 @@ interface ModalsProps {
     section: "canvas" | "ai";
     requestId: number;
   } | null;
+  onRegisterMobileBackHandler: (
+    handler: (() => boolean) | null
+  ) => void;
   settingsCloseRequest: number;
 }
 
 export function Modals({
   activeModal,
+  isQuickSetupRequired,
+  onQuickSetupComplete,
   activeWorkspaceId,
   selectedNodeId,
   initialWorkspacePrompt,
@@ -183,6 +191,7 @@ export function Modals({
   onRestoreConcept,
   onDeleteConcept,
   settingsGuideRequest,
+  onRegisterMobileBackHandler,
   settingsCloseRequest,
 }: ModalsProps) {
   const [backdropSettingsCloseRequest, setBackdropSettingsCloseRequest] =
@@ -191,6 +200,7 @@ export function Modals({
   const handleBackdropClick = () => {
     if (activeModal === "new_workspace" && isGeneratingCurriculum) return;
     if (activeModal === "privacy") return;
+    if (activeModal === "quick_setup" && isQuickSetupRequired) return;
     if (activeModal === "settings") {
       setBackdropSettingsCloseRequest((count) => count + 1);
       return;
@@ -209,7 +219,11 @@ export function Modals({
         motion="modal"
         exitDuration={170}
         onBackdropClick={handleBackdropClick}
-        className="motion-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#253641]/25 p-4 backdrop-blur-[3px]"
+        className={`motion-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#253641]/25 p-4 ${
+          activeModal === "settings" || activeModal === "quick_setup"
+            ? "settings-modal-overlay"
+            : ""
+        }`}
       >
         {activeModal === "new_workspace" && (
           <NewWorkspaceModal
@@ -260,15 +274,23 @@ export function Modals({
           />
         )}
         {activeModal === "settings" && (
-          <SettingsModal
-            onToast={onToast}
-            onClose={onClose}
-            onQuizCacheCleared={onQuizCacheCleared}
-            onOpenArchive={onOpenArchive}
-            onOpenGuide={onOpenGuide}
-            guideSectionRequest={settingsGuideRequest}
-            closeRequest={settingsCloseRequest + backdropSettingsCloseRequest}
-          />
+          <AppErrorBoundary
+            title="Settings couldn't be displayed"
+            description="Settings stopped unexpectedly. Close it and try again; the rest of Noesis remains available."
+            theme={theme}
+            onExit={onClose}
+          >
+            <SettingsModal
+              onToast={onToast}
+              onClose={onClose}
+              onQuizCacheCleared={onQuizCacheCleared}
+              onOpenArchive={onOpenArchive}
+              onOpenGuide={onOpenGuide}
+              guideSectionRequest={settingsGuideRequest}
+              onRegisterMobileBackHandler={onRegisterMobileBackHandler}
+              closeRequest={settingsCloseRequest + backdropSettingsCloseRequest}
+            />
+          </AppErrorBoundary>
         )}
         {activeModal === "archive" && (
           <UnifiedArchiveModal
@@ -287,6 +309,14 @@ export function Modals({
         )}
         {activeModal === "profile" && (
           <QuickProfileModal onClose={onClose} onToast={onToast} />
+        )}
+        {activeModal === "quick_setup" && (
+          <QuickSetupModal
+            isRequired={isQuickSetupRequired}
+            onClose={onClose}
+            onComplete={onQuickSetupComplete}
+            onToast={onToast}
+          />
         )}
         {activeModal === "privacy" && (
           <PrivacyNoticeModal onClose={onClose} onToast={onToast} />

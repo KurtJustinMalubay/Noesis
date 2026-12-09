@@ -1,6 +1,4 @@
 import { readFile } from "@tauri-apps/plugin-fs";
-import * as pdfjsLib from "pdfjs-dist";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { chunkDocumentText, computeSha256Hex } from "./chunker";
 import {
   associateDocumentWithWorkspace,
@@ -8,8 +6,6 @@ import {
   saveDocumentWithChunks,
   type StoredDocument,
 } from "../db/repositories/documentRepo";
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export interface IngestResult {
   document: StoredDocument;
@@ -22,6 +18,12 @@ async function extractPdfText(bytes: Uint8Array): Promise<{
   text: string;
   pageCount: number;
 }> {
+  const [pdfjsLib, pdfWorker] = await Promise.all([
+    import("pdfjs-dist"),
+    import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+  ]);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker.default;
+
   const loadingTask = pdfjsLib.getDocument({ data: bytes });
   const pdf = await loadingTask.promise;
   const pageTexts: string[] = [];
