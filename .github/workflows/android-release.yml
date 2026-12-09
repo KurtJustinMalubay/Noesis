@@ -1,0 +1,137 @@
+name: Android release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build signed Android packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Configure Android release signing and version
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          required = {
+              "ANDROID_KEYSTORE_BASE64": os.environ.get("ANDROID_KEYSTORE_BASE64", ""),
+              "ANDROID_KEYSTORE_PASSWORD": os.environ.get("ANDROID_KEYSTORE_PASSWORD", ""),
+              "ANDROID_KEY_ALIAS": os.environ.get("ANDROID_KEY_ALIAS", ""),
+          }
+          missing = [name for name, value in required.items() if not value]
+          if missing:
+              raise SystemExit(
+                  "Configure these GitHub Actions secrets before running this workflow: "
+                  + ", ".join(missing)
+              )
+
+          android_dir = Path("src-tauri/gen/android")
+          app_dir = android_dir / "app"
+          android_dir.mkdir(parents=True, exist_ok=True)
+          app_dir.mkdir(parents=True, exist_ok=True)
+
+          package = json.loads(Path("package.json").read_text(encoding="utf-8"))
+          match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", package["version"])
+          if not match:
+              raise SystemExit("Android releases require a stable major.minor.patch version.")
+          major, minor, patch = (int(part) for part in match.groups())
+          version_code = major * 1_000_000 + minor * 1_000 + patch
+          (app_dir / "tauri.properties").write_text(
+              f"tauri.android.versionName={package['version']}\n"
+              f"tauri.android.versionCode={version_code}\n",
+              encoding="utf-8",
+          )
+
+          def escape_property(value):
+              escaped = []
+              for index, character in enumerate(value):
+                  if character == "\\":
+                      escaped.append("\\\\")
+                  elif character == "\t":
+                      escaped.append("\\t")
+                  elif character == "\n":
+                      escaped.append("\\n")
+                  elif character == "\r":
+                      escaped.append("\\r")
+                  elif character == "\f":
+                      escaped.append("\\f")
+                  elif character in " =:#!":
+                      escaped.append("\\" + character)
+                  elif ord(character) < 0x20 or ord(character) > 0x7e:
+                      escaped.append("\\u" + format(ord(character), "04x"))
+                  else:
+                      escaped.append(character)
+              return "".join(escaped)
+
+          keystore = android_dir / "android-release-keystore.jks"
+          keystore.write_bytes(base64.b64decode(required["ANDROID_KEYSTORE_BASE64"], validate=True))
+          properties = android_dir / "keystore.properties"
+          properties.write_text(
+              "storeFile=../android-release-keystore.jks\n"
+              f"password={escape_property(required['ANDROID_KEYSTORE_PASSWORD'])}\n"
+              f"keyAlias={escape_property(required['ANDROID_KEY_ALIAS'])}\n",
+              encoding="ascii",
+          )
+          properties.chmod(0o600)
+          PY
+
+      - name: Build signed Play Store bundle and phone APK
+        run: npm run tauri android build -- --aab --apk --ci
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ github.ref_name }}-${{ github.run_number }}
+          path: |
+            src-tauri/gen/android/app/build/outputs/bundle/universalRelease/*.aab
+            src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
