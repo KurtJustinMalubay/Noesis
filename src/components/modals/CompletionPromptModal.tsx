@@ -36,7 +36,7 @@ export function CompletionPromptModal({
       await onCompleteNode(nodeId);
       onClose();
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not complete module."));
+      onToast(toUserErrorMessage(error, "Couldn't complete lesson."));
     } finally {
       setIsCompleting(false);
     }
@@ -55,11 +55,11 @@ export function CompletionPromptModal({
         </div>
         <div className="min-w-0 flex-1">
           <h3 id="completion-prompt-title" className="text-base font-bold">
-            Ready to complete this module?
+            Finish this lesson?
           </h3>
           <p className="mt-1.5 text-xs leading-5 text-[var(--color-muted)]">
-            Take the mastery quiz to check your understanding, or finish now to
-            mark this module complete and unlock the next available lesson.
+            Take a quiz to check your understanding, or mark this lesson
+            complete to unlock the next available lesson.
           </p>
         </div>
         <button
@@ -79,14 +79,14 @@ export function CompletionPromptModal({
           className="flex items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-xs font-semibold text-[var(--color-panel)] transition hover:brightness-95 disabled:opacity-50"
         >
           <CheckCircle2 className="h-4 w-4" />
-          Take mastery quiz
+          Take quiz
         </button>
         <button
           disabled={!nodeId || isCompleting}
           onClick={() => void handleCompleteNow()}
           className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:opacity-50"
         >
-          {isCompleting ? "Completing..." : "Complete now"}
+          {isCompleting ? "Completing…" : "Complete now"}
         </button>
         <button
           onClick={onClose}

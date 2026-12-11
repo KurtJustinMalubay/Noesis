@@ -72,7 +72,7 @@ export function NewWorkspaceModal({
         `Create a study space based on ${sourceDocument?.name ?? "the uploaded document"}`;
       await onGenerate(goal, sourceDocument ?? undefined);
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not create study space."));
+      onToast(toUserErrorMessage(err, "Couldn't create study space."));
     }
   };
 
@@ -81,7 +81,7 @@ export function NewWorkspaceModal({
     try {
       const selected = await open({
         multiple: false,
-        filters: [{ name: "Course Documents", extensions: ["pdf", "md", "txt"] }],
+        filters: [{ name: "Documents", extensions: ["pdf", "md", "txt"] }],
       });
       if (!selected || Array.isArray(selected)) return;
       const result = await ingestLocalFilePath(selected, null, true);
@@ -93,9 +93,9 @@ export function NewWorkspaceModal({
         text: result.extractedText,
       });
       await onRefreshDocuments();
-      onToast(`Loaded ${result.document.file_name} for study space generation.`);
+      onToast(`Added "${result.document.file_name}" for study space generation.`);
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not import document."));
+      onToast(toUserErrorMessage(err, "Couldn't add document."));
     } finally {
       setIsImporting(false);
     }
@@ -118,7 +118,7 @@ export function NewWorkspaceModal({
           disabled={isGenerating && progress?.phase === "Saving curriculum…"}
           onClick={handleClose}
           className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-40"
-          aria-label="Close create study space dialog"
+          aria-label="Close new study space dialog"
         >
           <X className="h-4 w-4" />
         </button>
@@ -160,7 +160,7 @@ export function NewWorkspaceModal({
           <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
             <div className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)]">
               <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
-              {progress?.phase ?? "Drafting prerequisite structure…"}
+              {progress?.phase ?? "Creating study space…"}
             </div>
             {progress?.nodeTitles.length ? (
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -233,8 +233,8 @@ export function NewWorkspaceModal({
                 >
                   <FileUp className="h-4 w-4" />
                   {isImporting
-                    ? "Reading document…"
-                    : "Import syllabus / document"}
+                    ? "Adding document…"
+                    : "Add documents"}
                 </button>
                 {sourceDocument && (
                   <div className="truncate text-right text-xs text-[var(--color-muted)]">
@@ -250,6 +250,9 @@ export function NewWorkspaceModal({
                   </div>
                 )}
               </div>
+              <p className="text-[10px] text-[var(--color-muted)]">
+                PDF, Markdown, or TXT files.
+              </p>
             </div>
           </>
         )}

@@ -59,7 +59,7 @@ export function StatCard({
 }) {
   return (
     <div className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-3">
-      <p className="font-mono text-[9px] uppercase tracking-[0.08em] text-slate-500">
+      <p className="font-mono text-[9px] text-slate-500">
         {label}
       </p>
       <p className="mt-1 text-lg font-semibold text-[var(--color-ink)]">

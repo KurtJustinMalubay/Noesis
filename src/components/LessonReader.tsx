@@ -65,12 +65,12 @@ import {
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 
 const EXAMPLE_TOOLS: Array<{ id: WorkedExampleTool; label: string }> = [
-  { id: "mermaid", label: "Mermaid Diagram / Automata Graph" },
-  { id: "math", label: "Step-by-Step Math (KaTeX)" },
-  { id: "code", label: "Code Walkthrough" },
-  { id: "trace-table", label: "State / Trace Table" },
-  { id: "analogy", label: "Real-World Analogy" },
-  { id: "image", label: "Online Image / Illustration" },
+  { id: "mermaid", label: "Diagram" },
+  { id: "math", label: "Step-by-step math" },
+  { id: "code", label: "Code walkthrough" },
+  { id: "trace-table", label: "Trace table" },
+  { id: "analogy", label: "Real-world analogy" },
+  { id: "image", label: "Image" },
 ];
 
 function parseExampleTools(value: string): WorkedExampleTool[] {
@@ -473,7 +473,7 @@ export function LessonReader({
       await onOpenVisualBoard(node);
     } catch (error) {
       onToast(
-        `Could not open the visual board: ${
+        `Couldn't open the visual board: ${
           error instanceof Error ? error.message : String(error)
         }`
       );
@@ -698,9 +698,9 @@ export function LessonReader({
     >
       <div className="relative z-20 border-b border-[var(--color-border)] px-3 py-3 sm:px-6 sm:py-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--color-accent)]">
+          <div className="flex min-w-0 items-center gap-2 font-mono text-[10px] font-medium text-[var(--color-accent)]">
             <BookOpen className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Layer {node.layer_index + 1} / Module</span>
+            <span className="truncate">Concept {node.layer_index + 1}</span>
             {node.status === "mastered" && (
               <span className="shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 font-sans text-[9px] font-semibold normal-case tracking-normal text-[var(--color-success)]">
                 Mastered
@@ -730,7 +730,9 @@ export function LessonReader({
               onClick={() => setIsExpanded((expanded) => !expanded)}
               data-panel-expand="true"
               className="panel-expand-toggle flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-              aria-label={isExpanded ? "Restore lesson panel size" : "Expand lesson panel"}
+              aria-label={
+                isExpanded ? "Collapse lesson panel" : "Expand lesson panel"
+              }
               aria-pressed={isExpanded}
               title={isExpanded ? "Restore panel size" : "Expand panel"}
             >
@@ -745,7 +747,7 @@ export function LessonReader({
               onClick={onClose}
               className="group/close flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
               aria-label="Close lesson"
-              title="Collapse lesson"
+              title="Close lesson"
             >
               <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" aria-hidden="true" />
             </button>
@@ -958,7 +960,7 @@ export function LessonReader({
                               ? "lesson-regeneration-confirmation"
                               : undefined
                           }
-                          title="Replace the lesson, diagram, and references. Saved examples, quizzes, and study progress are kept."
+                          title="Replace the lesson. Saved worked examples, quizzes, and progress are kept."
                           className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50"
                         >
                           <RefreshCw className="h-4 w-4" />
@@ -994,10 +996,10 @@ export function LessonReader({
           <div className="flex min-h-64 flex-col items-center justify-center text-center">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
             <p className="mt-3 text-sm font-medium text-[var(--color-ink)]">
-              Generating lesson content...
+              Generating lesson content…
             </p>
             <p className="mt-1 text-xs text-[var(--color-muted)]">
-              Using your study files
+              Using your documents
             </p>
             {generationPreview && (
               <pre className="mt-5 max-h-[45vh] w-full max-w-2xl overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4 text-left font-sans text-sm leading-6 text-[var(--color-ink)]">
@@ -1026,31 +1028,31 @@ export function LessonReader({
                 className="flex items-start justify-between gap-3 rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-3 py-2.5 text-[11px]"
               >
                 <p className="min-w-0 break-words text-[var(--color-ink)]">
-                  Lesson generation failed: {hydrationError}
+                  Couldn't generate this lesson. {hydrationError}
                 </p>
                 <button
                   type="button"
                   onClick={onRetryHydration}
                   className="min-h-11 shrink-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
                 >
-                  Retry generation
+                  Retry
                 </button>
               </div>
             )}
             {mermaidSvg && (
               <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
-                <p className="mb-3 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  Concept Architecture
+                <p className="mb-3 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+                  Diagram
                 </p>
                 <button
                   type="button"
-                  aria-label="Enlarge concept diagram"
-                  title="Open diagram"
+                  aria-label="Enlarge lesson diagram"
+                  title="Enlarge lesson diagram"
                   onClick={() =>
                     setActiveMedia({
                       kind: "diagram",
                       svg: mermaidSvg,
-                      title: `${node.title} — Concept Architecture`,
+                      title: `${node.title} — Diagram`,
                     })
                   }
                   className="mermaid-wrap flex w-full cursor-zoom-in justify-center overflow-x-auto [&_svg]:max-h-[260px]"
@@ -1068,7 +1070,7 @@ export function LessonReader({
                 aria-live="polite"
                 className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]"
               >
-                Rendering concept diagram…
+                Rendering diagram…
               </p>
             )}
             {mermaidError && (
@@ -1077,8 +1079,7 @@ export function LessonReader({
                 className="rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-[11px] text-[var(--color-ink)]"
               >
                 <p className="break-words">
-                  The concept diagram could not be rendered, so its Mermaid
-                  source is shown as a fallback.
+                  Diagram couldn't be shown. The diagram source is below.
                   {mermaidError ? ` ${mermaidError}` : ""}
                 </p>
                 <pre className="mt-2 max-h-56 overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 font-mono text-[10px] leading-5 text-[var(--color-ink)]">
@@ -1097,7 +1098,7 @@ export function LessonReader({
                 className="space-y-3 rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3"
               >
                 <p className="text-xs leading-5 text-[var(--color-ink)]">
-                  Regenerate this lesson? The lesson, diagram, and references
+                  Regenerate this lesson? The lesson, diagram, and sources
                   will be replaced. Worked examples, quizzes, and study
                   progress will be kept.
                 </p>
@@ -1119,7 +1120,7 @@ export function LessonReader({
                     }}
                     className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-panel)] transition hover:brightness-95"
                   >
-                    Confirm regenerate
+                    Regenerate
                   </button>
                 </div>
               </div>
@@ -1162,11 +1163,10 @@ export function LessonReader({
               <div className="rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-6 text-center">
                 <BookOpen className="mx-auto h-5 w-5 text-[var(--color-muted)]" />
                 <p className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
-                  Lesson not ready yet
+                  Lesson not ready
                 </p>
                 <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[var(--color-muted)]">
-                  No lesson has been saved for this concept. Retry generation
-                  above; your study progress is preserved.
+                  No lesson yet. Retry generation. Your progress is safe.
                 </p>
               </div>
             )}
@@ -1177,7 +1177,7 @@ export function LessonReader({
                   type="button"
                   onClick={() => setIsFollowingSpeech(true)}
                   className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--color-accent)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg transition hover:brightness-105"
-                  aria-label="Follow along with spoken lesson section"
+                  aria-label="Follow along with lesson audio"
                 >
                   <LocateFixed className="h-3.5 w-3.5" />
                   Follow
@@ -1189,10 +1189,10 @@ export function LessonReader({
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-[var(--color-ink)]">
-                    Optional study cards
+                    Flashcards
                   </p>
                   <p className="mt-0.5 text-[11px] leading-4 text-[var(--color-muted)]">
-                    Generate flashcards separately when you’re ready to review.
+                    Create flashcards from this lesson.
                   </p>
                 </div>
                 <button
@@ -1231,18 +1231,18 @@ export function LessonReader({
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                  Worked Examples
+                  Worked examples
                 </h3>
               </div>
               {isExampleComposerOpen && (
                 <div className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
                   <label className="block text-[11px] font-semibold">
-                    Scenario / focus
+                    What should this example show?
                     <textarea
                       ref={examplePromptRef}
                       value={examplePrompt}
                       onChange={(event) => setExamplePrompt(event.target.value)}
-                      placeholder="e.g., Trace a DFA accepting strings with an even number of 0s, or leave blank for an automatic example..."
+                      placeholder="e.g. A short real-life example, or leave blank"
                       disabled={isGeneratingExample}
                       className="mt-1.5 min-h-16 w-full resize-y rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-xs font-normal text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
                     />
@@ -1298,7 +1298,7 @@ export function LessonReader({
                           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[11px] font-semibold text-[var(--color-panel)]"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
-                          Generate &amp; append
+                          Generate and add
                         </button>
                       </>
                     )}
@@ -1375,7 +1375,7 @@ export function LessonReader({
               <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ink)]">
                   <FileText className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-                  <span>References &amp; Sources</span>
+                  <span>Sources</span>
                 </div>
                 <ul className="mt-2 space-y-1.5 text-xs text-[var(--color-muted)]">
                   {citations.map((citation, idx) => {
@@ -1405,8 +1405,7 @@ export function LessonReader({
                   })}
                 </ul>
                 <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
-                  AI-generated lesson; listed references are the available
-                  supporting sources, not a complete list of training data.
+                  AI-generated. Check important facts. Sources may be incomplete.
                 </p>
               </div>
             )}
@@ -1426,10 +1425,10 @@ export function LessonReader({
             <GraduationCap className="h-4 w-4" />
           )}
           {!isQuizAvailabilityLoaded
-            ? "Checking Quiz..."
+            ? "Checking quiz…"
             : hasSavedQuiz
-              ? "Answer Quiz"
-              : "Generate Quiz"}
+              ? "Answer quiz"
+              : "Generate quiz"}
         </button>
 
         <button
@@ -1445,7 +1444,7 @@ export function LessonReader({
           ) : (
             <>
               <Award className="h-4 w-4" />
-              Complete & Unlock Next
+              Complete and unlock next
             </>
           )}
         </button>

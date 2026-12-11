@@ -40,7 +40,10 @@ import { NotificationConsentModal } from "./components/NotificationConsentModal"
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { FloatingProgressHeader } from "./components/FloatingProgressHeader";
 import { isAndroidApp } from "./utils/platform";
-import { getMotionProfile } from "./utils/motionProfile";
+import {
+  getMotionProfile,
+  shouldReduceMotion,
+} from "./utils/motionProfile";
 import { getStartupOnboardingStep } from "./utils/onboarding";
 import { toUserErrorMessage } from "./utils/errors";
 import type {
@@ -371,7 +374,7 @@ function MainApp() {
           store.showToast(
             toUserErrorMessage(
               error,
-              "Some screens could not be prepared. Reopen the screen to retry."
+              "Couldn't load some screens. Reopen one to try again."
             )
           );
         }
@@ -403,7 +406,7 @@ function MainApp() {
     const timer = window.setTimeout(() => {
       void store.refreshWorkspaces().catch((error) =>
         store.showToast(
-          `Could not refresh study space recents: ${
+          `Couldn't refresh study space recents: ${
             error instanceof Error ? error.message : String(error)
           }`
         )
@@ -487,23 +490,21 @@ function MainApp() {
   const navigateGuideToView = useCallback(
     (view: "dashboard" | "graph" | "curriculum" | "calendar") => {
       setMainView(view);
-      if (view === "calendar") {
-        promptForNativeNotifications();
-      }
+      if (view !== "graph") store.setTutorOpen(false);
     },
-    [promptForNativeNotifications]
+    [store.setTutorOpen]
   );
   const enableNativeNotifications = useCallback(async () => {
     try {
       if (!(await requestNativeNotificationPermission())) {
         setNotificationConsentError(
-          "Noesis does not have permission to show notifications. Allow notifications in your device settings and try again."
+          "Noesis can't show notifications until you allow them in your device settings."
         );
         return;
       }
     } catch (error) {
       setNotificationConsentError(
-        `Could not request notification permission: ${
+        `Couldn't request notification permission: ${
           error instanceof Error ? error.message : String(error)
         }`
       );
@@ -512,7 +513,7 @@ function MainApp() {
 
     if (!grantNativeNotificationConsent()) {
       setNotificationConsentError(
-        "Could not save your notification choice. Check local app storage and try again."
+        "Couldn't save your notification choice. Check local storage and try again."
       );
       return;
     }
@@ -569,7 +570,7 @@ function MainApp() {
     if (!isTauri() || isAndroidApp() || studyCalendarEnabled) return;
     void closeMiniAgendaWindow().catch((error: unknown) =>
       store.showToast(
-        `Unable to close the Mini Agenda: ${
+        `Couldn't close the mini agenda: ${
           error instanceof Error ? error.message : String(error)
         }`
       )
@@ -590,7 +591,7 @@ function MainApp() {
           setMainView("graph");
         } catch (error) {
           store.showToast(
-            `Unable to open the scheduled quiz: ${
+            `Couldn't open the scheduled quiz: ${
               error instanceof Error ? error.message : String(error)
             }`
           );
@@ -603,7 +604,7 @@ function MainApp() {
       })
       .catch((error: unknown) =>
         store.showToast(
-          `Unable to listen for scheduled quiz actions: ${
+          `Couldn't listen for scheduled quiz actions: ${
             error instanceof Error ? error.message : String(error)
           }`
         )
@@ -637,7 +638,7 @@ function MainApp() {
       } catch (error) {
         if (!cancelled) {
           store.showToast(
-            `Unable to load Study Calendar data: ${
+            `Couldn't load study calendar data: ${
               error instanceof Error ? error.message : String(error)
             }`
           );
@@ -654,7 +655,7 @@ function MainApp() {
       })
       .catch((error: unknown) =>
         store.showToast(
-          `Unable to listen for calendar updates: ${
+          `Couldn't listen for calendar updates: ${
             error instanceof Error ? error.message : String(error)
           }`
         )
@@ -811,7 +812,7 @@ function MainApp() {
       })
       .catch((error: unknown) =>
         store.showToast(
-          `Could not enable the close warning: ${
+          `Couldn't enable the close warning: ${
             error instanceof Error ? error.message : String(error)
           }`
         )
@@ -826,7 +827,7 @@ function MainApp() {
     sidebarCollapsedRef.current = nextCollapsed;
     setSidebarCollapsed(nextCollapsed);
     setSidebarMotion(
-      mainView === "excalidraw"
+      shouldReduceMotion() || mainView === "excalidraw"
         ? null
         : nextCollapsed
           ? "collapse"
@@ -916,7 +917,7 @@ function MainApp() {
       .catch((error) => {
         credentialMigrationError = toUserErrorMessage(
           error,
-          "Secure AI settings could not be loaded."
+          "Couldn't load secure AI settings."
         );
       })
       .then(() => getDb())
@@ -927,7 +928,7 @@ function MainApp() {
           setDbReady(true);
           if (credentialMigrationError) {
             store.showToast(
-              `AI credentials could not be migrated to secure storage: ${credentialMigrationError}`
+              `Couldn't move AI credentials to secure storage: ${credentialMigrationError}`
             );
           }
         }
@@ -936,7 +937,7 @@ function MainApp() {
         console.error("Noesis startup failed:", error);
         if (active) {
           setBootError(
-            toUserErrorMessage(error, "Could not initialize the local database.")
+            toUserErrorMessage(error, "Couldn't open the local database.")
           );
         }
       });
@@ -962,6 +963,10 @@ function MainApp() {
       store.preferences.theme
     );
     document.documentElement.setAttribute(
+      "data-font",
+      store.preferences.fontFamily
+    );
+    document.documentElement.setAttribute(
       "data-high-contrast-text",
       String(store.preferences.highContrastText)
     );
@@ -971,6 +976,7 @@ function MainApp() {
     );
   }, [
     store.preferences.theme,
+    store.preferences.fontFamily,
     store.preferences.highContrastText,
     store.preferences.reduceMotion,
   ]);
@@ -1257,7 +1263,7 @@ function MainApp() {
 
   useEffect(() => {
     if (!sidebarMotion) return;
-    const fallback = window.setTimeout(() => setSidebarMotion(null), 450);
+    const fallback = window.setTimeout(() => setSidebarMotion(null), 300);
     return () => window.clearTimeout(fallback);
   }, [sidebarMotion]);
 
@@ -1490,7 +1496,7 @@ function MainApp() {
       .catch((error: unknown) => {
         if (!disposed) {
           store.showToast(
-            `Could not enable Android back navigation: ${
+            `Couldn't enable Android back navigation: ${
               error instanceof Error ? error.message : String(error)
             }`
           );
@@ -1986,8 +1992,8 @@ function MainApp() {
                         />
                       ) : (
                         <>
-                          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                            Study Space
+                          <p className="font-mono text-[10px] text-[var(--color-muted)]">
+                            Study space
                           </p>
                           <h2 className="mt-3 text-xl font-semibold tracking-tight">
                             No study space selected
@@ -2021,7 +2027,7 @@ function MainApp() {
                         title={activeWorkspace.title}
                         masteredCount={activeWorkspaceMasteredCount}
                         totalCount={store.nodes.length}
-                        label="Study Space"
+                        label="Study space"
                       />
                       {isGuideOpen && store.nodes.length === 0 ? (
                         <GuideDagPreview
@@ -2031,6 +2037,7 @@ function MainApp() {
                         />
                       ) : (
                         <DagCanvas
+                          isActive={mainView === "graph"}
                           workspaceId={activeWorkspace.id}
                           isNativeFullscreen={isFullscreen}
                           nodes={store.nodes}
@@ -2138,9 +2145,9 @@ function MainApp() {
 
             {hasOpenedTutor && (
               <AppErrorBoundary
-                key={store.isTutorOpen ? "tutor-open" : "tutor-closed"}
+                key="tutor"
                 title="Tutor couldn't be opened"
-                description="The tutor panel stopped unexpectedly. Close it and try again; your study space is still available."
+                description="The tutor panel stopped unexpectedly. Close it and try again. Your study space is still available."
                 theme={store.preferences.theme}
                 onExit={() => store.setTutorOpen(false)}
               >
@@ -2383,9 +2390,9 @@ function MainApp() {
               onNavigate={navigateGuideToView}
               onOpenSettingsSection={openSettingsSectionFromGuide}
               onCloseSettings={closeSettingsFromGuide}
-              flashcardsEnabled={flashcardsEnabled}
               studyCalendarEnabled={studyCalendarEnabled}
               excalidrawEnabled={excalidrawEnabled}
+              activeWorkspaceId={store.activeWorkspaceId}
               onClose={closeGuide}
               showOnStartup={store.preferences.showAppTutorial}
               onShowOnStartupChange={setGuideOnStartup}
@@ -2406,7 +2413,7 @@ function MainApp() {
       )}
       <BootSplash
         ready={dbReady || Boolean(bootError)}
-        status={bootError ? "Local vault unavailable" : undefined}
+        status={bootError ? "Can't open local data" : undefined}
       />
       <NotificationConsentModal
         isOpen={isNotificationConsentOpen}

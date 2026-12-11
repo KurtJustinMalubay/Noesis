@@ -82,7 +82,7 @@ export function PrivacyNoticeModal({
       onToast(
         error instanceof Error
           ? error.message
-          : "Could not save your acknowledgement."
+          : "Couldn't save your acceptance."
       );
     } finally {
       setIsSaving(false);

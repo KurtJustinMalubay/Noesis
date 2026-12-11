@@ -170,7 +170,7 @@ export function ExcalidrawWorkspace({
         )
       )
       .catch((error) =>
-        onToast(`Could not save board: ${errorMessage(error)}`)
+        onToast(`Couldn't save board: ${errorMessage(error)}`)
       );
   };
 
@@ -268,7 +268,7 @@ export function ExcalidrawWorkspace({
           (item) => item.node_id === openBoardRequest.nodeId
         );
         if (!board) {
-          throw new Error("The lesson's Excalidraw board could not be loaded.");
+          throw new Error("Couldn't load the lesson board.");
         }
         savePendingScene();
         setBoards(loadedBoards);
@@ -278,7 +278,7 @@ export function ExcalidrawWorkspace({
       })
       .catch((error) => {
         if (active) {
-          onToast(`Could not open lesson board: ${errorMessage(error)}`);
+          onToast(`Couldn't open lesson board: ${errorMessage(error)}`);
           onBoardRequestHandled(openBoardRequest.requestId);
         }
       });
@@ -307,7 +307,7 @@ export function ExcalidrawWorkspace({
           pending.updatedAt,
           pending.contentChanged
         ).catch((error) =>
-          onToast(`Could not save board: ${errorMessage(error)}`)
+          onToast(`Couldn't save board: ${errorMessage(error)}`)
         );
       }
     },
@@ -340,12 +340,12 @@ export function ExcalidrawWorkspace({
         (board) => board.id === boardId
       );
       if (!createdBoard) {
-        throw new Error("The new Excalidraw board could not be loaded.");
+        throw new Error("Couldn't load the new board.");
       }
       setActiveBoardId(createdBoard.id);
       setSceneError(null);
     } catch (error) {
-      onToast(`Could not create board: ${errorMessage(error)}`);
+      onToast(`Couldn't create board: ${errorMessage(error)}`);
     }
   };
 
@@ -464,7 +464,7 @@ export function ExcalidrawWorkspace({
   const renderBoardRow = (board: PluginBoard) => {
     const subtitle =
       board.node_title ??
-      (board.node_id === null ? "Study space board" : "Deleted concept");
+      (board.node_id === null ? "Board" : "Deleted concept");
     const isPinned = board.pinned_at !== null;
     return (
       <SidebarRecentRow
@@ -510,18 +510,18 @@ export function ExcalidrawWorkspace({
             (sidebarCollapsed ? (
               <div
                 role="alert"
-                title={`Could not load boards: ${loadError}`}
+                title={`Couldn't load boards: ${loadError}`}
                 className="mx-auto grid h-10 w-10 place-items-center rounded-lg text-rose-700"
               >
                 <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                <span className="sr-only">Could not load boards: {loadError}</span>
+                <span className="sr-only">Couldn't load boards: {loadError}</span>
               </div>
             ) : (
               <p
                 role="alert"
                 className="rounded-lg border border-rose-300 bg-rose-50 p-2 text-[10px] leading-4 text-rose-800"
               >
-                Could not load boards: {loadError}
+                Couldn't load boards: {loadError}
               </p>
             ))}
           {!sidebarCollapsed &&
@@ -529,7 +529,7 @@ export function ExcalidrawWorkspace({
             !loadError &&
             workspaceBoards.length === 0 && (
             <p className="px-2.5 text-[11px] leading-5 text-[var(--color-muted)]">
-              Press + New board to create a board.
+              Select New board to create a board.
             </p>
           )}
           {!sidebarCollapsed &&
@@ -586,7 +586,7 @@ export function ExcalidrawWorkspace({
           ) : activeBoard && sceneError ? (
             <div className="flex h-full items-center justify-center p-8 text-center">
               <p className="max-w-md text-xs leading-5 text-rose-700">
-                Could not open this board: {sceneError}
+                Couldn't open this board: {sceneError}
               </p>
             </div>
           ) : activeBoard ? (
@@ -597,9 +597,9 @@ export function ExcalidrawWorkspace({
           ) : (
             <div className="flex h-full flex-col items-center justify-center p-8 text-center">
               <Shapes className="h-8 w-8 text-[var(--color-muted)]" />
-              <p className="mt-3 text-sm font-semibold">Your visual study space</p>
+              <p className="mt-3 text-sm font-semibold">Your boards</p>
               <p className="mt-1 max-w-xs text-[11px] leading-5 text-[var(--color-muted)]">
-                Create a board for any concept to sketch diagrams and visual notes.
+                Create a board to sketch diagrams and notes.
               </p>
             </div>
           )}

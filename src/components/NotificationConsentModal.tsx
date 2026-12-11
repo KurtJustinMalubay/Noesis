@@ -40,8 +40,8 @@ export function NotificationConsentModal({
         </div>
         <p className="mt-3 text-sm leading-6 text-[var(--color-muted)]">
           Noesis can show native notifications for upcoming calendar events,
-          important errors, and updates. Calendar event titles and workspace
-          names may appear in notification banners.
+          important errors, and updates. Calendar event titles and study space names
+          may appear in notification banners.
         </p>
         <p className="mt-2 text-xs leading-5 text-[var(--color-muted)]">
           {isAndroid

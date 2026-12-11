@@ -451,7 +451,7 @@ export function WorkspaceSidebar({
       );
     } catch (error) {
       console.error("Unable to update pinned tutor chat.", error);
-      onToast("Couldn't update the pinned chat. Please try again.");
+      onToast("Couldn't update the pinned chat. Try again.");
     } finally {
       setUpdatingPinnedThreadId(null);
     }
@@ -472,7 +472,7 @@ export function WorkspaceSidebar({
       );
     } catch (error) {
       console.error("Unable to update pinned study space.", error);
-      onToast("Couldn't update the pinned study space. Please try again.");
+      onToast("Couldn't update the pinned study space. Try again.");
     } finally {
       setUpdatingPinnedWorkspaceId(null);
     }
@@ -491,7 +491,7 @@ export function WorkspaceSidebar({
       );
     } catch (error) {
       console.error("Unable to update pinned curriculum map.", error);
-      onToast("Couldn't update the pinned map. Please try again.");
+      onToast("Couldn't update the pinned map. Try again.");
     } finally {
       setUpdatingPinnedCurriculumTreeId(null);
     }
@@ -675,7 +675,7 @@ export function WorkspaceSidebar({
       aria-label={mobileOpen ? "Navigation menu" : "App sidebar"}
       data-collapsed={collapsed}
       data-locked-view={isLockedView}
-      className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-sidebar)] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+      className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-sidebar)] ${
         collapsed ? "w-16" : "w-[280px]"
       }`}
     >
@@ -690,7 +690,7 @@ export function WorkspaceSidebar({
             <button
               type="button"
               onClick={onToggle}
-              title="Expand sidebar (Ctrl+\\)"
+              title="Expand sidebar (Ctrl + \\)"
               aria-label="Expand sidebar"
               className="group/expand flex h-8 w-8 items-center justify-center rounded-lg transition hover:ring-2 hover:ring-[var(--color-accent)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
             >
@@ -728,7 +728,7 @@ export function WorkspaceSidebar({
                 : "translate-x-0 opacity-100"
             }`}
             title={
-              mobileOpen ? "Close navigation menu" : "Collapse sidebar (Ctrl+\\)"
+              mobileOpen ? "Close navigation menu" : "Collapse sidebar (Ctrl + \\)"
             }
             aria-label={mobileOpen ? "Close navigation menu" : "Collapse sidebar"}
             tabIndex={collapsed ? -1 : 0}
@@ -773,6 +773,7 @@ export function WorkspaceSidebar({
               type="button"
               onClick={toggleSidebarSearch}
               aria-label={isSearchOpen ? "Close search" : "Search"}
+              title={isSearchOpen ? "Close search" : "Search"}
               aria-pressed={isSearchOpen}
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
@@ -810,7 +811,7 @@ export function WorkspaceSidebar({
               onClick={toggleSidebarSearch}
               aria-label={isSearchOpen ? "Close search" : "Search"}
               aria-pressed={isSearchOpen}
-              title="Search"
+              title={isSearchOpen ? "Close search" : "Search"}
               className={`flex h-9 w-full items-center justify-center rounded-xl text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
                 isSearchOpen
                   ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
@@ -870,7 +871,7 @@ export function WorkspaceSidebar({
                 <SidebarAction
                   collapsed={collapsed}
                   icon={Network}
-                  label="Study Space"
+                  label="Study space"
                   guide="workspace-tab"
                   active={currentView === "graph"}
                   ariaPressed={currentView === "graph"}
@@ -905,7 +906,7 @@ export function WorkspaceSidebar({
                 ? "Curriculum maps"
                 : isExcalidrawActive
                   ? "Boards"
-                  : "Study Spaces"
+                  : "Study spaces"
             }
           >
             {isCurriculumActive ? (
@@ -915,12 +916,12 @@ export function WorkspaceSidebar({
             ) : (
               <FolderKanban className="h-3.5 w-3.5 shrink-0" />
             )}
-            <span className="truncate font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em]">
+            <span className="truncate font-mono text-[9.5px] font-semibold">
               {isCurriculumActive
                 ? "Curriculum maps"
                 : isExcalidrawActive
                   ? "Boards"
-                  : "Study Spaces"}
+                  : "Study spaces"}
             </span>
           </div>
         )}
@@ -932,7 +933,7 @@ export function WorkspaceSidebar({
               icon={Plus}
               label={
                 isCurriculumActive
-                  ? "New map"
+                  ? "New curriculum map"
                   : isExcalidrawActive
                     ? "New board"
                     : "New study space"
@@ -955,7 +956,7 @@ export function WorkspaceSidebar({
             <SidebarAction
               collapsed={collapsed}
               icon={Database}
-              label="Document Vault"
+              label="Document vault"
               badge={documentCount || undefined}
               guide="vault"
               onClick={onVault}
@@ -1017,7 +1018,7 @@ export function WorkspaceSidebar({
                     ? "Search boards"
                     : isCurriculumActive
                       ? showArchivedCurriculumTrees
-                        ? "Search archived maps"
+                        ? "Search archive"
                         : "Search curriculum maps"
                       : showArchivedWorkspaces
                         ? "Search archive"
@@ -1029,6 +1030,7 @@ export function WorkspaceSidebar({
                 type="button"
                 onClick={toggleSidebarSearch}
                 aria-label="Close search"
+                title="Close search"
                 className="rounded-md p-1 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1052,7 +1054,7 @@ export function WorkspaceSidebar({
                     type="button"
                     onClick={() => setIsPinnedCollapsed((prev) => !prev)}
                     aria-expanded={!isPinnedCollapsed}
-                    className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    className="flex w-full shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-left font-mono text-[9.5px] font-semibold text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
                   >
                     <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>Pinned</span>
@@ -1126,7 +1128,7 @@ export function WorkspaceSidebar({
           <>
             {!collapsed && showArchivedCurriculumTrees && (
               <div className="mb-1 shrink-0 px-2.5 py-1">
-                <p className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                <p className="font-mono text-[9.5px] font-semibold text-[var(--color-muted)]">
                   Archive
                 </p>
               </div>
@@ -1236,8 +1238,8 @@ export function WorkspaceSidebar({
                             onClick={() =>
                               void toggleCurriculumTreePin(tree, !isPinned)
                             }
-                            title={isPinned ? "Unpin map" : "Pin map"}
-                            aria-label={`${isPinned ? "Unpin" : "Pin"} ${tree.title}`}
+                            title={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
+                            aria-label={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
                             className={`mobile-action-control rounded p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
                               isPinned
                                 ? "text-[var(--color-accent)]"
@@ -1257,8 +1259,8 @@ export function WorkspaceSidebar({
                               setCurriculumTitleDraft(tree.title);
                               setEditingCurriculumTreeId(tree.id);
                             }}
-                            title="Edit curriculum map"
-                            aria-label={`Edit ${tree.title}`}
+                            title={`Edit curriculum map ${tree.title}`}
+                            aria-label={`Edit curriculum map ${tree.title}`}
                             className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -1266,8 +1268,8 @@ export function WorkspaceSidebar({
                           <button
                             type="button"
                             onClick={() => setCurriculumTreeToArchive(tree)}
-                            title="Archive curriculum map"
-                            aria-label={`Archive ${tree.title}`}
+                            title={`Archive curriculum map ${tree.title}`}
+                            aria-label={`Archive curriculum map ${tree.title}`}
                             className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Archive className="h-3.5 w-3.5" />
@@ -1291,7 +1293,7 @@ export function WorkspaceSidebar({
                   {!collapsed && tree.pinned_at !== null && (
                     <Pin
                       className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
-                      aria-label="Pinned; restoring returns this map to Pinned"
+                      aria-label="Pinned. Restoring keeps it pinned."
                     />
                   )}
                   {!collapsed && (
@@ -1307,8 +1309,8 @@ export function WorkspaceSidebar({
                       <button
                         type="button"
                         onClick={() => void restoreArchivedCurriculumTree(tree)}
-                        title="Restore curriculum map"
-                        aria-label={`Restore ${tree.title}`}
+                        title={`Restore curriculum map ${tree.title}`}
+                        aria-label={`Restore curriculum map ${tree.title}`}
                         className="rounded p-1 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -1316,8 +1318,8 @@ export function WorkspaceSidebar({
                       <button
                         type="button"
                         onClick={() => setCurriculumTreeToDelete(tree)}
-                        title="Delete map permanently"
-                        aria-label={`Delete ${tree.title} permanently`}
+                        title={`Delete curriculum map "${tree.title}" permanently`}
+                        aria-label={`Delete curriculum map "${tree.title}" permanently`}
                         className="rounded p-1 hover:bg-red-100 hover:text-red-700"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1333,11 +1335,11 @@ export function WorkspaceSidebar({
               <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
                 {showArchivedCurriculumTrees
                   ? archivedCurriculumTrees.length
-                    ? "No archived maps match"
-                    : "Archive is empty"
+                    ? "No archived curriculum maps match"
+                    : "No archived curriculum maps"
                   : curriculumTrees.length
                     ? "No curriculum maps match"
-                    : "Create a map to organize subjects and prerequisites."}
+                    : "Create a curriculum map to organize subjects."}
               </p>
             )}
             </div>
@@ -1348,10 +1350,10 @@ export function WorkspaceSidebar({
               <button
                 type="button"
                 onClick={() => setShowArchivedWorkspaces(false)}
-                className="mb-2 flex shrink-0 items-center gap-1.5 px-2 py-1 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                className="mb-2 flex shrink-0 items-center gap-1.5 px-2 py-1 text-left font-mono text-[9px] font-semibold text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-                Back to Recent
+                Back to recent
               </button>
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1372,7 +1374,7 @@ export function WorkspaceSidebar({
                   {!collapsed && workspace.pinned_at !== null && (
                     <Pin
                       className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
-                      aria-label="Pinned; restoring returns this study space to Pinned"
+                      aria-label="Pinned. Restoring keeps it pinned."
                     />
                   )}
                   {!collapsed && (
@@ -1393,8 +1395,8 @@ export function WorkspaceSidebar({
                       disabled={loadingWorkspaceAction !== null}
                       onClick={() => void restoreArchivedWorkspace(workspace)}
                       className="rounded p-1 text-[var(--color-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] disabled:opacity-50"
-                      title="Restore study space"
-                      aria-label={`Restore ${workspace.title}`}
+                      title={`Restore study space ${workspace.title}`}
+                      aria-label={`Restore study space ${workspace.title}`}
                     >
                       {loadingWorkspaceAction?.id === workspace.id &&
                       loadingWorkspaceAction.action === "restore" ? (
@@ -1410,8 +1412,8 @@ export function WorkspaceSidebar({
                         void requestWorkspaceAction(workspace, "delete")
                       }
                       className="rounded p-1 text-[var(--color-muted)] hover:bg-red-100 hover:text-red-700 disabled:opacity-50"
-                      title="Delete permanently"
-                      aria-label={`Delete ${workspace.title} permanently`}
+                      title={`Delete study space "${workspace.title}" permanently`}
+                      aria-label={`Delete study space "${workspace.title}" permanently`}
                     >
                       {loadingWorkspaceAction?.id === workspace.id &&
                       loadingWorkspaceAction.action === "delete" ? (
@@ -1428,7 +1430,7 @@ export function WorkspaceSidebar({
               <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
                 {archivedWorkspaces.length
                   ? "No archived study spaces match"
-                  : "Archive is empty"}
+                  : "No archived study spaces"}
               </p>
             )}
             </div>
@@ -1547,10 +1549,8 @@ export function WorkspaceSidebar({
                                   ? "opacity-100 text-[var(--color-accent)]"
                                   : ""
                               }`}
-                              title={
-                                isPinned ? "Unpin study space" : "Pin study space"
-                              }
-                              aria-label={`${isPinned ? "Unpin" : "Pin"} ${workspace.title}`}
+                              title={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
+                              aria-label={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
                             >
                               {updatingPinnedWorkspaceId === workspace.id ? (
                                 <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
@@ -1568,8 +1568,8 @@ export function WorkspaceSidebar({
                                 )
                               }
                               className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
-                              title="Archive study space"
-                              aria-label={`Archive ${workspace.title}`}
+                              title={`Archive study space ${workspace.title}`}
+                              aria-label={`Archive study space ${workspace.title}`}
                             >
                               {loadingWorkspaceAction?.id === workspace.id &&
                               loadingWorkspaceAction.action === "archive" ? (
@@ -1660,8 +1660,8 @@ export function WorkspaceSidebar({
         itemName={confirmationTarget.workspace.title}
         description={
           confirmationTarget.action === "archive"
-            ? "The study space will leave Recent but remain in Archive with its study data. You can restore it later."
-            : "This permanently deletes the archived study space and its associated study data. This cannot be undone."
+            ? "It leaves Recent and stays in Archive. You can restore it later."
+            : "This removes the archived study space and its data permanently. This can't be undone."
         }
         impactItems={[
           {
@@ -1669,7 +1669,7 @@ export function WorkspaceSidebar({
             value: confirmationTarget.summary.conceptCount,
           },
           {
-            label: "Hydrated lessons",
+            label: "Lessons ready",
             value: confirmationTarget.summary.hydratedLessonCount,
           },
           {
@@ -1701,9 +1701,9 @@ export function WorkspaceSidebar({
       <ConfirmDeleteModal
         title="Archive curriculum map?"
         itemName={curriculumTreeToArchive.title}
-        description="The map and its subjects can be restored later. Linked study spaces and their study data will remain unchanged."
+        description="The map and its subjects can be restored later. Linked study spaces stay unchanged."
         mode="archive"
-        deleteLabel="Move to Archive"
+        deleteLabel="Archive"
         onCancel={() => setCurriculumTreeToArchive(null)}
         onConfirm={async () => {
           const target = curriculumTreeToArchive;
@@ -1718,7 +1718,7 @@ export function WorkspaceSidebar({
     )}
     {curriculumTreeToDelete && (
       <ConfirmDeleteModal
-        title="Permanently delete archived map?"
+        title="Delete curriculum map permanently?"
         itemName={curriculumTreeToDelete.title}
         description="This removes the archived map and its subjects. Linked study spaces and all their study data are kept."
         mode="delete"

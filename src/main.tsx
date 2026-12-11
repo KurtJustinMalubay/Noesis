@@ -33,10 +33,10 @@ function BackupRestoreStartupError({ message }: { message: string }) {
         role="alert"
         className="w-full max-w-xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 shadow-xl"
       >
-        <h1 className="text-lg font-bold">Backup restore could not finish</h1>
+        <h1 className="text-lg font-bold">Backup restore couldn't finish</h1>
         <p className="mt-2 text-sm leading-6 text-[var(--color-muted)]">
-          Noesis stopped before opening your study workspace. You can retry
-          startup, or cancel the staged restore and open the current local data.
+          Noesis stopped before opening. Retry startup or cancel the restore to
+          open your current local data.
         </p>
         <p className="mt-3 break-words rounded-lg bg-[var(--color-panel-subtle)] p-3 text-xs">
           {message}
@@ -70,7 +70,7 @@ function BackupRestoreStartupError({ message }: { message: string }) {
 
 async function bootstrap() {
   const rootElement = document.getElementById("root");
-  if (!rootElement) throw new Error("Noesis could not find its app root.");
+  if (!rootElement) throw new Error("Noesis couldn't find its app root.");
 
   try {
     if (isTauri()) {

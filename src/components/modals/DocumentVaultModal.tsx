@@ -77,7 +77,7 @@ export function DocumentVaultModal({
       })
       .catch((error: unknown) => {
         if (requestId === searchRequestId.current) {
-          onToast(toUserErrorMessage(error, "Could not search vault."));
+          onToast(toUserErrorMessage(error, "Couldn't search documents."));
         }
       })
       .finally(() => {
@@ -94,7 +94,7 @@ export function DocumentVaultModal({
     try {
       const selected = await open({
         multiple: true,
-        filters: [{ name: "Study Docs", extensions: ["pdf", "md", "txt"] }],
+        filters: [{ name: "PDF / Markdown / TXT", extensions: ["pdf", "md", "txt"] }],
       });
       if (!selected) return;
       const paths = Array.isArray(selected) ? selected : [selected];
@@ -102,15 +102,15 @@ export function DocumentVaultModal({
         const res = await ingestLocalFilePath(p, workspaceId);
         if (res.deduplicated) {
           onToast(
-            `Already indexed and available here: ${res.document.file_name}`
+            `Already added here: "${res.document.file_name}".`
           );
         } else {
-          onToast(`Added ${res.document.file_name} (${res.chunkCount} searchable sections)`);
+          onToast(`Added "${res.document.file_name}".`);
         }
       }
       await onRefresh();
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not import document."));
+      onToast(toUserErrorMessage(err, "Couldn't add document."));
     } finally {
       setIsIngesting(false);
     }
@@ -123,7 +123,7 @@ export function DocumentVaultModal({
       const chunkCount = await countDocumentChunks(document.id);
       setDocumentToDelete({ document, chunkCount });
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not inspect document."));
+      onToast(toUserErrorMessage(err, "Couldn't check document."));
     } finally {
       setPreparingDeleteId(null);
     }
@@ -133,10 +133,10 @@ export function DocumentVaultModal({
     if (!documentToDelete) return;
     await onRemove(documentToDelete.document.id);
     onToast(
-      `Removed ${documentToDelete.document.file_name} from the local vault.`
+      `Removed "${documentToDelete.document.file_name}".`
     );
     void onRefresh().catch((error: unknown) =>
-      onToast(toUserErrorMessage(error, "Could not refresh documents."))
+      onToast(toUserErrorMessage(error, "Couldn't refresh documents."))
     );
   };
 
@@ -151,7 +151,7 @@ export function DocumentVaultModal({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-base font-bold text-[#2c414f]">
             <Layers className="h-5 w-5 text-[#527a91]" />
-            <span id="document-vault-title">Document Vault</span>
+            <span id="document-vault-title">Document vault</span>
           </div>
           <button
             type="button"
@@ -163,7 +163,9 @@ export function DocumentVaultModal({
           </button>
         </div>
         <p className="mt-1.5 text-xs leading-5 text-slate-600">
-          Save PDFs, Markdown, or text notes on your device for instant full-text search.
+          Noesis saves extracted text on this device for search, not the
+          original file. Relevant text may be sent to your AI provider when
+          needed.
         </p>
 
         <label className="mt-3 flex items-center gap-2 rounded-lg border border-[#dedfdc] bg-[#fbfaf8] px-3 py-2 text-slate-500">
@@ -171,7 +173,7 @@ export function DocumentVaultModal({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search indexed notes"
+            placeholder="Search documents"
             className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400"
           />
           {isSearching && (
@@ -199,7 +201,7 @@ export function DocumentVaultModal({
             ))}
             {!isSearching && searchResults.length === 0 && (
               <p className="py-2 text-center text-[10px] text-slate-500">
-                No matching notes.
+                No matching documents.
               </p>
             )}
           </div>
@@ -211,13 +213,13 @@ export function DocumentVaultModal({
           className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#9cb9cb] bg-[#f0f6f9] py-3 text-xs font-semibold text-[#326a8a] transition hover:bg-[#e7f0f4] disabled:opacity-50"
         >
           <FileUp className="h-4 w-4" />
-          {isIngesting ? "Chunking & Indexing..." : "Import PDF / Markdown / TXT"}
+          {isIngesting ? "Adding…" : "Add documents"}
         </button>
 
         <div className="mt-4 max-h-60 space-y-2 overflow-y-auto">
           {documents.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-500">
-              No documents indexed yet.
+              No documents yet.
             </p>
           ) : (
             documents.map((doc) => (
@@ -230,8 +232,7 @@ export function DocumentVaultModal({
                     {doc.file_name}
                   </p>
                   <p className="font-mono text-[9px] text-slate-500">
-                    {doc.page_count} page{doc.page_count > 1 ? "s" : ""} • SHA-256{" "}
-                    {doc.file_hash.slice(0, 10)}...
+                    {doc.page_count} page{doc.page_count === 1 ? "" : "s"}
                   </p>
                 </div>
                 <button
@@ -256,17 +257,17 @@ export function DocumentVaultModal({
         <ConfirmDeleteModal
           title="Delete document?"
           itemName={documentToDelete.document.file_name}
-          description="The source document and its indexed text chunks will be permanently removed from the local vault."
+          description="The document and its searchable text will be removed."
           impactItems={[
             {
-              label: "Linked search chunks",
+              label: "Searchable parts",
               value: documentToDelete.chunkCount,
             },
           ]}
           onCancel={() => setDocumentToDelete(null)}
           onConfirm={confirmRemoveDocument}
           onError={(error) =>
-            onToast(toUserErrorMessage(error, "Could not delete document."))
+            onToast(toUserErrorMessage(error, "Couldn't delete document."))
           }
         />
       )}

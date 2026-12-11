@@ -68,7 +68,7 @@ export function MobileBottomNavigation({
         onClick={() => onNavigate("dashboard")}
       >
         <Home aria-hidden="true" />
-        <span>Home</span>
+        <span>Dashboard</span>
       </button>
       <button
         type="button"
@@ -85,30 +85,30 @@ export function MobileBottomNavigation({
         type="button"
         data-guide="workspace-tab"
         className={navigationClass(currentView === "graph")}
-        aria-label="Study Space"
+        aria-label="Study space"
         aria-current={currentView === "graph" ? "page" : undefined}
         onClick={() => onNavigate("graph")}
       >
         <Network aria-hidden="true" />
-        <span>Study</span>
+        <span>Study space</span>
       </button>
       {studyCalendarEnabled && (
         <button
           type="button"
           data-guide="calendar-tab"
           className={navigationClass(currentView === "calendar")}
-          aria-label="Plan"
+          aria-label="Calendar"
           aria-current={currentView === "calendar" ? "page" : undefined}
           onClick={() => onNavigate("calendar")}
         >
           <CalendarDays aria-hidden="true" />
-          <span>Plan</span>
+          <span>Calendar</span>
         </button>
       )}
       <button
         ref={menuButtonRef}
         type="button"
-        data-guide="new-dag new-map excalidraw-tab vault"
+        data-guide="new-dag new-map vault"
         className={navigationClass(
           isMenuOpen || currentView === "excalidraw"
         )}

@@ -326,7 +326,7 @@ export function Modals({
         <AppErrorBoundary
           key={selectedNodeId ?? "quiz"}
           title="Quiz view stopped unexpectedly"
-          description="You can return to the lesson and retry. The rest of Noesis remains available."
+          description="Return to the lesson and try again. The rest of Noesis remains available."
           theme={theme}
           onExit={onClose}
         >

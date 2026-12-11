@@ -22,7 +22,7 @@ function MiniEventRow({
         aria-label={
           event.isCompleted
             ? `Mark ${event.title} incomplete`
-            : `Complete ${event.title}`
+            : `Mark ${event.title} complete`
         }
         onClick={() => onToggle(event)}
         className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${
@@ -120,7 +120,7 @@ export function MiniAgendaView() {
   const openMain = async () => {
     const mainWindow = await Window.getByLabel("main");
     if (!mainWindow) {
-      setError("The main Noesis window is unavailable.");
+      setError("Can't open the main Noesis window.");
       return;
     }
     await mainWindow.show();
@@ -152,7 +152,7 @@ export function MiniAgendaView() {
       >
         <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
           <CalendarDays className="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
-          <h1 className="truncate text-xs font-semibold">Mini Agenda</h1>
+          <h1 className="truncate text-xs font-semibold">Mini agenda</h1>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -167,8 +167,8 @@ export function MiniAgendaView() {
           <button
             type="button"
             onClick={() => void closeWindow()}
-            aria-label="Close Mini Agenda"
-            title="Close"
+            aria-label="Close mini agenda"
+            title="Close mini agenda"
             className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
           >
             <X className="h-3.5 w-3.5" />
@@ -191,7 +191,7 @@ export function MiniAgendaView() {
         ) : (
           <>
             <section>
-              <h2 className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-warning)]">
+              <h2 className="font-mono text-[9px] font-semibold text-[var(--color-warning)]">
                 Overdue
               </h2>
               {overdue.length ? (
@@ -210,7 +210,7 @@ export function MiniAgendaView() {
               )}
             </section>
             <section className="mt-4">
-              <h2 className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-accent)]">
+              <h2 className="font-mono text-[9px] font-semibold text-[var(--color-accent)]">
                 Today
               </h2>
               {todays.length ? (

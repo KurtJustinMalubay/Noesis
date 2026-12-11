@@ -141,8 +141,8 @@ export function ArchivedConceptsDialog({
                   Archived concepts
                 </h2>
                 <p className="mt-1 text-[11px] text-[var(--color-muted)]">
-                  Archived concepts stay in this workspace until permanently
-                  deleted.
+                  Archived concepts stay in this study space until you remove
+                  them.
                 </p>
               </div>
             </div>
@@ -164,11 +164,11 @@ export function ArchivedConceptsDialog({
               </div>
             ) : loadError ? (
               <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
-                Could not load archived concepts: {loadError}
+                Couldn't load archived concepts: {loadError}
               </p>
             ) : nodes.length === 0 ? (
               <p className="py-10 text-center text-xs text-[var(--color-muted)]">
-                No archived concepts in this workspace.
+                No archived concepts.
               </p>
             ) : (
               nodes.map((node) => (
@@ -236,7 +236,7 @@ export function ArchivedConceptsDialog({
           mode="delete"
           title="Delete concept permanently?"
           itemName={deleteTarget.title}
-          description="This permanently removes the concept, its lesson, quiz, flashcards, worked examples, prerequisite connections, and concept board. This cannot be undone."
+          description="This removes the concept, its lesson, flashcards, quiz, worked examples, connections, and board permanently. This can't be undone."
           deleteLabel="Delete permanently"
           onCancel={() => setDeleteTarget(null)}
           onConfirm={confirmPermanentDelete}

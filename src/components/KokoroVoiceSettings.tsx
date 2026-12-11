@@ -90,10 +90,10 @@ export function KokoroVoiceSettings({
     try {
       const nextStatus = await downloadKokoroModel(preferences.kokoroVoice);
       setStatus(nextStatus);
-      onToast("Kokoro neural voice is ready.");
+      onToast("Kokoro voice is ready.");
     } catch (err) {
       onToast(
-        err instanceof Error ? err.message : "Could not download Kokoro voice."
+        err instanceof Error ? err.message : "Couldn't download the Kokoro voice."
       );
     } finally {
       setIsDownloading(false);
@@ -120,7 +120,7 @@ export function KokoroVoiceSettings({
     }
 
     const sample =
-      "Hello! This is how your Noesis study voice sounds during lessons and tutoring.";
+      "Hello. This is how your Noesis study voice sounds during lessons and tutoring.";
 
     if (
       kokoroEnabled &&
@@ -141,8 +141,8 @@ export function KokoroVoiceSettings({
         .catch((err) => {
           onToast(
             err instanceof Error
-              ? `Kokoro failed (${err.message}); using system voice.`
-              : `Kokoro failed (${String(err)}); using system voice.`
+              ? `Kokoro voice failed (${err.message}); using system voice.`
+              : `Kokoro voice failed (${String(err)}); using system voice.`
           );
           const started = speakText(sample, {
             rate: preferences.webSpeechRate,
@@ -185,8 +185,8 @@ export function KokoroVoiceSettings({
           <div>
             <div className="text-xs font-semibold text-[var(--color-ink)]">
               {isAndroidApp()
-                ? "System Voice (Android)"
-                : "System / Windows Voice (Default Fallback)"}
+                ? "System voice"
+                : "System voice (fallback)"}
             </div>
             <p className="mt-0.5 text-xs text-[var(--color-muted)]">
               {isAndroidApp()
@@ -207,7 +207,7 @@ export function KokoroVoiceSettings({
             ) : (
               <>
                 <Volume2 className="h-3.5 w-3.5" />
-                Test Voice
+                Test voice
               </>
             )}
           </button>
@@ -261,13 +261,8 @@ export function KokoroVoiceSettings({
       {!isAndroidApp() &&
         (!kokoroEnabled ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3.5 py-3 text-[11px] leading-5 text-slate-600">
-          Want natural offline neural speech? Enable{" "}
-          <span className="font-semibold text-slate-800">
-            Kokoro Voice (Neural TTS)
-          </span>{" "}
-          in <span className="font-semibold text-slate-800">Plugins</span> to
-          download voice models on demand (~95 MB, stored outside the app
-          installer).
+          Kokoro voice uses offline speech. Enable it in Plugins to download
+          the voice model (~95 MB, stored outside the app installer).
         </div>
       ) : (
         <section className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-3.5 space-y-3">
@@ -275,7 +270,7 @@ export function KokoroVoiceSettings({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-800">
-                  Kokoro Neural Voice
+                  Kokoro voice
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
@@ -315,12 +310,12 @@ export function KokoroVoiceSettings({
               >
                 <Download className="h-3.5 w-3.5" />
                 {isDownloading
-                  ? "Downloading..."
+                  ? "Downloading…"
                   : !status?.modelReady
-                    ? "Download Model (~95 MB)"
+                    ? "Download model (~95 MB)"
                     : !selectedVoiceDownloaded
-                      ? "Download Voice (~0.5 MB)"
-                      : "Re-verify Files"}
+                      ? "Download voice (~0.5 MB)"
+                      : "Check files"}
               </button>
             </div>
           </div>
@@ -329,7 +324,7 @@ export function KokoroVoiceSettings({
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] text-slate-600">
                 <span>
-                  Downloading {downloadProgress?.stage ?? "files"}...
+                  Downloading {downloadProgress?.stage ?? "files"}…
                 </span>
                 <span>{downloadProgress?.percent ?? 0}%</span>
               </div>
@@ -371,7 +366,7 @@ export function KokoroVoiceSettings({
 
             <label className="block">
               <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600">
-                <span>Kokoro Speed</span>
+                <span>Kokoro speed</span>
                 <span>{preferences.kokoroSpeed.toFixed(1)}×</span>
               </div>
               <input

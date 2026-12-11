@@ -5,125 +5,77 @@ import { useDelayedUnmount } from "./AnimatedPresence";
 const STEPS = [
   {
     target: "dashboard-tab",
+    action: "dashboard-tab",
     view: "dashboard",
-    title: "Start at the Dashboard",
-    description:
-      "The Dashboard brings your active study priorities into one place.",
-    points: [
-      "Continue Studying highlights concepts to revisit; archived study spaces stay out of active study.",
-      "On compact screens, use the bottom navigation for Home, Curriculum, Study, and More; Plan appears when enabled. On wider screens, use the sidebar.",
-    ],
+    title: "Dashboard",
+    task: "Tap the highlighted Dashboard button to see your study overview.",
   },
   {
-    target: "settings-appearance",
+    target: "appearance-choice",
+    action: "appearance-choice",
     view: "graph",
     settingsSection: "canvas",
-    title: "Personalize Noesis",
-    description:
-      "Choose your theme, font, and reading scale in Appearance & Themes.",
-    points: [
-      "Try a setting, then choose Save preferences to keep it. Cancel leaves your saved settings unchanged.",
-      "On compact screens, use Back to return to the section list; settings content scrolls within its page.",
-    ],
+    title: "Appearance",
+    task: "Choose an appearance option to preview it.",
   },
   {
     target: "settings-ai",
+    action: "settings-ai",
     view: "graph",
     settingsSection: "ai",
-    title: "Set up AI",
-    description:
-      "Choose a cloud provider or connect a local model in AI & Speed.",
-    points: [
-      "Use Test to verify the connection, then save. For local models, set the runtime context to match Noesis's configured limit.",
-      "Saved credentials use platform secure storage. Cloud AI providers receive your prompt and relevant study context when you request AI help.",
-    ],
+    title: "AI setup",
+    task: "Tap AI in Settings to explore provider options. Skip if you prefer to set it up later.",
   },
   {
     target: "new-dag",
+    action: "create-space",
     view: "graph",
-    title: "Create a study space",
-    description:
-      "A study space is where you organize and study a subject.",
-    points: [
-      "Choose New study space → Generate with AI to build a learning map from a topic or your notes.",
-      "Choose Start manually to make your own map. Add PDFs or notes in Document Vault.",
-      "Choose Auto Layout to arrange topics for you, or Free Place to move them anywhere.",
-      "Drag a topic’s bottom dot to another topic’s top dot to connect them. Select a line and choose Disconnect to remove it.",
-      "Drag the canvas to pan; use the mouse wheel, zoom controls, or a two-finger pinch to zoom.",
-      "In Free Place, double-click empty canvas to add a topic.",
-      "On compact screens, open More to reach New study space and Document Vault.",
-    ],
+    title: "Study space",
+    task: "Create or open a study space. The guide continues when you enter one.",
   },
   {
-    target: "canvas",
+    target: "lesson-open",
+    action: "lesson-open",
     view: "graph",
     title: "Open a lesson",
-    description:
-      "Each topic has a lesson to help you learn about it.",
-    points: [
-      "Click a topic without a lock to open its lesson.",
-      "Lessons, quizzes, and Tutor help you learn and check understanding.",
-    ],
+    task: "Tap an unlocked concept to open its lesson.",
   },
   {
-    target: "new-map",
+    target: "curriculum-tab",
+    action: "curriculum-tab",
     view: "curriculum",
-    title: "Explore curriculum maps",
-    description:
-      "Choose Curriculum in the header to connect subjects and prerequisites across semesters or years.",
-    points: [
-      "Create a map from the sidebar for a semester, year, or full program.",
-      "Add existing study spaces to subjects so each course keeps its own lessons and study data.",
-      "Use Archive at the bottom of the sidebar to restore maps later.",
-    ],
+    title: "Curriculum maps",
+    task: "Tap Curriculum to browse or create a map.",
   },
   {
     target: "tutor",
+    action: "tutor",
     view: "graph",
-    title: "Practice and get help",
-    description:
-      "Use the study tools when you want to check understanding or get unstuck.",
-    points: [
-      "Quizzes check understanding; passing can unlock later topics.",
-      "Tutor offers guided hints or direct answers. Flashcards appear here when enabled.",
-      "On Android, the composer moves above a docked keyboard; a floating keyboard leaves the layout in place.",
-    ],
+    title: "Tutor",
+    task: "Open Tutor to see where you can ask questions and practice.",
   },
   {
     target: "calendar-tab",
+    action: "calendar-tab",
     view: "calendar",
     feature: "calendar",
-    title: "Plan study time",
-    description: "Use Study Calendar to turn deadlines into a manageable plan.",
-    points: [
-      "Add events from a date or use the inline quick-add controls.",
-      "Filter by active study space or pin the Mini Agenda for quick access.",
-      "Allow Noesis notifications in the app and operating-system settings to receive reminders; date-only events use 8:45 and 9:00 AM.",
-      "Ask Tutor to create a draft with /plan; review it before adding events.",
-    ],
+    title: "Study calendar",
+    task: "Tap Calendar to plan study time and add events.",
   },
   {
     target: "excalidraw-tab",
+    action: "excalidraw-tab",
     view: "graph",
     feature: "excalidraw",
-    title: "Sketch and connect ideas",
-    description: "Excalidraw gives you a visual canvas alongside your study space.",
-    points: [
-      "Open it from navigation. On compact screens, choose More to find Excalidraw; its sidebar contains your boards and drawing controls.",
-      "Use the Lesson control to keep the current topic nearby while sketching.",
-    ],
+    title: "Excalidraw",
+    task: "Open Excalidraw from navigation to sketch alongside your study space.",
   },
   {
-    target: "guide",
+    target: null,
+    action: "sidebar-shortcut",
     view: "graph",
-    title: "Quick shortcuts",
-    description: "Use these keys to move around faster.",
-    shortcuts: [
-      ["F11", "Turn full screen on or off"],
-      ["Ctrl + \\", "Show or hide the sidebar"],
-      ["Delete / Backspace", "Remove a selected connection"],
-      ["Esc", "Close the open window or panel"],
-    ],
+    title: "One last shortcut",
+    task: "Press Ctrl + \\ to show or hide the sidebar.",
   },
 ] as const;
 
@@ -140,38 +92,47 @@ interface AppGuideProps {
   ) => void;
   onOpenSettingsSection: (section: SettingsTourSection) => void;
   onCloseSettings: () => void;
-  flashcardsEnabled: boolean;
   studyCalendarEnabled: boolean;
   excalidrawEnabled: boolean;
   onClose: () => void;
   showOnStartup: boolean;
   onShowOnStartupChange: (show: boolean) => void;
+  activeWorkspaceId: string | null;
 }
 
 export type SettingsTourSection = "canvas" | "ai";
 
-function findVisibleGuideTarget(targetName: string): HTMLElement | null {
+function findVisibleGuideTarget(targetName: string | null): HTMLElement | null {
+  if (!targetName) return null;
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-guide-action], [data-guide]")
+  );
+  const isVisible = (candidate: HTMLElement) => {
+    if (candidate.closest('[inert], [aria-hidden="true"]')) return false;
+    const rect = candidate.getBoundingClientRect();
+    const style = window.getComputedStyle(candidate);
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.right > 0 &&
+      rect.bottom > 0 &&
+      rect.left < window.innerWidth &&
+      rect.top < window.innerHeight &&
+      style.visibility !== "hidden" &&
+      style.opacity !== "0"
+    );
+  };
   return (
-    Array.from(document.querySelectorAll<HTMLElement>("[data-guide]")).find(
-      (candidate) => {
-        if (!candidate.dataset.guide?.split(/\s+/).includes(targetName)) {
-          return false;
-        }
-        if (candidate.closest('[inert], [aria-hidden="true"]')) return false;
-        const rect = candidate.getBoundingClientRect();
-        const style = window.getComputedStyle(candidate);
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          rect.right > 0 &&
-          rect.bottom > 0 &&
-          rect.left < window.innerWidth &&
-          rect.top < window.innerHeight &&
-          style.visibility !== "hidden" &&
-          style.opacity !== "0"
-        );
-      }
-    ) ?? null
+    candidates.find(
+      (candidate) =>
+        candidate.dataset.guideAction === targetName && isVisible(candidate)
+    ) ??
+    candidates.find(
+      (candidate) =>
+        candidate.dataset.guide?.split(/\s+/).includes(targetName) &&
+        isVisible(candidate)
+    ) ??
+    null
   );
 }
 
@@ -181,12 +142,12 @@ export function AppGuide({
   onNavigate,
   onOpenSettingsSection,
   onCloseSettings,
-  flashcardsEnabled,
   studyCalendarEnabled,
   excalidrawEnabled,
   onClose,
   showOnStartup,
   onShowOnStartupChange,
+  activeWorkspaceId,
 }: AppGuideProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
@@ -196,6 +157,11 @@ export function AppGuide({
   const isGuideOpenRef = useRef(isOpen);
   isGuideOpenRef.current = isOpen;
   const onCloseRef = useRef(onClose);
+  const activeWorkspaceAtStepRef = useRef<{
+    stepIndex: number;
+    id: string | null;
+  }>({ stepIndex: -1, id: null });
+  const completeStepRef = useRef<() => void>(() => {});
   const { mounted, visible } = useDelayedUnmount(isOpen, 170);
   const steps = STEPS.filter((item) => {
     if (!("feature" in item)) return true;
@@ -204,17 +170,6 @@ export function AppGuide({
       : excalidrawEnabled;
   });
   const step = steps[stepIndex] ?? steps[0];
-  const stepAdvanceOnView =
-    "advanceOnView" in step ? step.advanceOnView : undefined;
-  const visiblePoints =
-    "points" in step
-      ? step.points.filter(
-          (point) =>
-            flashcardsEnabled ||
-            (!point.toLowerCase().includes("flashcard") &&
-              !point.toLowerCase().includes("review queue"))
-        )
-      : [];
 
   onCloseRef.current = onClose;
 
@@ -230,6 +185,14 @@ export function AppGuide({
       onCloseSettings();
     }
   };
+  const completeCurrentStep = () => {
+    if (stepIndex === steps.length - 1) {
+      onClose();
+      return;
+    }
+    navigateToStep(stepIndex + 1);
+  };
+  completeStepRef.current = completeCurrentStep;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -243,7 +206,6 @@ export function AppGuide({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    dialogRef.current?.focus();
     return () => {
       const opener = previousFocus.current;
       if (opener?.isConnected && !opener.closest("[inert]")) {
@@ -255,14 +217,77 @@ export function AppGuide({
   }, [isOpen, mounted]);
 
   useEffect(() => {
-    if (isOpen && stepAdvanceOnView === currentView) {
-      setStepIndex((current) =>
-        current === stepIndex
-          ? Math.min(steps.length - 1, current + 1)
-          : current
-      );
+    if (!isOpen || !mounted) return;
+    const frameId = window.requestAnimationFrame(() => {
+      const target = findVisibleGuideTarget(step.target);
+      if (target) {
+        target.focus({ preventScroll: true });
+      } else {
+        dialogRef.current?.focus();
+      }
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [currentView, isOpen, mounted, step.target, stepIndex]);
+
+  useEffect(() => {
+    if (
+      !isOpen ||
+      step.action === "create-space" ||
+      step.action === "excalidraw-tab"
+    ) {
+      return;
     }
-  }, [currentView, isOpen, stepAdvanceOnView, stepIndex]);
+    const handleTaskClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const completedAction = event.target.closest<HTMLElement>(
+        "[data-guide-action], [data-guide]"
+      );
+      if (
+        !completedAction ||
+        completedAction.closest("[inert]") ||
+        (completedAction.dataset.guideAction !== step.action &&
+          !completedAction.dataset.guide?.split(/\s+/).includes(step.action))
+      ) {
+        return;
+      }
+      window.setTimeout(() => {
+        if (isGuideOpenRef.current) completeStepRef.current();
+      }, 0);
+    };
+    document.addEventListener("click", handleTaskClick, true);
+    return () => document.removeEventListener("click", handleTaskClick, true);
+  }, [isOpen, step.action, stepIndex]);
+
+  useEffect(() => {
+    if (
+      isOpen &&
+      step.action === "excalidraw-tab" &&
+      currentView === "excalidraw"
+    ) {
+      completeCurrentStep();
+    }
+  }, [currentView, isOpen, step.action, stepIndex]);
+
+  useEffect(() => {
+    if (!isOpen || step.action !== "create-space") return;
+    if (activeWorkspaceAtStepRef.current.stepIndex !== stepIndex) {
+      activeWorkspaceAtStepRef.current = {
+        stepIndex,
+        id: activeWorkspaceId,
+      };
+    }
+  }, [activeWorkspaceId, isOpen, step.action, stepIndex]);
+
+  useEffect(() => {
+    if (
+      isOpen &&
+      step.action === "create-space" &&
+      activeWorkspaceId &&
+      activeWorkspaceId !== activeWorkspaceAtStepRef.current.id
+    ) {
+      completeCurrentStep();
+    }
+  }, [activeWorkspaceId, isOpen, step.action, stepIndex]);
 
   useLayoutEffect(() => {
     if (!isOpen) {
@@ -302,43 +327,28 @@ export function AppGuide({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      const isEditing =
+        event.target instanceof Element &&
+        Boolean(
+          event.target.closest(
+            "input, textarea, select, [contenteditable='true']"
+          )
+        );
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
-      } else if (event.key === "Tab") {
-        const focusTargets = Array.from(
-          dialogRef.current?.querySelectorAll<HTMLElement>(
-            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-          ) ?? []
-        ).filter(
-          (target) =>
-            target.getClientRects().length > 0 &&
-            window.getComputedStyle(target).visibility !== "hidden"
-        );
-        if (focusTargets.length === 0) {
-          event.preventDefault();
-          dialogRef.current?.focus();
-          return;
-        }
-        const activeIndex = focusTargets.findIndex(
-          (target) => target === document.activeElement
-        );
-        if (
-          (event.shiftKey && activeIndex <= 0) ||
-          (!event.shiftKey && activeIndex === focusTargets.length - 1)
-        ) {
-          event.preventDefault();
-          focusTargets[event.shiftKey ? focusTargets.length - 1 : 0]?.focus();
-        } else if (activeIndex < 0) {
-          event.preventDefault();
-          focusTargets[event.shiftKey ? focusTargets.length - 1 : 0]?.focus();
-        }
+      } else if (
+        step.action === "sidebar-shortcut" &&
+        event.ctrlKey &&
+        event.key === "\\" &&
+        !isEditing
+      ) {
+        window.setTimeout(() => {
+          if (isGuideOpenRef.current) completeStepRef.current();
+        }, 0);
       } else if (
         (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-        event.target instanceof Element &&
-        event.target.closest(
-          "input, textarea, select, [contenteditable='true']"
-        )
+        isEditing
       ) {
         return;
       } else if (event.key === "ArrowLeft") {
@@ -357,6 +367,9 @@ export function AppGuide({
   const placeGuideAtBottom =
     targetRect !== null &&
     targetRect.top + targetRect.height / 2 < window.innerHeight / 2;
+  const guidePlacement = placeGuideAtBottom
+    ? "bottom-[calc(env(safe-area-inset-bottom)+0.5rem)]"
+    : "top-[calc(env(safe-area-inset-top)+0.5rem)]";
 
   return (
     <div
@@ -368,38 +381,34 @@ export function AppGuide({
     >
       {targetRect && (
         <div
-          className="motion-spotlight fixed rounded-xl border-2 border-[var(--accent-primary)]"
+          className="app-guide-spotlight motion-spotlight fixed rounded-xl border-2 border-[var(--accent-primary)]"
           style={{
             left: targetRect.left - 5,
             top: targetRect.top - 5,
             width: targetRect.width + 10,
             height: targetRect.height + 10,
-            boxShadow: "0 0 0 9999px rgba(13, 22, 30, 0.48)",
           }}
           aria-hidden="true"
         />
       )}
       <section
         ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Noesis App Guide"
+        role="region"
+        aria-label="Interactive app guide"
         data-motion="popover"
         tabIndex={-1}
-        className={`motion-popover pointer-events-auto fixed left-4 right-4 ${
-          placeGuideAtBottom ? "bottom-4" : "top-4"
-        } max-h-[min(62dvh,520px)] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 font-[var(--font-ui)] text-[var(--text-primary)] shadow-[0_16px_48px_rgba(0,0,0,0.28)] sm:left-auto sm:right-6 sm:max-h-[min(82vh,760px)] sm:w-[min(520px,calc(100vw-32px))] sm:p-6`}
+        className={`motion-popover pointer-events-auto fixed left-2 right-2 ${guidePlacement} max-h-[min(46dvh,220px)] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 font-[var(--font-ui)] text-[var(--text-primary)] shadow-[0_16px_48px_rgba(0,0,0,0.28)] sm:left-auto sm:right-6 sm:max-h-[min(44vh,320px)] sm:w-[min(420px,calc(100vw-32px))] sm:p-5`}
       >
         <header className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-[var(--text-secondary)]">
-              Step {stepIndex + 1} of {steps.length}
+            <p className="text-[10px] font-medium text-[var(--text-secondary)] sm:text-xs">
+              Task {stepIndex + 1}/{steps.length}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             aria-label="Close guide"
           >
             <X className="h-4 w-4" />
@@ -408,7 +417,7 @@ export function AppGuide({
 
         <nav
           aria-label="Guide steps"
-          className="mt-4 flex gap-1.5"
+          className="app-guide-desktop-only mt-2 flex gap-1"
           role="group"
         >
           {steps.map((item, index) => (
@@ -416,62 +425,35 @@ export function AppGuide({
               key={item.title}
               type="button"
               onClick={() => navigateToStep(index)}
-              aria-label={`Go to step ${index + 1}: ${item.title}`}
+              aria-label={`Go to task ${index + 1}: ${item.title}`}
               aria-current={index === stepIndex ? "step" : undefined}
-              className={`h-1.5 min-w-0 flex-1 rounded-full transition-colors ${
-                index === stepIndex
-                  ? "bg-[var(--accent-primary)]"
-                  : "bg-[var(--border-subtle)] hover:bg-[var(--accent-soft)]"
-              }`}
-            />
+              className="flex min-h-11 min-w-0 flex-1 items-center"
+            >
+              <span
+                className={`h-1.5 w-full rounded-full transition-colors ${
+                  index === stepIndex
+                    ? "bg-[var(--accent-primary)]"
+                    : "bg-[var(--border-subtle)] hover:bg-[var(--accent-soft)]"
+                }`}
+              />
+            </button>
           ))}
         </nav>
 
-        <h2 className="mt-4 text-base font-semibold tracking-tight">
+        <h2
+          aria-live="polite"
+          className="mt-1 text-sm font-semibold tracking-tight sm:mt-2 sm:text-base"
+        >
           {step.title}
         </h2>
-        <p className="mt-1.5 text-sm leading-6 text-[var(--text-secondary)]">
-          {step.description}
+        <p
+          role="status"
+          className="mt-1 line-clamp-2 text-xs leading-4 text-[var(--text-secondary)] sm:text-sm sm:leading-6"
+        >
+          {step.task}
         </p>
 
-        {"points" in step && (
-          <ul className="mt-4 space-y-2.5">
-            {visiblePoints.map((point) => (
-              <li
-                key={point}
-                className="flex gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-sm leading-6 text-[var(--text-primary)]"
-              >
-                <span
-                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]"
-                  aria-hidden="true"
-                />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {"shortcuts" in step && (
-          <dl className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {step.shortcuts.map(([shortcut, action]) => (
-              <div
-                key={shortcut}
-                className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
-              >
-                <dt>
-                  <kbd className="inline-flex max-w-full rounded-md border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-2 py-1 font-mono text-[10px] font-semibold text-[var(--accent-primary)]">
-                    {shortcut}
-                  </kbd>
-                </dt>
-                <dd className="mt-1.5 text-xs leading-5 text-[var(--text-secondary)]">
-                  {action}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs">
+        <label className="app-guide-desktop-only mt-2 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
           <span>Show guide on startup</span>
           <input
             type="checkbox"
@@ -481,39 +463,44 @@ export function AppGuide({
           />
         </label>
 
-        <footer className="mt-4 flex items-center justify-between gap-3">
+        <footer className="app-guide-desktop-only mt-2 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="text-[11px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+            className="min-h-11 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
           >
-            Close guide
+            Skip guide
           </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => navigateToStep(stepIndex - 1)}
               disabled={stepIndex === 0}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-primary)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Previous guide step"
+              className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label="Previous task"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              onClick={() =>
-                stepIndex === steps.length - 1
-                  ? onClose()
-                  : navigateToStep(stepIndex + 1)
-              }
-              className="flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-[11px] font-semibold text-[var(--bg-surface)] transition hover:brightness-95"
+              onClick={completeCurrentStep}
+              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 text-xs font-semibold text-[var(--bg-surface)] transition hover:brightness-95"
             >
-              {stepIndex === steps.length - 1 ? "Done" : "Next"}
+              {stepIndex === steps.length - 1 ? "Finish" : "Skip task"}
               {stepIndex < steps.length - 1 && (
                 <ArrowRight className="h-3 w-3" />
               )}
             </button>
           </div>
+        </footer>
+        <footer className="app-guide-mobile-only hidden justify-end">
+          <button
+            type="button"
+            onClick={completeCurrentStep}
+            className="min-h-11 rounded-lg px-3 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+          >
+            Skip task
+          </button>
         </footer>
       </section>
     </div>

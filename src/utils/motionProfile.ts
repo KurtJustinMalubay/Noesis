@@ -16,18 +16,25 @@ export function getMotionProfile({
   deviceMemory,
   hardwareConcurrency,
 }: MotionCapabilities): MotionProfile {
-  const hasConstrainedMemory =
+  const hasKnownMemory =
     typeof deviceMemory === "number" &&
     Number.isFinite(deviceMemory) &&
-    deviceMemory > 0 &&
-    deviceMemory <= 2;
-  const hasConstrainedCpu =
+    deviceMemory > 0;
+  const hasKnownConcurrency =
     typeof hardwareConcurrency === "number" &&
     Number.isFinite(hardwareConcurrency) &&
-    hardwareConcurrency > 0 &&
+    hardwareConcurrency > 0;
+  const hasConstrainedMemory =
+    hasKnownMemory &&
+    deviceMemory <= 2;
+  const hasConstrainedCpu =
+    hasKnownConcurrency &&
     hardwareConcurrency <= 2;
 
-  return hasConstrainedMemory || hasConstrainedCpu
+  return hasConstrainedMemory ||
+    hasConstrainedCpu ||
+    !hasKnownMemory ||
+    !hasKnownConcurrency
     ? "efficient"
     : "standard";
 }

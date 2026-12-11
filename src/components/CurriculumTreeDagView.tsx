@@ -656,7 +656,7 @@ export function CurriculumTreeDagView({
                 <div>
                   <h3 className="text-sm font-bold">Generate a curriculum map</h3>
                   <p className="mt-1 text-[11px] leading-5 text-[var(--color-muted)]">
-                    Describe the program scope or add a syllabus. AI drafts subjects and supported prerequisite connections.
+                    Describe what you want to learn, or add a syllabus. AI suggests subjects and prerequisite connections when supported.
                   </p>
                 </div>
               </div>
@@ -686,7 +686,7 @@ export function CurriculumTreeDagView({
               {isGenerating && (
                 <p role="status" className="mt-4 flex items-center gap-2 text-xs text-[var(--color-muted)]">
                   <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                  Generating in the background. You can switch views; this progress will remain here.
+                  Generating. You can switch views.
                 </p>
               )}
               <div className="mt-5 flex justify-end gap-2">
@@ -717,7 +717,7 @@ export function CurriculumTreeDagView({
               <GitBranch className="h-9 w-9 text-[var(--color-muted)]" />
               <h3 className="mt-3 text-base font-semibold">No curriculum maps yet</h3>
               <p className="mt-1 max-w-md text-xs leading-5 text-[var(--color-muted)]">
-                Create a curriculum map for a semester, year, or full program. Add subjects, connect prerequisites, and link each subject to its own workspace.
+                Create a curriculum for a semester, year, or program. Add subjects, connect what comes first, and link each subject to a study space.
               </p>
               <button
                 type="button"
@@ -737,6 +737,7 @@ export function CurriculumTreeDagView({
                 label="Curriculum"
               />
               <DagCanvas
+                    isActive={isActive}
                     nodeKind="subject"
                     showArchiveControls={false}
                     existingWorkspaces={linkableWorkspaces}
@@ -770,7 +771,7 @@ export function CurriculumTreeDagView({
                               {node.title}
                             </span>
                             <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.06em] ${
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${
                                 activeWorkspace
                                   ? "bg-[color-mix(in_srgb,var(--color-success)_14%,var(--color-panel))] text-[var(--color-success)]"
                                   : archivedWorkspace
@@ -801,14 +802,14 @@ export function CurriculumTreeDagView({
                               }
                               className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95"
                             >
-                              Open workspace
+                              Open study space
                               <ArrowUpRight className="h-3.5 w-3.5" />
                             </button>
                           ) : archivedWorkspace ? (
                             <div className="flex flex-col gap-2">
                               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-2">
-                                <p className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)]">
-                                  Archived workspace found
+                                <p className="text-[9px] font-semibold text-[var(--color-muted)]">
+                                  Archived study space found
                                 </p>
                                 <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--color-ink)]">
                                   {archivedWorkspace.title}

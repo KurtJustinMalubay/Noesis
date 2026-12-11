@@ -373,8 +373,6 @@ export const useNoesisStore = create<NoesisState>((set, get) => ({
       set({ workspaceProgress: await getWorkspaceProgressSummaries() });
       if (!hasConfiguredApiKey()) {
         set({ activeModal: "settings" });
-      } else {
-        set({ activeModal: "new_workspace" });
       }
     }
   },

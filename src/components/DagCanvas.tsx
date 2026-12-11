@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,12 +39,24 @@ import { stripMathMarkup } from "./ui/normalizeMathMarkdown";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 import { ArchivedConceptsDialog } from "./ArchivedConceptsDialog";
 import { toUserErrorMessage } from "../utils/errors";
-import { getMotionDuration } from "../utils/motionProfile";
+import {
+  getMotionDuration,
+  shouldReduceMotion,
+} from "../utils/motionProfile";
+import {
+  CANVAS_MAX_SCALE,
+  CANVAS_MIN_SCALE,
+  getCanvasFitScale,
+  getCanvasPinchCamera,
+  getCanvasWheelScale,
+  getCanvasZoomPan,
+} from "../utils/canvasCamera";
 
 interface DagCanvasProps {
   nodeKind?: "concept" | "subject";
   showArchiveControls?: boolean;
   showHistoryControls?: boolean;
+  isActive?: boolean;
   workspaceId: string | null;
   isNativeFullscreen: boolean;
   nodes: GraphNode[];
@@ -127,11 +140,67 @@ interface EditorState {
 
 const EDGE_MIDPOINT_STAGGER = 12;
 const NODE_DRAG_THRESHOLD = 5;
+const INPUT_PORT_GRID_CELL_SIZE = 64;
+const EMPTY_GRAPH_NODES: GraphNode[] = [];
+
+function getEdgeKey(sourceId: string, targetId: string): string {
+  return `${sourceId}\u0000${targetId}`;
+}
+
+function getGraphEdgePath(
+  source: GraphNode,
+  target: GraphNode,
+  edgeIndex: number,
+  nodeWidth: number,
+  nodeHeight: number,
+  edgeRouting: UserPreferences["edgeRouting"]
+): string {
+  const x1 = source.pos_x + nodeWidth / 2;
+  const y1 = source.pos_y + nodeHeight + 4;
+  const x2 = target.pos_x + nodeWidth / 2;
+  const y2 = target.pos_y - 4;
+  const controlGap = Math.max(28, (y2 - y1) / 2);
+  const midY =
+    y1 + (y2 - y1) / 2 + ((edgeIndex % 3) - 1) * EDGE_MIDPOINT_STAGGER;
+
+  return edgeRouting === "orthogonal"
+    ? `M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}`
+    : `M ${x1} ${y1} C ${x1} ${y1 + controlGap}, ${x2} ${y2 - controlGap}, ${x2} ${y2}`;
+}
+
+function readDisplayedCamera(
+  element: HTMLElement | null,
+  fallback: { pan: { x: number; y: number }; scale: number }
+): { pan: { x: number; y: number }; scale: number } {
+  if (!element) return fallback;
+  const transform = window.getComputedStyle(element).transform;
+  const values = transform.match(/matrix(?:3d)?\(([^)]+)\)/)?.[1]
+    .split(",")
+    .map(Number);
+  if (!values || values.some((value) => !Number.isFinite(value))) {
+    return fallback;
+  }
+
+  if (values.length === 16) {
+    const scale = Math.hypot(values[0], values[1]);
+    return scale > 0
+      ? { pan: { x: values[12], y: values[13] }, scale }
+      : fallback;
+  }
+  if (values.length === 6) {
+    const scale = Math.hypot(values[0], values[1]);
+    return scale > 0
+      ? { pan: { x: values[4], y: values[5] }, scale }
+      : fallback;
+  }
+  return fallback;
+}
 
 export function DagCanvas({
   nodeKind = "concept",
   showArchiveControls = true,
   showHistoryControls = true,
+  isActive = true,
   workspaceId,
   isNativeFullscreen,
   nodes,
@@ -166,6 +235,14 @@ export function DagCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const graphTrackRef = useRef<HTMLDivElement>(null);
   const dotGridRef = useRef<HTMLDivElement>(null);
+  const containerRectRef = useRef<DOMRect | null>(null);
+  const showDotsRef = useRef(showDots);
+  showDotsRef.current = showDots;
+  const nodeElementsRef = useRef(new Map<string, HTMLDivElement>());
+  const edgeGroupElementsRef = useRef(new Map<string, SVGGElement>());
+  const connectionPathRef = useRef<SVGPathElement>(null);
+  const connectionFrameRef = useRef<number | null>(null);
+  const cameraMotionActiveRef = useRef(false);
   const pointerDownClientRef = useRef<{ x: number; y: number; isBackground: boolean } | null>(null);
   const [pan, setPan] = useState({ x: 450, y: 80 });
   const [scale, setScale] = useState(1);
@@ -173,9 +250,6 @@ export function DagCanvas({
   const [isDragging, setIsDragging] = useState(false);
   const [cameraDuration, setCameraDuration] = useState<number | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const [positionOverrides, setPositionOverrides] = useState(
-    () => new Map<string, { x: number; y: number }>()
-  );
   const [connection, setConnection] = useState<ConnectionDragState | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<{
     sourceId: string;
@@ -203,6 +277,10 @@ export function DagCanvas({
   const cameraTimer = useRef<number | null>(null);
   const cameraCommitTimer = useRef<number | null>(null);
   const cameraFrame = useRef<number | null>(null);
+  const nodeDragFrameRef = useRef<number | null>(null);
+  const canvasSizeTimerRef = useRef<number | null>(null);
+  const latestCanvasSizeRef = useRef({ width: 0, height: 0 });
+  const hasCanvasSizeRef = useRef(false);
   const pendingCamera = useRef<{
     pan: { x: number; y: number };
     scale: number;
@@ -222,6 +300,7 @@ export function DagCanvas({
     scale: number;
     pan: { x: number; y: number };
   } | null>(null);
+  const previousFullscreenRef = useRef(isNativeFullscreen);
 
   useEffect(() => {
     const mobileViewport = window.matchMedia("(max-width: 760px)");
@@ -243,17 +322,31 @@ export function DagCanvas({
     const container = containerRef.current;
     if (!container) return;
     const observer = new ResizeObserver(([entry]) => {
-      setCanvasSize({
+      containerRectRef.current = container.getBoundingClientRect();
+      const nextSize = {
         width: entry.contentRect.width,
         height: entry.contentRect.height,
-      });
+      };
+      latestCanvasSizeRef.current = nextSize;
+      if (!hasCanvasSizeRef.current) {
+        hasCanvasSizeRef.current = true;
+        setCanvasSize(nextSize);
+        return;
+      }
+      if (canvasSizeTimerRef.current !== null) {
+        window.clearTimeout(canvasSizeTimerRef.current);
+      }
+      canvasSizeTimerRef.current = window.setTimeout(() => {
+        canvasSizeTimerRef.current = null;
+        setCanvasSize(latestCanvasSizeRef.current);
+      }, 100);
     });
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    if (!selectedEdge) return;
+    if (!isActive || !selectedEdge) return;
 
     const dismissDisconnectAction = (event: PointerEvent) => {
       if (
@@ -268,29 +361,56 @@ export function DagCanvas({
     document.addEventListener("pointerdown", dismissDisconnectAction, true);
     return () =>
       document.removeEventListener("pointerdown", dismissDisconnectAction, true);
-  }, [selectedEdge]);
+  }, [isActive, selectedEdge]);
 
   const updateDotGridCamera = (
     nextPan: { x: number; y: number },
     nextScale: number
   ) => {
     const dotGrid = dotGridRef.current;
-    if (!dotGrid || !showDots) return;
+    if (!dotGrid || !showDotsRef.current) return;
     const gridSize = 24 * nextScale;
     const offset = (value: number) =>
       ((value % gridSize) + gridSize) % gridSize;
-    dotGrid.style.backgroundSize = `${gridSize}px ${gridSize}px`;
-    dotGrid.style.transform = `translate3d(${offset(nextPan.x)}px, ${offset(nextPan.y)}px, 0)`;
+    const backgroundSize = `${gridSize}px ${gridSize}px`;
+    const transform = `translate3d(${offset(nextPan.x)}px, ${offset(nextPan.y)}px, 0)`;
+    if (dotGrid.style.backgroundSize !== backgroundSize) {
+      dotGrid.style.backgroundSize = backgroundSize;
+    }
+    if (dotGrid.style.transform !== transform) {
+      dotGrid.style.transform = transform;
+    }
   };
   const applyCameraToDom = (
     nextPan: { x: number; y: number },
     nextScale: number
   ) => {
-    if (graphTrackRef.current) {
-      graphTrackRef.current.style.transform =
-        `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextScale})`;
+    const graphTrack = graphTrackRef.current;
+    const transform = `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextScale})`;
+    if (graphTrack && graphTrack.style.transform !== transform) {
+      graphTrack.style.transform = transform;
     }
-    updateDotGridCamera(nextPan, nextScale);
+  };
+  const setCameraMotionActive = (active: boolean) => {
+    cameraMotionActiveRef.current = active;
+    if (graphTrackRef.current) {
+      graphTrackRef.current.style.willChange = active ? "transform" : "auto";
+    }
+    if (dotGridRef.current) {
+      dotGridRef.current.style.opacity =
+        active || !showDotsRef.current ? "0" : "1";
+    }
+  };
+  const flushCameraFrame = () => {
+    if (cameraFrame.current !== null) {
+      window.cancelAnimationFrame(cameraFrame.current);
+      cameraFrame.current = null;
+    }
+    const nextCamera = pendingCamera.current;
+    pendingCamera.current = null;
+    if (nextCamera) {
+      applyCameraToDom(nextCamera.pan, nextCamera.scale);
+    }
   };
   const queueCameraDomUpdate = (
     nextPan: { x: number; y: number },
@@ -307,6 +427,12 @@ export function DagCanvas({
       }
     });
   };
+  const finishCameraMotion = () => {
+    flushCameraFrame();
+    applyCameraToDom(panRef.current, scaleRef.current);
+    updateDotGridCamera(panRef.current, scaleRef.current);
+    setCameraMotionActive(false);
+  };
   const scheduleCameraStateCommit = () => {
     if (cameraCommitTimer.current !== null) {
       window.clearTimeout(cameraCommitTimer.current);
@@ -315,6 +441,7 @@ export function DagCanvas({
       cameraCommitTimer.current = null;
       setPan(panRef.current);
       setScale(scaleRef.current);
+      finishCameraMotion();
     }, 120);
   };
   const commitCameraState = () => {
@@ -322,25 +449,20 @@ export function DagCanvas({
       window.clearTimeout(cameraCommitTimer.current);
       cameraCommitTimer.current = null;
     }
+    flushCameraFrame();
     setPan(panRef.current);
     setScale(scaleRef.current);
   };
   const displayNodes = useMemo(
-    () =>
-      nodes.map((node) => {
-        const override = positionOverrides.get(node.id);
-        return override
-          ? { ...node, pos_x: override.x, pos_y: override.y }
-          : node;
-      }),
-    [nodes, positionOverrides]
+    () => (isActive ? nodes : EMPTY_GRAPH_NODES),
+    [isActive, nodes]
   );
   const layoutKey = useMemo(
     () =>
-      nodes
-        .map((node) => `${node.id}:${node.pos_x}:${node.pos_y}`)
-        .join(":"),
-    [nodes]
+      isActive
+        ? nodes.map((node) => `${node.id}:${node.pos_x}:${node.pos_y}`).join(":")
+        : "",
+    [isActive, nodes]
   );
   const lastViewRef = useRef<{
     workspaceId: string | null;
@@ -352,6 +474,10 @@ export function DagCanvas({
     const parents = new Map<string, string[]>();
     const children = new Map<string, string[]>();
     const prerequisiteCounts = new Map<string, number>();
+    const connectionsByNode = new Map<string, GraphEdge[]>();
+    const edgeIndicesByNode = new Map<string, number[]>();
+    const edgeKeys = new Set<string>();
+    const inputPortGrid = new Map<string, GraphNode[]>();
     const layerSet = new Set<number>();
     let minX = displayNodes.length ? Number.POSITIVE_INFINITY : 0;
     let minY = displayNodes.length ? Number.POSITIVE_INFINITY : 0;
@@ -366,14 +492,45 @@ export function DagCanvas({
       minY = Math.min(minY, node.pos_y);
       maxX = Math.max(maxX, node.pos_x + nodeWidth);
       maxY = Math.max(maxY, node.pos_y + nodeHeight);
-    }
-    for (const edge of edges) {
-      parents.get(edge.target_id)?.push(edge.source_id);
-      children.get(edge.source_id)?.push(edge.target_id);
-      prerequisiteCounts.set(
-        edge.target_id,
-        (prerequisiteCounts.get(edge.target_id) ?? 0) + 1
+      const portCellX = Math.floor(
+        (node.pos_x + nodeWidth / 2) / INPUT_PORT_GRID_CELL_SIZE
       );
+      const portCellY = Math.floor(node.pos_y / INPUT_PORT_GRID_CELL_SIZE);
+      const cellKey = `${portCellX}:${portCellY}`;
+      const cell = inputPortGrid.get(cellKey);
+      if (cell) cell.push(node);
+      else inputPortGrid.set(cellKey, [node]);
+    }
+    if (isActive) {
+      edges.forEach((edge, edgeIndex) => {
+        const connections = (nodeId: string) => {
+          let items = connectionsByNode.get(nodeId);
+          if (!items) {
+            items = [];
+            connectionsByNode.set(nodeId, items);
+          }
+          items.push(edge);
+        };
+        const indices = (nodeId: string) => {
+          let items = edgeIndicesByNode.get(nodeId);
+          if (!items) {
+            items = [];
+            edgeIndicesByNode.set(nodeId, items);
+          }
+          items.push(edgeIndex);
+        };
+        connections(edge.source_id);
+        connections(edge.target_id);
+        indices(edge.source_id);
+        indices(edge.target_id);
+        edgeKeys.add(getEdgeKey(edge.source_id, edge.target_id));
+        parents.get(edge.target_id)?.push(edge.source_id);
+        children.get(edge.source_id)?.push(edge.target_id);
+        prerequisiteCounts.set(
+          edge.target_id,
+          (prerequisiteCounts.get(edge.target_id) ?? 0) + 1
+        );
+      });
     }
 
     return {
@@ -381,13 +538,17 @@ export function DagCanvas({
       parents,
       children,
       prerequisiteCounts,
+      connectionsByNode,
+      edgeIndicesByNode,
+      edgeKeys,
+      inputPortGrid,
       layerIndices: Array.from(layerSet).sort((a, b) => a - b),
       minX,
       minY,
       maxX,
       maxY,
     };
-  }, [displayNodes, edges, nodeWidth, nodeHeight]);
+  }, [displayNodes, edges, isActive, nodeWidth, nodeHeight]);
   const minimap = useMemo(() => {
     if (!displayNodes.length || !canvasSize.width || !canvasSize.height) {
       return null;
@@ -503,6 +664,7 @@ export function DagCanvas({
     return { ancestors, descendants, lineageIds };
   }, [focusNodeId, graphIndexes]);
   const validTargetIds = useMemo(() => {
+    if (!isActive) return new Set<string>();
     const sourceId = connection?.sourceId;
     if (!sourceId) return new Set<string>();
     const parents = new Map<string, string[]>();
@@ -529,14 +691,28 @@ export function DagCanvas({
           (node) =>
             node.id !== sourceId &&
             !nodesThatReachSource.has(node.id) &&
-            !edges.some(
-              (edge) =>
-                edge.source_id === sourceId && edge.target_id === node.id
-            )
+            !graphIndexes.edgeKeys.has(getEdgeKey(sourceId, node.id))
         )
         .map((node) => node.id)
     );
-  }, [connection?.sourceId, displayNodes, edges]);
+  }, [connection?.sourceId, displayNodes, edges, graphIndexes.edgeKeys, isActive]);
+
+  const drawConnectionPath = (current: ConnectionDragState) => {
+    const source = graphIndexes.nodeMap.get(current.sourceId);
+    if (!source || !connectionPathRef.current) return;
+    const x1 = source.pos_x + nodeWidth / 2;
+    const y1 = source.pos_y + nodeHeight + 4;
+    connectionPathRef.current.setAttribute(
+      "d",
+      `M ${x1} ${y1} C ${x1} ${y1 + 36}, ${current.x} ${current.y - 36}, ${current.x} ${current.y}`
+    );
+    connectionPathRef.current.setAttribute(
+      "stroke",
+      current.targetId && !current.targetIsValid
+        ? "#dc4e4e"
+        : "var(--color-accent)"
+    );
+  };
 
   const showError = (error: unknown) => {
     onToast(toUserErrorMessage(error, "Could not complete the canvas action."));
@@ -557,27 +733,58 @@ export function DagCanvas({
 
   const animateCamera = (duration: number) => {
     if (cameraTimer.current !== null) {
+      const displayed = readDisplayedCamera(graphTrackRef.current, {
+        pan: panRef.current,
+        scale: scaleRef.current,
+      });
+      panRef.current = displayed.pan;
+      scaleRef.current = displayed.scale;
+      setPan(displayed.pan);
+      setScale(displayed.scale);
       window.clearTimeout(cameraTimer.current);
     }
-    const motionDuration = getMotionDuration(duration);
+    const motionDuration = shouldReduceMotion()
+      ? 0
+      : getMotionDuration(duration);
+    setCameraMotionActive(true);
     setCameraDuration(motionDuration);
     cameraTimer.current = window.setTimeout(() => {
       setCameraDuration(null);
       cameraTimer.current = null;
+      finishCameraMotion();
     }, motionDuration);
   };
 
   const stopCameraAnimation = () => {
     if (cameraTimer.current !== null) {
+      const displayed = readDisplayedCamera(graphTrackRef.current, {
+        pan: panRef.current,
+        scale: scaleRef.current,
+      });
+      panRef.current = displayed.pan;
+      scaleRef.current = displayed.scale;
+      flushCameraFrame();
       window.clearTimeout(cameraTimer.current);
       cameraTimer.current = null;
+      setPan(displayed.pan);
+      setScale(displayed.scale);
+    }
+    if (cameraCommitTimer.current !== null) {
+      window.clearTimeout(cameraCommitTimer.current);
+      cameraCommitTimer.current = null;
     }
     setCameraDuration(null);
+    finishCameraMotion();
   };
 
   const fitGraph = () => {
+    if (!isActive) return;
     animateCamera(300);
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect =
+      containerRectRef.current ??
+      containerRef.current?.getBoundingClientRect() ??
+      null;
+    if (rect) containerRectRef.current = rect;
     const width = rect?.width ?? 900;
     const height = rect?.height ?? 650;
     if (nodes.length === 0) {
@@ -590,12 +797,12 @@ export function DagCanvas({
     }
     const graphWidth = graphIndexes.maxX - graphIndexes.minX;
     const graphHeight = graphIndexes.maxY - graphIndexes.minY;
-    const nextScale = Math.min(
-      1.35,
-      (width - 100) / graphWidth,
-      (height - 140) / graphHeight
+    const boundedScale = getCanvasFitScale(
+      width,
+      height,
+      graphWidth,
+      graphHeight
     );
-    const boundedScale = Math.max(0.35, nextScale);
     const nextPan = {
       x:
         (width - graphWidth * boundedScale) / 2 -
@@ -609,6 +816,7 @@ export function DagCanvas({
   };
 
   useEffect(() => {
+    if (!isActive) return;
     const shouldFit =
       lastViewRef.current.workspaceId !== workspaceId ||
       lastViewRef.current.layoutMode === null ||
@@ -617,12 +825,35 @@ export function DagCanvas({
         lastViewRef.current.layoutKey !== layoutKey);
     lastViewRef.current = { workspaceId, layoutKey, layoutMode };
     if (shouldFit) fitGraph();
-  }, [layoutKey, layoutMode, workspaceId]);
+  }, [isActive, layoutKey, layoutMode, workspaceId]);
 
   useEffect(() => {
+    if (previousFullscreenRef.current === isNativeFullscreen) return;
+    previousFullscreenRef.current = isNativeFullscreen;
+    if (!isActive) return;
     const frame = window.requestAnimationFrame(fitGraph);
     return () => window.cancelAnimationFrame(frame);
-  }, [isNativeFullscreen]);
+  }, [isActive, isNativeFullscreen]);
+
+  useEffect(() => {
+    if (isActive) return;
+    stopCameraAnimation();
+    commitCameraState();
+    if (nodeDragFrameRef.current !== null) {
+      window.cancelAnimationFrame(nodeDragFrameRef.current);
+      nodeDragFrameRef.current = null;
+    }
+    if (connectionFrameRef.current !== null) {
+      window.cancelAnimationFrame(connectionFrameRef.current);
+      connectionFrameRef.current = null;
+    }
+    activeTouchPointersRef.current.clear();
+    pinchRef.current = null;
+    nodeDragRef.current = null;
+    connectionRef.current = null;
+    setConnection(null);
+    setIsDragging(false);
+  }, [isActive]);
 
   useEffect(() => {
     setShowArchivedConcepts(false);
@@ -637,6 +868,15 @@ export function DagCanvas({
       if (cameraFrame.current !== null) {
         window.cancelAnimationFrame(cameraFrame.current);
       }
+      if (connectionFrameRef.current !== null) {
+        window.cancelAnimationFrame(connectionFrameRef.current);
+      }
+      if (nodeDragFrameRef.current !== null) {
+        window.cancelAnimationFrame(nodeDragFrameRef.current);
+      }
+      if (canvasSizeTimerRef.current !== null) {
+        window.clearTimeout(canvasSizeTimerRef.current);
+      }
       if (layoutTimer.current !== null) window.clearTimeout(layoutTimer.current);
       if (invalidTargetTimer.current !== null) {
         window.clearTimeout(invalidTargetTimer.current);
@@ -647,6 +887,10 @@ export function DagCanvas({
 
   const startPan = (e: React.PointerEvent) => {
     stopCameraAnimation();
+    containerRectRef.current =
+      containerRef.current?.getBoundingClientRect() ??
+      containerRectRef.current;
+    setCameraMotionActive(true);
     setIsDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     dragOrigin.current = {
@@ -655,22 +899,28 @@ export function DagCanvas({
     };
   };
 
-  const handlePointerDownCapture = (e: React.PointerEvent) => {
-    if (e.button !== 1) return;
-    e.preventDefault();
-    e.stopPropagation();
-    startPan(e);
-  };
-
-  const handlePointerDown = (e: React.PointerEvent) => {
+  const handlePointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    containerRectRef.current =
+      containerRef.current?.getBoundingClientRect() ??
+      containerRectRef.current;
     if (e.pointerType === "touch") {
+      if (pinchRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
       activeTouchPointersRef.current.set(e.pointerId, {
         x: e.clientX,
         y: e.clientY,
       });
       if (activeTouchPointersRef.current.size === 2) {
         const points = Array.from(activeTouchPointersRef.current.values());
-        const rect = containerRef.current?.getBoundingClientRect();
+        const rect =
+          containerRectRef.current ??
+          containerRef.current?.getBoundingClientRect() ??
+          null;
+        if (rect) containerRectRef.current = rect;
         const midX = (points[0].x + points[1].x) / 2 - (rect?.left ?? 0);
         const midY = (points[0].y + points[1].y) / 2 - (rect?.top ?? 0);
         const distance = Math.max(
@@ -680,6 +930,7 @@ export function DagCanvas({
         nodeDragRef.current = null;
         pointerDownClientRef.current = null;
         stopCameraAnimation();
+        setCameraMotionActive(true);
         setIsDragging(false);
         pinchRef.current = {
           distance,
@@ -688,10 +939,22 @@ export function DagCanvas({
           scale: scaleRef.current,
           pan: { ...panRef.current },
         };
-        e.currentTarget.setPointerCapture(e.pointerId);
-        return;
+        for (const pointerId of activeTouchPointersRef.current.keys()) {
+          e.currentTarget.setPointerCapture(pointerId);
+        }
+        e.preventDefault();
+        e.stopPropagation();
       }
+      return;
     }
+
+    if (e.button !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    startPan(e);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const target = e.target;
     if (
@@ -730,22 +993,19 @@ export function DagCanvas({
     const pinch = pinchRef.current;
     if (pinch && activeTouchPointersRef.current.size >= 2) {
       const points = Array.from(activeTouchPointersRef.current.values());
-      const rect = containerRef.current?.getBoundingClientRect();
+      const rect = containerRectRef.current;
       const midX = (points[0].x + points[1].x) / 2 - (rect?.left ?? 0);
       const midY = (points[0].y + points[1].y) / 2 - (rect?.top ?? 0);
       const distance = Math.max(
         1,
         Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
       );
-      const nextScale = Math.min(
-        1.6,
-        Math.max(0.35, pinch.scale * (distance / pinch.distance))
+      const { pan: nextPan, scale: nextScale } = getCanvasPinchCamera(
+        pinch,
+        distance,
+        midX,
+        midY
       );
-      const ratio = nextScale / pinch.scale;
-      const nextPan = {
-        x: midX - (pinch.midX - pinch.pan.x) * ratio,
-        y: midY - (pinch.midY - pinch.pan.y) * ratio,
-      };
       panRef.current = nextPan;
       scaleRef.current = nextScale;
       queueCameraDomUpdate(nextPan, nextScale);
@@ -762,7 +1022,7 @@ export function DagCanvas({
 
   const handlePointerUp = (e: React.PointerEvent) => {
     if (e.pointerType === "touch") {
-      activeTouchPointersRef.current.delete(e.pointerId);
+      if (!activeTouchPointersRef.current.delete(e.pointerId)) return;
       if (pinchRef.current && activeTouchPointersRef.current.size < 2) {
         pinchRef.current = null;
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -776,11 +1036,19 @@ export function DagCanvas({
             y: remaining.y - panRef.current.y,
           };
           setIsDragging(true);
+        } else {
+          finishCameraMotion();
+        }
+        return;
+      }
+      if (pinchRef.current) {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
         }
         return;
       }
     }
-    if (!isDragging) return;
+    if (!isDragging && !cameraMotionActiveRef.current) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -797,9 +1065,10 @@ export function DagCanvas({
     }
     commitCameraState();
     setIsDragging(false);
+    finishCameraMotion();
   };
 
-  const handleWheel = (e: React.WheelEvent) => {
+  const handleWheel = (e: WheelEvent) => {
     if (
       e.target instanceof Element &&
       e.target.closest("[data-canvas-popover], [data-canvas-toolbar]")
@@ -809,6 +1078,7 @@ export function DagCanvas({
     e.preventDefault();
     if (!e.ctrlKey && Math.abs(e.deltaX) > 2) {
       stopCameraAnimation();
+      setCameraMotionActive(true);
       const nextPan = {
         x: panRef.current.x - e.deltaX,
         y: panRef.current.y - e.deltaY,
@@ -819,32 +1089,39 @@ export function DagCanvas({
       return;
     }
     stopCameraAnimation();
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = containerRectRef.current;
     if (!rect) return;
-    const wheelDelta =
-      e.deltaY *
-      (e.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? 16
-        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? rect.height
-          : 1);
-    const rawScale = scaleRef.current * Math.exp(-wheelDelta * 0.0015);
-    const nextScale = Math.min(1.6, Math.max(0.35, rawScale));
-    const ratio = nextScale / scaleRef.current;
+    setCameraMotionActive(true);
+    const nextScale = getCanvasWheelScale(
+      scaleRef.current,
+      e.deltaY,
+      e.deltaMode,
+      rect.height
+    );
     const cursorX = e.clientX - rect.left;
     const cursorY = e.clientY - rect.top;
-    const nextPan = {
-      x: cursorX - (cursorX - panRef.current.x) * ratio,
-      y: cursorY - (cursorY - panRef.current.y) * ratio,
-    };
+    const nextPan = getCanvasZoomPan(
+      panRef.current,
+      scaleRef.current,
+      nextScale,
+      cursorX,
+      cursorY
+    );
     panRef.current = nextPan;
     scaleRef.current = nextScale;
     queueCameraDomUpdate(nextPan, nextScale);
     scheduleCameraStateCommit();
   };
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!isActive || !container) return;
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, [isActive, showDots]);
+
   const screenToWorld = (clientX: number, clientY: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = containerRectRef.current;
     if (!rect) return { x: 0, y: 0 };
     return {
       x: (clientX - rect.left - panRef.current.x) / scaleRef.current,
@@ -853,7 +1130,7 @@ export function DagCanvas({
   };
 
   const openAddEditor = (screenX: number, screenY: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = containerRectRef.current;
     const width = rect?.width ?? 900;
     const height = rect?.height ?? 650;
     const left = Math.max(16, Math.min(screenX, width - 336));
@@ -878,7 +1155,7 @@ export function DagCanvas({
   };
 
   const openEditEditor = (node: GraphNode) => {
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = containerRectRef.current;
     const width = rect?.width ?? 900;
     setOpenMenuNodeId(null);
     setEditorTitle(node.title);
@@ -951,7 +1228,7 @@ export function DagCanvas({
     ) {
       return;
     }
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = containerRectRef.current;
     if (!rect) return;
     openAddEditor(e.clientX - rect.left - 150, e.clientY - rect.top - 24);
   };
@@ -975,6 +1252,75 @@ export function DagCanvas({
     };
     nodeDragRef.current = drag;
     e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const applyNodeDragToDom = (drag: NodeDragState) => {
+    const nodeElement = nodeElementsRef.current.get(drag.nodeId);
+    if (nodeElement) {
+      nodeElement.style.transform = `translate3d(${drag.x}px, ${drag.y}px, 0)`;
+      nodeElement.style.willChange = "transform";
+    }
+
+    const draggedNode = graphIndexes.nodeMap.get(drag.nodeId);
+    if (!draggedNode) return;
+    const movedNode = { ...draggedNode, pos_x: drag.x, pos_y: drag.y };
+    for (const edgeIndex of graphIndexes.edgeIndicesByNode.get(drag.nodeId) ??
+      []) {
+      const edge = edges[edgeIndex];
+      if (!edge) continue;
+      const source =
+        edge.source_id === drag.nodeId
+          ? movedNode
+          : graphIndexes.nodeMap.get(edge.source_id);
+      const target =
+        edge.target_id === drag.nodeId
+          ? movedNode
+          : graphIndexes.nodeMap.get(edge.target_id);
+      if (!source || !target) continue;
+      const group = edgeGroupElementsRef.current.get(
+        getEdgeKey(edge.source_id, edge.target_id)
+      );
+      if (!group) continue;
+      const path = getGraphEdgePath(
+        source,
+        target,
+        edgeIndex,
+        nodeWidth,
+        nodeHeight,
+        edgeRouting
+      );
+      group.querySelectorAll("path").forEach((element) => {
+        element.setAttribute("d", path);
+      });
+    }
+  };
+
+  const flushNodeDragFrame = () => {
+    if (nodeDragFrameRef.current !== null) {
+      window.cancelAnimationFrame(nodeDragFrameRef.current);
+      nodeDragFrameRef.current = null;
+    }
+    if (nodeDragRef.current?.dragging) {
+      applyNodeDragToDom(nodeDragRef.current);
+    }
+  };
+
+  const queueNodeDragDomUpdate = () => {
+    if (nodeDragFrameRef.current !== null) return;
+    nodeDragFrameRef.current = window.requestAnimationFrame(() => {
+      nodeDragFrameRef.current = null;
+      const drag = nodeDragRef.current;
+      if (drag?.dragging) applyNodeDragToDom(drag);
+    });
+  };
+
+  const restoreNodeDragDom = (drag: NodeDragState) => {
+    const nodeElement = nodeElementsRef.current.get(drag.nodeId);
+    if (nodeElement) {
+      nodeElement.style.transform = `translate3d(${drag.startX}px, ${drag.startY}px, 0)`;
+    }
+    applyNodeDragToDom({ ...drag, x: drag.startX, y: drag.startY });
+    if (nodeElement) nodeElement.style.willChange = "auto";
   };
 
   const handleNodePointerMove = (
@@ -1006,20 +1352,7 @@ export function DagCanvas({
     }
     drag.x = x;
     drag.y = y;
-    setPositionOverrides((current) => {
-      const next = new Map(current);
-      next.set(nodeId, { x, y });
-      return next;
-    });
-  };
-
-  const clearPositionOverride = (nodeId: string) => {
-    setPositionOverrides((current) => {
-      if (!current.has(nodeId)) return current;
-      const next = new Map(current);
-      next.delete(nodeId);
-      return next;
-    });
+    queueNodeDragDomUpdate();
   };
 
   const handleNodePointerUp = (
@@ -1031,12 +1364,19 @@ export function DagCanvas({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    flushNodeDragFrame();
     nodeDragRef.current = null;
     if (!drag.dragging) return;
     suppressClickNodeId.current = nodeId;
     void onMoveNode(nodeId, drag.x, drag.y)
-      .catch(showError)
-      .finally(() => clearPositionOverride(nodeId));
+      .then(() => {
+        const nodeElement = nodeElementsRef.current.get(nodeId);
+        if (nodeElement) nodeElement.style.willChange = "auto";
+      })
+      .catch((error) => {
+        restoreNodeDragDom(drag);
+        showError(error);
+      });
   };
 
   const handleNodePointerCancel = (
@@ -1048,8 +1388,11 @@ export function DagCanvas({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    if (drag.dragging) {
+      flushNodeDragFrame();
+      restoreNodeDragDom(drag);
+    }
     nodeDragRef.current = null;
-    if (drag.dragging) clearPositionOverride(nodeId);
   };
 
   const findInputPortTarget = (
@@ -1058,29 +1401,77 @@ export function DagCanvas({
     sourceId: string
   ): { nodeId: string; valid: boolean } | null => {
     let closest: { nodeId: string; distance: number } | null = null;
-    for (const node of displayNodes) {
-      const portX = node.pos_x + nodeWidth / 2;
-      const portY = node.pos_y;
-      const distance = Math.hypot(portX - x, portY - y);
-      if (
-        distance <= 20 &&
-        (!closest || distance < closest.distance)
-      ) {
-        closest = { nodeId: node.id, distance };
+    const cellX = Math.floor(x / INPUT_PORT_GRID_CELL_SIZE);
+    const cellY = Math.floor(y / INPUT_PORT_GRID_CELL_SIZE);
+    for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+      for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+        const cell =
+          graphIndexes.inputPortGrid.get(
+            `${cellX + offsetX}:${cellY + offsetY}`
+          ) ?? [];
+        for (const node of cell) {
+          const portX = node.pos_x + nodeWidth / 2;
+          const portY = node.pos_y;
+          const distance = Math.hypot(portX - x, portY - y);
+          if (
+            distance <= 20 &&
+            (!closest || distance < closest.distance)
+          ) {
+            closest = { nodeId: node.id, distance };
+          }
+        }
       }
     }
     if (!closest) return null;
     const targetId = closest.nodeId;
-    const duplicate = edges.some(
-      (edge) => edge.source_id === sourceId && edge.target_id === targetId
-    );
+    const current = connectionRef.current;
+    if (current?.targetId === targetId) {
+      return {
+        nodeId: targetId,
+        valid: current.targetIsValid,
+      };
+    }
     return {
       nodeId: targetId,
       valid:
         targetId !== sourceId &&
-        !duplicate &&
+        !graphIndexes.edgeKeys.has(getEdgeKey(sourceId, targetId)) &&
         !canReach(edges, targetId, sourceId),
     };
+  };
+
+  const updateConnectionPreview = () => {
+    const current = connectionRef.current;
+    if (!current) return;
+    const target = findInputPortTarget(current.x, current.y, current.sourceId);
+    const next = {
+      ...current,
+      targetId: target?.nodeId ?? null,
+      targetIsValid: target?.valid ?? false,
+    };
+    const targetChanged =
+      current.targetId !== next.targetId ||
+      current.targetIsValid !== next.targetIsValid;
+    connectionRef.current = next;
+    if (targetChanged) setConnection(next);
+
+    drawConnectionPath(next);
+  };
+
+  const queueConnectionPreviewUpdate = () => {
+    if (connectionFrameRef.current !== null) return;
+    connectionFrameRef.current = window.requestAnimationFrame(() => {
+      connectionFrameRef.current = null;
+      updateConnectionPreview();
+    });
+  };
+
+  const flushConnectionPreviewUpdate = () => {
+    if (connectionFrameRef.current !== null) {
+      window.cancelAnimationFrame(connectionFrameRef.current);
+      connectionFrameRef.current = null;
+    }
+    updateConnectionPreview();
   };
 
   const handleOutputPointerDown = (
@@ -1089,6 +1480,9 @@ export function DagCanvas({
   ) => {
     e.preventDefault();
     e.stopPropagation();
+    containerRectRef.current =
+      containerRef.current?.getBoundingClientRect() ??
+      containerRectRef.current;
     const world = screenToWorld(e.clientX, e.clientY);
     const next: ConnectionDragState = {
       sourceId: node.id,
@@ -1111,16 +1505,8 @@ export function DagCanvas({
     e.preventDefault();
     e.stopPropagation();
     const world = screenToWorld(e.clientX, e.clientY);
-    const target = findInputPortTarget(world.x, world.y, current.sourceId);
-    const next = {
-      ...current,
-      x: world.x,
-      y: world.y,
-      targetId: target?.nodeId ?? null,
-      targetIsValid: target?.valid ?? false,
-    };
-    connectionRef.current = next;
-    setConnection(next);
+    connectionRef.current = { ...current, x: world.x, y: world.y };
+    queueConnectionPreviewUpdate();
   };
 
   const flashInvalidTarget = (targetId: string) => {
@@ -1137,9 +1523,13 @@ export function DagCanvas({
   const handleOutputPointerUp = (
     e: React.PointerEvent<HTMLButtonElement>
   ) => {
+    if (e.pointerType === "touch") {
+      activeTouchPointersRef.current.delete(e.pointerId);
+    }
     const current = connectionRef.current;
     if (!current || current.pointerId !== e.pointerId) return;
     e.stopPropagation();
+    flushConnectionPreviewUpdate();
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -1175,6 +1565,9 @@ export function DagCanvas({
   const handleOutputPointerCancel = (
     e: React.PointerEvent<HTMLButtonElement>
   ) => {
+    if (e.pointerType === "touch") {
+      activeTouchPointersRef.current.delete(e.pointerId);
+    }
     const current = connectionRef.current;
     if (!current || current.pointerId !== e.pointerId) return;
     e.stopPropagation();
@@ -1227,6 +1620,7 @@ export function DagCanvas({
 
   useEffect(() => {
     if (
+      !isActive ||
       !editor &&
       !openMenuNodeId &&
       !selectedEdge &&
@@ -1265,6 +1659,7 @@ export function DagCanvas({
   }, [
     confirmDeleteNode,
     editor,
+    isActive,
     isMoreMenuOpen,
     onDeselectNode,
     openMenuNodeId,
@@ -1273,7 +1668,7 @@ export function DagCanvas({
   ]);
 
   useEffect(() => {
-    if (!openMenuNodeId && !editor && !isMoreMenuOpen) return;
+    if (!isActive || (!openMenuNodeId && !editor && !isMoreMenuOpen)) return;
     const handleOutsidePointerDown = (event: PointerEvent) => {
       if (
         event.target instanceof Element &&
@@ -1290,7 +1685,23 @@ export function DagCanvas({
     window.addEventListener("pointerdown", handleOutsidePointerDown);
     return () =>
       window.removeEventListener("pointerdown", handleOutsidePointerDown);
-  }, [editor, isMoreMenuOpen, openMenuNodeId]);
+  }, [editor, isActive, isMoreMenuOpen, openMenuNodeId]);
+
+  useLayoutEffect(() => {
+    if (!isActive) return;
+    applyCameraToDom(panRef.current, scaleRef.current);
+    if (cameraMotionActiveRef.current) {
+      if (dotGridRef.current) dotGridRef.current.style.opacity = "0";
+    } else {
+      updateDotGridCamera(panRef.current, scaleRef.current);
+      if (dotGridRef.current) {
+        dotGridRef.current.style.opacity = showDots ? "1" : "0";
+      }
+    }
+    if (connectionRef.current) {
+      drawConnectionPath(connectionRef.current);
+    }
+  });
 
   const startLayoutAnimation = () => {
     setIsAnimatingLayout(true);
@@ -1328,6 +1739,17 @@ export function DagCanvas({
   };
 
   const layerStep = nodeHeight + verticalGap;
+  if (!isActive) {
+    return (
+      <div
+        ref={containerRef}
+        aria-hidden="true"
+        inert
+        className="relative h-full w-full overflow-hidden bg-[var(--color-canvas)]"
+      />
+    );
+  }
+
   return (
     <div
       ref={containerRef}
@@ -1339,12 +1761,11 @@ export function DagCanvas({
       onPointerCancel={handlePointerUp}
       onAuxClick={handleAuxClick}
       onPointerLeave={() => setHoveredNodeId(null)}
-      onWheel={handleWheel}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleCanvasKeyDown}
       className={`relative h-full w-full touch-none overflow-hidden bg-[var(--color-canvas)] select-none outline-none ${
         isDragging ? "cursor-grabbing" : "cursor-grab"
-      }`}
+      } focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--color-focus-ring)]`}
     >
       <div
         ref={dotGridRef}
@@ -1355,15 +1776,10 @@ export function DagCanvas({
             ? {
                 backgroundImage:
                   "radial-gradient(circle at 0 0, var(--color-canvas-dot) 0.65px, transparent 0.65px)",
-                backgroundSize: `${24 * scale}px ${24 * scale}px`,
+                backgroundSize: "24px 24px",
                 backgroundPosition: "0 0",
-                inset: "-40px",
-                transform: `translate3d(${
-                  ((pan.x % (24 * scale)) + 24 * scale) % (24 * scale)
-                }px, ${
-                  ((pan.y % (24 * scale)) + 24 * scale) % (24 * scale)
-                }px, 0)`,
-                willChange: "transform",
+                inset: 0,
+                transition: "opacity 70ms linear",
               }
             : { display: "none" }
         }
@@ -1371,9 +1787,7 @@ export function DagCanvas({
       <div
         ref={graphTrackRef}
         style={{
-          transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
           transformOrigin: "0 0",
-          willChange: isDragging || pinchRef.current ? "transform" : "auto",
           transition:
             cameraDuration !== null && !isDragging
             ? `transform ${cameraDuration}ms var(--ease-spring)`
@@ -1393,8 +1807,8 @@ export function DagCanvas({
                 height: nodeHeight + 60,
               }}
             >
-              <span className="absolute -top-3 left-4 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-1 font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                Layer {layer + 1}
+              <span className="absolute -top-3 left-4 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-1 font-mono text-[9px] font-medium text-[var(--color-muted)]">
+                Section {layer + 1}
               </span>
             </div>
           ))}
@@ -1460,13 +1874,6 @@ export function DagCanvas({
             const tgt = graphIndexes.nodeMap.get(edge.target_id);
             if (!src || !tgt) return null;
 
-            const x1 = src.pos_x + nodeWidth / 2;
-            const y1 = src.pos_y + nodeHeight + 4;
-            const x2 = tgt.pos_x + nodeWidth / 2;
-            const y2 = tgt.pos_y - 4;
-            const controlGap = Math.max(28, (y2 - y1) / 2);
-            const midY =
-              y1 + (y2 - y1) / 2 + ((edgeIndex % 3) - 1) * EDGE_MIDPOINT_STAGGER;
             const isMastered = src.status === "mastered";
             const isLockedPath = tgt.status === "locked";
             const isInProgressPath = src.status === "in_progress";
@@ -1490,14 +1897,23 @@ export function DagCanvas({
                     : isUpstream
                       ? "var(--color-edge-upstream)"
                       : "var(--color-edge-active)";
-            const path =
-              edgeRouting === "orthogonal"
-                ? `M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}`
-                : `M ${x1} ${y1} C ${x1} ${y1 + controlGap}, ${x2} ${y2 - controlGap}, ${x2} ${y2}`;
+            const path = getGraphEdgePath(
+              src,
+              tgt,
+              edgeIndex,
+              nodeWidth,
+              nodeHeight,
+              edgeRouting
+            );
+            const edgeKey = getEdgeKey(edge.source_id, edge.target_id);
 
             return (
               <g
                 key={`${edge.source_id}-${edge.target_id}`}
+                ref={(element) => {
+                  if (element) edgeGroupElementsRef.current.set(edgeKey, element);
+                  else edgeGroupElementsRef.current.delete(edgeKey);
+                }}
                 opacity={
                   selectedEdge
                     ? isSelected
@@ -1515,7 +1931,7 @@ export function DagCanvas({
                   strokeWidth="16"
                   role="button"
                   tabIndex={0}
-                  aria-label={`Select prerequisite connection from ${src.title} to ${tgt.title}`}
+                  aria-label={`Select connection from ${src.title} to ${tgt.title}`}
                   aria-keyshortcuts="Enter Space"
                   className="pointer-events-auto cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
                   style={{ pointerEvents: "stroke" }}
@@ -1576,6 +1992,7 @@ export function DagCanvas({
               const y1 = source.pos_y + nodeHeight + 4;
               return (
                 <path
+                  ref={connectionPathRef}
                   d={`M ${x1} ${y1} C ${x1} ${y1 + 36}, ${connection.x} ${connection.y - 36}, ${connection.x} ${connection.y}`}
                   fill="none"
                   stroke={connection.targetId && !connection.targetIsValid ? "#dc4e4e" : "var(--color-accent)"}
@@ -1618,8 +2035,8 @@ export function DagCanvas({
                 }}
                 className="pointer-events-auto absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-md transition-colors hover:bg-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
                 style={{ left: x, top: y }}
-                title="Disconnect prerequisite"
-                aria-label={`Disconnect prerequisite from ${source.title} to ${target.title}`}
+                title="Disconnect"
+                aria-label={`Disconnect ${source.title} from ${target.title}`}
               >
                 Disconnect
               </button>
@@ -1651,10 +2068,8 @@ export function DagCanvas({
                 : "text-[var(--color-accent)]";
           const prerequisiteCount =
             graphIndexes.prerequisiteCounts.get(node.id) ?? 0;
-          const nodeConnections = edges.filter(
-            (edge) =>
-              edge.source_id === node.id || edge.target_id === node.id
-          );
+          const nodeConnections =
+            graphIndexes.connectionsByNode.get(node.id) ?? [];
           const canConnectToNode = Boolean(
             connection && validTargetIds.has(node.id)
           );
@@ -1693,12 +2108,16 @@ export function DagCanvas({
                   ? "Lesson hydrated"
                   : "Lesson not yet prepared";
           const dragTransition = isAnimatingLayout
-            ? "left 350ms cubic-bezier(0.22, 1, 0.36, 1), top 350ms cubic-bezier(0.22, 1, 0.36, 1)"
+            ? "transform 350ms cubic-bezier(0.22, 1, 0.36, 1)"
             : "none";
 
           return (
             <div
               key={node.id}
+              ref={(element) => {
+                if (element) nodeElementsRef.current.set(node.id, element);
+                else nodeElementsRef.current.delete(node.id);
+              }}
               data-dag-node
               data-dag-node-id={node.id}
               onMouseEnter={() => setHoveredNodeId(node.id)}
@@ -1709,10 +2128,11 @@ export function DagCanvas({
               }}
               style={{
                 position: "absolute",
-                left: node.pos_x,
-                top: node.pos_y,
+                left: 0,
+                top: 0,
                 width: nodeWidth,
                 height: nodeHeight,
+                transform: `translate3d(${node.pos_x}px, ${node.pos_y}px, 0)`,
                 zIndex: isSelected || openMenuNodeId === node.id ? 20 : 1,
                 transition: dragTransition,
               }}
@@ -1730,6 +2150,9 @@ export function DagCanvas({
             >
               <button
                 type="button"
+                data-guide-action={
+                  nodeKind !== "subject" && !isLocked ? "lesson-open" : undefined
+                }
                 onPointerDown={(e) => handleNodePointerDown(e, node)}
                 onPointerMove={(e) => handleNodePointerMove(e, node.id)}
                 onPointerUp={(e) => handleNodePointerUp(e, node.id)}
@@ -1838,8 +2261,8 @@ export function DagCanvas({
               <button
                 type="button"
                 data-node-menu-trigger
-                aria-label={`${node.title} options`}
-                title="Concept options"
+                aria-label={`Show actions for ${node.title}`}
+                title="Show concept actions"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1854,8 +2277,8 @@ export function DagCanvas({
 
               <button
                 type="button"
-                aria-label={`${node.title} prerequisite input`}
-                title="Prerequisite input"
+                aria-label={`Connect ${node.title} to what comes first`}
+                title="Connect to"
                 onPointerDown={(e) => e.stopPropagation()}
                 className={`canvas-connection-port pointer-events-auto absolute -top-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition ${
                   hasInvalidInputConnection || invalidTargetId === node.id
@@ -1871,8 +2294,8 @@ export function DagCanvas({
 
               <button
                 type="button"
-                aria-label={`${node.title} prerequisite output`}
-                title="Drag to connect a prerequisite"
+                aria-label={`Connect from ${node.title}`}
+                title="Connect from"
                 onPointerDown={(e) => handleOutputPointerDown(e, node)}
                 onPointerMove={handleOutputPointerMove}
                 onPointerUp={handleOutputPointerUp}
@@ -1901,11 +2324,11 @@ export function DagCanvas({
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[11px] font-medium text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    Edit Concept
+                    Edit concept
                   </button>
                   {nodeConnections.length > 0 && (
                     <div className="my-1 border-t border-[var(--color-border)] pt-1">
-                      <p className="px-2.5 py-1 text-[9px] font-bold uppercase tracking-wide text-[var(--color-muted)]">
+                      <p className="px-2.5 py-1 text-[9px] font-bold text-[var(--color-muted)]">
                         Connections
                       </p>
                       {nodeConnections.map((edge) => {
@@ -1915,14 +2338,14 @@ export function DagCanvas({
                         );
                         if (!otherNode) return null;
                         const relation = isPrerequisite
-                          ? "prerequisite"
-                          : "dependent";
+                          ? "what comes first"
+                          : "what comes next";
                         return (
                           <button
                             key={`${edge.source_id}-${edge.target_id}`}
                             type="button"
                             aria-label={`Disconnect ${relation} ${otherNode.title}`}
-                            title={`Disconnect ${relation}: ${otherNode.title}`}
+                            title={`Disconnect ${otherNode.title}`}
                             onClick={() => {
                               setOpenMenuNodeId(null);
                               setSelectedEdge(null);
@@ -1960,7 +2383,7 @@ export function DagCanvas({
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[11px] font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
                   >
                     <Archive className="h-3.5 w-3.5" />
-                    {nodeKind === "subject" ? "Remove Subject" : "Archive Concept"}
+                    {nodeKind === "subject" ? "Remove subject" : "Archive concept"}
                   </button>
                 </div>
               )}
@@ -2065,7 +2488,7 @@ export function DagCanvas({
           ) : (
             <>
               <label className="block text-[10px] font-medium text-[var(--color-muted)]">
-                {nodeKind === "subject" ? "Subject Title" : "Concept Title"}
+                {nodeKind === "subject" ? "Subject title" : "Concept title"}
                 <input
                   autoFocus
                   value={editorTitle}
@@ -2081,14 +2504,14 @@ export function DagCanvas({
                 />
               </label>
               <label className="mt-3 block text-[10px] font-medium text-[var(--color-muted)]">
-                Short Summary <span className="font-normal">(optional)</span>
+                Short summary <span className="font-normal">(optional)</span>
                 <textarea
                   value={editorSummary}
                   onChange={(e) => setEditorSummary(e.target.value)}
                   maxLength={240}
                   rows={3}
                   className="mt-1.5 w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-canvas)] px-2.5 py-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                  placeholder="What will students learn?"
+                  placeholder="What will you learn?"
                 />
               </label>
             </>
@@ -2111,8 +2534,8 @@ export function DagCanvas({
                 : editor.mode === "add"
                   ? isAddingExistingWorkspace
                     ? "Add study space"
-                    : `Create ${nodeKind === "subject" ? "Subject" : "Node"}`
-                  : "Save Changes"}
+                    : `Create ${nodeKind === "subject" ? "subject" : "concept"}`
+                  : "Save changes"}
             </button>
           </div>
         </form>
@@ -2125,12 +2548,12 @@ export function DagCanvas({
           itemName={confirmDeleteNode.title}
           description={
             nodeKind === "subject"
-              ? "This removes the subject from this curriculum map and deletes its prerequisite connections. Its linked study space will not be deleted."
-              : "This removes the concept from the active graph but keeps its lesson, quiz, flashcards, worked examples, and prerequisite connections in this study space’s Archive. Restore it later or permanently delete it from Archive."
+              ? "This removes the subject and its connections from this curriculum map. Its linked study space stays unchanged."
+              : "This moves the concept, its lesson, quiz, flashcards, worked examples, and connections to Archive. Restore them later or delete them permanently from Archive."
           }
           impactItems={[
             {
-              label: "Dependent prerequisite edges",
+              label: "Connections removed",
               value: edges.filter(
                 (edge) =>
                   edge.source_id === confirmDeleteNode.id ||
@@ -2138,7 +2561,7 @@ export function DagCanvas({
               ).length,
             },
             {
-              label: nodeKind === "subject" ? "Linked study space" : "Hydrated lesson",
+              label: nodeKind === "subject" ? "Linked study space" : "Lesson ready",
               value: confirmDeleteNode.is_hydrated === 1 ? "Yes" : "No",
             },
           ]}
@@ -2164,7 +2587,7 @@ export function DagCanvas({
       {nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
           <div className="pointer-events-auto max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 text-center shadow-[var(--shadow-popover)] backdrop-blur">
-            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--color-muted)]">
+            <p className="font-mono text-[9px] font-semibold text-[var(--color-muted)]">
               {nodeKind === "subject" ? "Blank curriculum map" : "Blank study space"}
             </p>
             <h2 className="mt-2 text-base font-semibold text-[var(--color-ink)]">
@@ -2172,8 +2595,8 @@ export function DagCanvas({
             </h2>
             <p className="mt-1.5 text-xs leading-5 text-[var(--color-muted)]">
               {nodeKind === "subject"
-                ? "Add subjects and connect each prerequisite from its bottom port to the subject that depends on it."
-                : "Build the map yourself. Add concepts, then connect each prerequisite from its bottom port to the concept that depends on it."}
+                ? "Add subjects, then connect what comes first."
+                : "Add concepts, then connect what comes first."}
             </p>
             <button
               type="button"
@@ -2190,7 +2613,7 @@ export function DagCanvas({
               {nodeKind === "subject" ? "Add first subject" : "Add first concept"}
             </button>
             <p className="mt-2 text-[10px] text-[var(--color-muted)]">
-              You can also use Add Node in the canvas toolbar.
+              You can also use Add concept in the canvas toolbar.
             </p>
           </div>
         </div>
@@ -2199,21 +2622,17 @@ export function DagCanvas({
       <div
         data-canvas-toolbar
         data-canvas-main-toolbar
-        className={`absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-2rem)] items-center transition-all duration-200 ease-out motion-reduce:transition-none ${
+        className={`absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-2rem)] items-center ${
           isToolbarExpanded
             ? "flex-wrap gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"
             : "h-12 w-12 justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"
         }`}
-        style={{
-            transitionDuration: "360ms",
-            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-        }}
       >
         <div
           aria-hidden={!isToolbarExpanded}
           inert={!isToolbarExpanded}
           data-canvas-primary-controls
-          className={`flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          className={`flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
             isToolbarExpanded
               ? "max-w-[1000px] translate-x-0 opacity-100"
               : "pointer-events-none max-w-0 -translate-x-2 opacity-0"
@@ -2232,7 +2651,7 @@ export function DagCanvas({
                 disabled={!canUndo}
                 onClick={() => void runCanvasAction(onUndo)}
                 className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
-                title="Undo (Ctrl+Z)"
+                title="Undo (Ctrl + Z)"
                 aria-label="Undo"
               >
                 <Undo2 className="h-4 w-4" />
@@ -2242,7 +2661,7 @@ export function DagCanvas({
                 disabled={!canRedo}
                 onClick={() => void runCanvasAction(onRedo)}
                 className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
-                title="Redo (Ctrl+Y)"
+                title="Redo (Ctrl + Y)"
                 aria-label="Redo"
               >
                 <Redo2 className="h-4 w-4" />
@@ -2254,15 +2673,26 @@ export function DagCanvas({
             type="button"
             onClick={() => {
               animateCamera(170);
+              const rect = containerRef.current?.getBoundingClientRect();
+              if (!rect) return;
               const nextScale = Math.min(
-                1.6,
+                CANVAS_MAX_SCALE,
                 Number((scaleRef.current + 0.15).toFixed(2))
               );
+              const nextPan = getCanvasZoomPan(
+                panRef.current,
+                scaleRef.current,
+                nextScale,
+                rect.width / 2,
+                rect.height / 2
+              );
+              panRef.current = nextPan;
               scaleRef.current = nextScale;
+              setPan(nextPan);
               setScale(nextScale);
             }}
             className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-            title="Zoom In"
+            title="Zoom in"
             aria-label="Zoom in"
           >
             <ZoomIn className="h-4 w-4" />
@@ -2274,15 +2704,26 @@ export function DagCanvas({
             type="button"
             onClick={() => {
               animateCamera(170);
+              const rect = containerRef.current?.getBoundingClientRect();
+              if (!rect) return;
               const nextScale = Math.max(
-                0.35,
+                CANVAS_MIN_SCALE,
                 Number((scaleRef.current - 0.15).toFixed(2))
               );
+              const nextPan = getCanvasZoomPan(
+                panRef.current,
+                scaleRef.current,
+                nextScale,
+                rect.width / 2,
+                rect.height / 2
+              );
+              panRef.current = nextPan;
               scaleRef.current = nextScale;
+              setPan(nextPan);
               setScale(nextScale);
             }}
             className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-            title="Zoom Out"
+            title="Zoom out"
             aria-label="Zoom out"
           >
             <ZoomOut className="h-4 w-4" />
@@ -2292,8 +2733,8 @@ export function DagCanvas({
             type="button"
             onClick={fitGraph}
             className="tactile-control flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-            title="Recenter Graph"
-            aria-label="Fit graph to screen"
+            title="Fit to screen"
+            aria-label="Fit to screen"
           >
             <Compass className="h-3.5 w-3.5 text-[var(--color-accent)]" />
             <span data-canvas-fit-label>Fit to screen</span>
@@ -2314,7 +2755,7 @@ export function DagCanvas({
                   : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Auto-Layout
+              Arrange automatically
             </button>
             <button
               type="button"
@@ -2325,7 +2766,7 @@ export function DagCanvas({
                   : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Free Place
+              Move anywhere
             </button>
           </div>
           <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
@@ -2343,7 +2784,7 @@ export function DagCanvas({
             className="flex items-center gap-1 rounded-md bg-[var(--color-accent-button)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-accent-foreground)] hover:brightness-95"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Node
+            Add concept
           </button>
         </div>
         </div>
@@ -2418,7 +2859,7 @@ export function DagCanvas({
                       : ""
                   }`}
                 >
-                  Auto-Layout
+                  Arrange automatically
                 </button>
                 <button
                   type="button"
@@ -2434,7 +2875,7 @@ export function DagCanvas({
                       : ""
                   }`}
                 >
-                  Free Place
+                  Move anywhere
                 </button>
                 <button
                   type="button"
@@ -2446,7 +2887,7 @@ export function DagCanvas({
                   }}
                   className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
                 >
-                  Add Node
+                  Add concept
                 </button>
               </div>
               {layoutMode === "free" && (
@@ -2459,9 +2900,9 @@ export function DagCanvas({
                       void resetToAutoLayout();
                     }}
                     className="rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
-                    title="Restore automatic positions and layer backdrops"
+                    title="Restore the automatic layout"
                   >
-                    Reset to auto-layout
+                    Restore automatic layout
                   </button>
                   <button
                     type="button"
@@ -2471,9 +2912,9 @@ export function DagCanvas({
                       void realignGrid();
                     }}
                     className="rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
-                    title="Snap free-place nodes to the 16px grid"
+                    title="Snap concepts to the grid"
                   >
-                    Re-align to grid
+                    Snap to grid
                   </button>
                 </>
               )}
@@ -2520,7 +2961,7 @@ export function DagCanvas({
       >
         <span className="inline-flex items-center gap-1">
           <Link2 className="h-3 w-3" />
-          Hover to trace lineage
+          Hover a concept to see its connections
         </span>
       </div>
       {minimap && !minimap.hasVisibleNodes && (
@@ -2530,20 +2971,20 @@ export function DagCanvas({
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="truncate text-[10px] font-semibold text-[var(--color-ink)]">
-              Map outside view
+              Map is off screen
             </span>
             <button
               type="button"
               onClick={fitGraph}
-              title="Fit the full map to the screen"
-              aria-label="Find and fit the full map"
+              title="Fit to screen"
+              aria-label="Fit to screen"
               className="flex shrink-0 items-center gap-1 rounded-md bg-[var(--color-accent-soft)] px-2 py-1 text-[9px] font-semibold text-[var(--color-accent)] hover:brightness-95"
             >
               <Compass
                 className="h-3 w-3"
                 style={{ transform: `rotate(${minimap.direction}deg)` }}
               />
-              Find
+              Fit
             </button>
           </div>
           <button

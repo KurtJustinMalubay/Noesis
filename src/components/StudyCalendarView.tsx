@@ -200,7 +200,7 @@ export default function StudyCalendarView({
       const nextEvents = await getCalendarEvents(gridStart, gridEnd);
       setEvents(nextEvents);
     } catch (error) {
-      onToast(`Could not load calendar events: ${String(error)}`);
+      onToast(`Couldn't load calendar events: ${String(error)}`);
     } finally {
       setIsLoading(false);
     }
@@ -223,7 +223,7 @@ export default function StudyCalendarView({
       })
       .catch((error: unknown) => {
         if (active) {
-          onToast(`Could not subscribe to calendar updates: ${String(error)}`);
+          onToast(`Couldn't load calendar updates: ${String(error)}`);
         }
       });
 
@@ -240,7 +240,7 @@ export default function StudyCalendarView({
         if (active) setQuizOptions(options);
       })
       .catch((error: unknown) => {
-        if (active) onToast(`Could not load quiz links: ${String(error)}`);
+        if (active) onToast(`Couldn't load quiz links: ${String(error)}`);
       });
     return () => {
       active = false;
@@ -420,9 +420,9 @@ export default function StudyCalendarView({
       const parsed = parseLocalIsoDate(input.dueDate);
       setMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
       await reloadEvents();
-      onToast("Calendar event added.");
+      onToast("Event added.");
     } catch (error) {
-      onToast(`Could not save calendar event: ${String(error)}`);
+      onToast(`Couldn't save event: ${String(error)}`);
     } finally {
       setIsSaving(false);
     }
@@ -433,7 +433,7 @@ export default function StudyCalendarView({
       await toggleCalendarEvent(event.id);
       await reloadEvents();
     } catch (error) {
-      onToast(`Could not update calendar event: ${String(error)}`);
+      onToast(`Couldn't update event: ${String(error)}`);
     }
   };
 
@@ -441,9 +441,9 @@ export default function StudyCalendarView({
     try {
       await deleteCalendarEvent(event.id);
       await reloadEvents();
-      onToast("Calendar event removed.");
+      onToast("Event removed.");
     } catch (error) {
-      onToast(`Could not remove calendar event: ${String(error)}`);
+      onToast(`Couldn't remove event: ${String(error)}`);
     }
   };
 
@@ -478,9 +478,9 @@ export default function StudyCalendarView({
       const parsed = parseLocalIsoDate(input.dueDate);
       setMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
       await reloadEvents();
-      onToast("Calendar event updated.");
+      onToast("Event updated.");
     } catch (error) {
-      onToast(`Could not update calendar event: ${String(error)}`);
+      onToast(`Couldn't update event: ${String(error)}`);
     }
   };
 
@@ -488,7 +488,7 @@ export default function StudyCalendarView({
     try {
       await toggleMiniAgendaWindow();
     } catch (error) {
-      onToast(`Could not open the mini agenda: ${String(error)}`);
+      onToast(`Couldn't open the mini agenda: ${String(error)}`);
     }
   };
 
@@ -498,7 +498,7 @@ export default function StudyCalendarView({
   ) => {
     const daysRemaining = differenceInIsoDays(today, exam.dueDate);
     if (daysRemaining <= 0) {
-      onToast("There are no days before this exam to schedule study sessions.");
+      onToast("No days remain before this exam.");
       return;
     }
 
@@ -506,7 +506,7 @@ export default function StudyCalendarView({
       workspace.unmasteredCount / daysRemaining
     );
     if (conceptsPerDay <= 0) {
-      onToast(`${workspace.title} has no unmastered concepts to pace.`);
+      onToast(`${workspace.title} has no concepts left to plan.`);
       return;
     }
 
@@ -516,9 +516,9 @@ export default function StudyCalendarView({
         const dueDate = addIsoDays(today, index);
         return {
           title: `Study ${conceptsPerDay} concepts · ${workspace.title}`,
-          notes: `Daily target: ${conceptsPerDay} unmastered ${
+          notes: `Daily target: ${conceptsPerDay} ${
             conceptsPerDay === 1 ? "concept" : "concepts"
-          } in ${workspace.title} as you prepare for "${exam.title}".`,
+          } to master in ${workspace.title} as you prepare for "${exam.title}".`,
           eventType: "study_session",
           dueDate,
           dueTime: null,
@@ -532,12 +532,12 @@ export default function StudyCalendarView({
       await bulkCreateCalendarEvents(sessions);
       await reloadEvents();
       onToast(
-        `Created ${sessions.length} daily study ${
+        `Created ${sessions.length} study ${
           sessions.length === 1 ? "session" : "sessions"
         } for ${exam.title} (${conceptsPerDay} concepts per day).`
       );
     } catch (error) {
-      onToast(`Could not create the exam study plan: ${String(error)}`);
+      onToast(`Couldn't create the exam study plan: ${String(error)}`);
     } finally {
       setPacingExamId(null);
     }
@@ -598,7 +598,7 @@ export default function StudyCalendarView({
                   <button
                     type="button"
                     onClick={() => setIsLegendOpen((open) => !open)}
-                    aria-label="Event category legend"
+                    aria-label="Event legend"
                     aria-expanded={isLegendOpen}
                     title="Event legend"
                     className="grid h-8 w-8 place-items-center rounded-md border border-[var(--color-border)] text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
@@ -662,7 +662,7 @@ export default function StudyCalendarView({
               {WEEKDAYS.map((day) => (
                 <div
                   key={day}
-                  className="text-center text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)] sm:text-[10px]"
+                  className="text-center text-[9px] font-semibold text-[var(--color-muted)] sm:text-[10px]"
                 >
                   {day}
                 </div>
@@ -755,8 +755,8 @@ export default function StudyCalendarView({
             {activeWorkspaces.length > 0 && (
               <section className="flex-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
-                    Active workspaces
+                  <p className="text-[9px] font-semibold text-[var(--color-muted)]">
+                    Study spaces
                   </p>
                   <button
                     type="button"
@@ -826,7 +826,7 @@ export default function StudyCalendarView({
             {upcomingExams.length > 0 && (
               <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5">
                 <div className="mb-3 flex items-center justify-between">
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
+                  <p className="text-[9px] font-semibold text-[var(--color-muted)]">
                     Coming up
                   </p>
                   <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[9px] font-semibold text-[var(--color-muted)]">
@@ -894,13 +894,13 @@ export default function StudyCalendarView({
                                   daysRemaining <= 0
                                     ? "No days remain before this exam"
                                     : conceptsPerDay <= 0
-                                      ? "No unmastered concepts to pace"
+                                      ? "No concepts left to plan"
                                       : `${conceptsPerDay} concepts per day`
                                 }
                               >
                                 {pacingExamId === exam.id
-                                  ? "Creating targets…"
-                                  : "Generate Daily Study Targets"}
+                                  ? "Creating…"
+                                  : "Create study plan"}
                               </button>
                             );
                           })()}
@@ -916,7 +916,7 @@ export default function StudyCalendarView({
             <section className="flex min-h-0 flex-1 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 sm:p-4">
               <div className="mb-3 flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--color-muted)]">
+                  <p className="text-[9px] font-semibold text-[var(--color-muted)]">
                     Your agenda
                   </p>
                   <h2 className="mt-0.5 font-serif text-lg font-semibold leading-tight text-[var(--color-ink)]">
@@ -1042,7 +1042,7 @@ export default function StudyCalendarView({
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)]">
+                                <span className="text-[9px] font-semibold text-[var(--color-muted)]">
                                   {EVENT_LABELS[event.eventType]}
                                 </span>
                                 {event.eventType === "exam" && (
@@ -1154,7 +1154,7 @@ export default function StudyCalendarView({
                     value={formTitle}
                     onChange={(event) => setFormTitle(event.target.value)}
                     maxLength={160}
-                    placeholder="Add a task, study block, or deadline..."
+                    placeholder="Add a task, study block, or deadline…"
                     aria-label="Quick-add event title"
                     className="h-7 min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
                   />
@@ -1406,11 +1406,8 @@ export default function StudyCalendarView({
           >
             <div className="mb-5 flex items-start justify-between">
               <div>
-                <p className="text-[9px] font-semibold uppercase tracking-[0.17em] text-[var(--color-muted)]">
-                  Make a plan
-                </p>
                 <h2 className="mt-1 font-serif text-xl font-semibold text-[var(--color-ink)]">
-                  New calendar event
+                  New event
                 </h2>
               </div>
               <button

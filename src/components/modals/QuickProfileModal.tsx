@@ -64,7 +64,7 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
       onToast("Profile saved.");
       onClose();
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not save profile."));
+      onToast(toUserErrorMessage(error, "Couldn't save profile."));
     } finally {
       setIsSaving(false);
     }
@@ -91,7 +91,7 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
               Quick profile
             </h2>
             <p className="text-[11px] text-slate-500">
-              Personalizes your Dashboard, lessons, quizzes, and AI tutor
+              Personalizes your study spaces, lessons, quizzes, and Tutor.
             </p>
           </div>
         </div>
@@ -141,7 +141,7 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
                         onToast(
                           toUserErrorMessage(
                             error,
-                            "Could not load profile picture."
+                            "Couldn't load profile picture."
                           )
                         )
                       );
@@ -163,7 +163,7 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
         </div>
         <label className="block">
           <span className="text-xs font-semibold text-slate-700">
-            What should Noesis call you?
+            Your name
           </span>
           <input
             type="text"
@@ -203,9 +203,13 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
             placeholder="e.g. introductory, high school, university"
             className="mt-1.5 w-full select-text rounded-xl border border-[#dedfdc] bg-[#fbfaf8] px-3.5 py-2.5 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent-soft)]"
           />
+          <span className="mt-1 block text-[10px] leading-4 text-slate-500">
+            Noesis won't guess your age or grade.
+          </span>
         </label>
         <p className="text-[10px] leading-4 text-slate-500">
-          Saved on this device; your level may be included in AI requests to personalize learning.
+          Saved on this device. Your name, focus, and learning level may be
+          sent to your AI provider when needed.
         </p>
       </div>
 

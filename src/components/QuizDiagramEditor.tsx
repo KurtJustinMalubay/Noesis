@@ -314,10 +314,10 @@ export function QuizDiagramEditor({
         <p className="text-sm font-semibold text-[var(--color-ink)]">
           {isLegacyExcalidraw
             ? "This saved answer uses the previous Excalidraw format."
-            : "This saved diagram answer could not be opened."}
+            : "Couldn't open this saved diagram."}
         </p>
         <p className="text-xs leading-5 text-[var(--color-muted)]">
-          The saved answer is preserved. Starting a new diagram replaces it with
+          Your saved answer is preserved. Starting a new diagram replaces it with
           Mermaid or Draw.io.
         </p>
         <button
@@ -362,8 +362,8 @@ export function QuizDiagramEditor({
           disabled={disabled || !canUseDrawio}
           title={
             canUseDrawio
-              ? "Use the offline Draw.io visual editor"
-              : "Download and enable Draw.io in Settings > Plugins"
+              ? "Use the offline Draw.io editor"
+              : "Add Draw.io in Settings → Plugins"
           }
           onClick={() =>
             updateAnswer({
@@ -484,13 +484,13 @@ export function QuizDiagramEditor({
                 : !drawioEnabled
                   ? "Draw.io plugin is disabled"
                   : runtimeError
-                    ? "Could not check the Draw.io editor"
+                    ? "Couldn't check the Draw.io editor"
                     : "Draw.io editor is not downloaded"}
             </p>
             <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
               {isVisualMode
-                ? "Your saved visual diagram is preserved. Download the editor and enable its plugin in Settings > Plugins to keep editing it."
-                : "Download the full editor and enable its plugin in Settings > Plugins to use visual diagrams in quizzes."}
+                ? "Your saved visual diagram is preserved. Download and enable Draw.io in Settings → Plugins to keep editing it."
+                : "Download and enable Draw.io in Settings → Plugins to use visual diagrams in quizzes."}
             </p>
             {runtimeError && (
               <p role="alert" className="mt-2 text-xs text-[var(--color-warning)]">

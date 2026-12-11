@@ -30,6 +30,7 @@ export function FloatingProgressHeader({
   const progress = totalCount
     ? Math.round((masteredCount / totalCount) * 100)
     : 0;
+  const toggleLabel = `${isMinimized ? "Expand" : "Minimize"} ${label.toLowerCase()} progress`;
   return (
     <div className="floating-progress-header pointer-events-none absolute left-4 top-4 z-20 max-w-[calc(100%-2rem)]">
       <div
@@ -72,9 +73,9 @@ export function FloatingProgressHeader({
         <button
           type="button"
           onClick={() => setIsMinimized((minimized) => !minimized)}
-          aria-label={`${isMinimized ? "Expand" : "Minimize"} ${label.toLowerCase()} progress`}
+          aria-label={toggleLabel}
           aria-expanded={!isMinimized}
-          title={isMinimized ? "Expand" : "Minimize"}
+          title={toggleLabel}
           className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
         >
           <ChevronLeft

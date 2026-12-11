@@ -46,7 +46,7 @@ export function SidebarRecentList<T>({
             {!sidebarCollapsed &&
               beginsGroup &&
               (itemIsPinned ? (
-                <h3 className="px-2.5 pb-1 pt-2 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                <h3 className="px-2.5 pb-1 pt-2 font-mono text-[9.5px] font-semibold text-[var(--color-muted)]">
                   Pinned
                 </h3>
               ) : (

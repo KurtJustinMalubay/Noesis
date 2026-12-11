@@ -27,7 +27,7 @@ export function ConfirmDeleteModal({
   description,
   impactItems = [],
   mode = "delete",
-  deleteLabel = "Delete",
+  deleteLabel = "Delete permanently",
   confirmationPhrase,
   children,
   onCancel,
@@ -140,11 +140,9 @@ export function ConfirmDeleteModal({
               {title}
             </h2>
             <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
-              {mode === "archive" ? "Move" : "Permanently delete"}{" "}
               <strong className="break-words font-semibold text-[var(--text-primary)]">
-                {itemName}
+                “{itemName}”
               </strong>
-              {mode === "archive" ? " to Archive?" : "?"}
             </p>
           </div>
         </div>
@@ -182,7 +180,7 @@ export function ConfirmDeleteModal({
               value={enteredPhrase}
               onChange={(event) => setEnteredPhrase(event.target.value)}
               aria-label={`Type ${confirmationPhrase} to confirm`}
-              className="mt-2 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              className="mt-2 min-h-12 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
             />
           </label>
         )}
@@ -195,7 +193,7 @@ export function ConfirmDeleteModal({
               if (!isDeletingRef.current) onCancelRef.current();
             }}
             disabled={isDeleting}
-            className="rounded-lg border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-12 rounded-lg border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Cancel
           </button>
@@ -207,7 +205,7 @@ export function ConfirmDeleteModal({
               (confirmationPhrase !== undefined &&
                 enteredPhrase !== confirmationPhrase)
             }
-            className={`inline-flex min-w-[92px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70 ${
+            className={`inline-flex min-h-12 min-w-[92px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70 ${
               mode === "archive"
                 ? "bg-[var(--color-accent-button)] hover:brightness-95 focus-visible:ring-[var(--color-accent)]"
                 : "bg-rose-700 hover:bg-rose-800 focus-visible:ring-rose-400"

@@ -135,7 +135,7 @@ function LessonCodeBlock({
 }) {
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]">
-      <div className="border-b border-[var(--color-border)] px-3 py-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+      <div className="border-b border-[var(--color-border)] px-3 py-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
         {label || "code"}
       </div>
       <Suspense
@@ -228,7 +228,7 @@ function MermaidBlock({
           <button
             type="button"
             aria-label="Enlarge lesson diagram"
-            title="Open diagram"
+            title="Enlarge lesson diagram"
             onClick={() =>
               onOpenMedia({ kind: "diagram", svg, title: "Lesson diagram" })
             }
@@ -254,7 +254,7 @@ function MermaidBlock({
         }`}
       >
         {errorMessage
-          ? `Diagram could not be rendered: ${errorMessage}. Mermaid source is shown below.`
+          ? `Diagram couldn't be shown. The diagram source is below. ${errorMessage}`
           : isRendering
             ? "Rendering diagram…"
             : "Mermaid source"}

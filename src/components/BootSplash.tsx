@@ -73,7 +73,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
         <div
           className="boot-splash-progress-track mt-7 rounded-full"
           role="progressbar"
-          aria-label="Starting Noesis"
+          aria-label="Opening Noesis"
         >
           <div className="boot-splash-progress-indicator rounded-full" />
         </div>
@@ -82,7 +82,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
           role="status"
           aria-live="polite"
         >
-          {status ?? (ready ? "Ready" : "Checking local vault integrity…")}
+          {status ?? (ready ? "Ready" : "Opening Noesis…")}
         </p>
       </div>
     </div>

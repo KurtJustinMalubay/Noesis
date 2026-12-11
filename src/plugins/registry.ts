@@ -10,40 +10,40 @@ export const BUILT_IN_PLUGINS = [
     id: EXCALIDRAW_PLUGIN_ID,
     name: "Excalidraw",
     description:
-      "Create visual boards for a study space or individual concept nodes.",
+      "Create boards for a study space or concept.",
     defaultEnabled: true,
   },
   {
     id: FLASHCARDS_PLUGIN_ID,
     name: "Flashcards",
     description:
-      "Generate, edit, and review lesson cards. Disabling hides these tools but keeps saved cards.",
+      "Create, edit, and review lesson flashcards. Disabling hides these tools but keeps saved cards.",
     defaultEnabled: true,
   },
   {
     id: KOKORO_TTS_PLUGIN_ID,
-    name: "Kokoro Voice (Neural TTS)",
+    name: "Kokoro voice (neural TTS)",
     description:
-      "Optional offline neural voice for reading lessons, tutor replies, and quizzes. Voice models (~95 MB) are downloaded separately in Settings → Voice & Audio.",
+      "Optional offline neural voice for reading lessons, tutor replies, and quizzes. Download the voice model (~95 MB) in Settings → Voice & Audio.",
     defaultEnabled: false,
   },
   {
     id: AI_USAGE_PLUGIN_ID,
-    name: "AI Usage",
+    name: "AI usage",
     description:
-      "Show this month's local AI request and token totals on the dashboard. Usage tracking stays on this device.",
+      "Show this month's AI requests and token totals on the dashboard. Usage stays on this device.",
     defaultEnabled: true,
   },
   {
     id: STUDY_CALENDAR_PLUGIN_ID,
-    name: "Study Calendar",
+    name: "Study calendar",
     description:
-      "Plan exams, deadlines, quizzes, and study sessions in a local calendar. Disabled by default.",
+      "Plan exams, deadlines, quizzes, and study sessions in your local calendar. Disabled by default.",
     defaultEnabled: false,
   },
   {
     id: DRAWIO_PLUGIN_ID,
-    name: "Draw.io Diagram Editor",
+    name: "Draw.io diagram editor",
     description:
       "Use the full offline Draw.io editor for visual quiz diagrams. Its runtime is downloaded only when you choose.",
     defaultEnabled: false,

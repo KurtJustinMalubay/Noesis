@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { getDb } from "../client";
 import { serializeDbWrite } from "../writeQueue";
 
@@ -60,6 +61,10 @@ export async function compactDatabase(): Promise<void> {
 export async function clearGeneratedDiagnostics(): Promise<void> {
   const db = await getDb();
   await serializeDbWrite(() => db.execute("DELETE FROM node_quizzes"));
+}
+
+export function clearAllDatabaseData(): Promise<void> {
+  return serializeDbWrite(() => invoke("clear_local_database_data"));
 }
 
 export async function countGeneratedDiagnostics(): Promise<number> {

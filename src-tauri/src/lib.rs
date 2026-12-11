@@ -17,6 +17,7 @@ macro_rules! app_invoke_handler {
     ($($extra:path),* $(,)?) => {
         tauri::generate_handler![
             commands::system::greet,
+            commands::maintenance::clear_local_database_data,
             calendar::get_calendar_events,
             calendar::upsert_calendar_event,
             calendar::bulk_create_calendar_events,

@@ -163,7 +163,7 @@ export function CodeEditor({
       .catch((error: unknown) => {
         if (request === requestId.current) {
           setLoadError(
-            error instanceof Error ? error.message : "Could not load language support."
+            error instanceof Error ? error.message : "Couldn't load language support."
           );
         }
       });

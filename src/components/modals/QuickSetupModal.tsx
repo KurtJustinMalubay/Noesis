@@ -152,7 +152,7 @@ export function QuickSetupModal({
       await saveProfile();
       setStep(1);
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not save your profile."));
+      onToast(toUserErrorMessage(error, "Couldn't save your profile."));
     } finally {
       setIsSaving(false);
     }
@@ -169,7 +169,7 @@ export function QuickSetupModal({
       }
       setStep(2);
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not save AI credentials."));
+      onToast(toUserErrorMessage(error, "Couldn't save AI credentials."));
     } finally {
       setIsSaving(false);
     }
@@ -198,7 +198,7 @@ export function QuickSetupModal({
       onClose();
       onComplete();
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not finish quick setup."));
+      onToast(toUserErrorMessage(error, "Couldn't finish quick setup."));
     } finally {
       setIsSaving(false);
     }
@@ -293,7 +293,7 @@ export function QuickSetupModal({
     >
       <header className="quick-setup-header flex shrink-0 items-center justify-between gap-4 border-b border-[var(--color-border)] px-5 py-4 sm:px-7">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-accent)]">
+          <p className="text-[10px] font-semibold text-[var(--color-accent)]">
             Noesis · First-time setup
           </p>
           <h2
@@ -305,7 +305,7 @@ export function QuickSetupModal({
             {step === 0
               ? "Set up your profile"
               : step === 1
-                ? "Connect your AI"
+                ? "Set up AI"
                 : "Choose your theme"}
           </h2>
         </div>
@@ -348,10 +348,10 @@ export function QuickSetupModal({
                 id="quick-profile-heading"
                 className="text-sm font-semibold text-[var(--color-ink)]"
               >
-                Your study profile
+                Profile
               </h3>
               <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
-                Personalizes your dashboard, lessons, quizzes, and AI tutor.
+                Personalizes your dashboard, lessons, quizzes, and Tutor.
               </p>
             </div>
             <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
@@ -392,7 +392,7 @@ export function QuickSetupModal({
                             onToast(
                               toUserErrorMessage(
                                 error,
-                                "Could not load profile picture."
+                                "Couldn't load profile picture."
                               )
                             )
                           );
@@ -412,7 +412,7 @@ export function QuickSetupModal({
               </div>
               <label className="mt-4 block">
                 <span className="text-xs font-semibold text-[var(--color-ink)]">
-                  What should Noesis call you?
+                  Your name
                 </span>
                 <input
                   type="text"
@@ -473,8 +473,7 @@ export function QuickSetupModal({
                 AI provider
               </h3>
               <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
-                This key is for your provider already selected in Settings.
-                Provider and model options can be changed there later.
+                Uses the provider selected in Settings.
               </p>
             </div>
             <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
@@ -493,8 +492,7 @@ export function QuickSetupModal({
               {aiSettings.provider === "openai-compatible" &&
                 currentPreset?.kind !== "cloud" && (
                   <p className="mt-2 text-xs leading-5 text-[var(--color-muted)]">
-                    This local provider does not require an API key. You can
-                    continue to theme setup.
+                    This local provider doesn't require an API key.
                   </p>
                 )}
               {(aiSettings.provider !== "openai-compatible" ||
@@ -504,8 +502,8 @@ export function QuickSetupModal({
                     {credentialLabel}
                   </span>
                   <span className="mt-1 block text-[11px] leading-4 text-[var(--color-muted)]">
-                    Stored securely on this device when supported; sent only to
-                    your selected provider.
+                    This key is saved securely on this device when supported
+                    and sent only to your selected provider.
                   </span>
                   <span className="mt-2 flex gap-2">
                     <input
@@ -563,8 +561,8 @@ export function QuickSetupModal({
                 )}
               {!credentialRequired && (
                 <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
-                  You can skip this step or configure a credential later in
-                  Settings → AI.
+                  You can skip this step or add credentials later in Settings
+                  → AI.
                 </p>
               )}
             </div>
@@ -581,8 +579,7 @@ export function QuickSetupModal({
                 Appearance
               </h3>
               <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
-                Preview palettes instantly. You can change this any time in
-                Settings.
+                Preview palettes. Change your theme later in Settings.
               </p>
             </div>
             <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
@@ -723,7 +720,7 @@ export function QuickSetupModal({
               ? "Saving…"
               : step === 0
                 ? "Continue"
-                : "Save & continue"}
+                : "Save and continue"}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : (

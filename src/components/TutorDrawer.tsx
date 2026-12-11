@@ -42,7 +42,10 @@ import {
   startDictation,
   stopSpeaking,
 } from "../utils/speech";
-import { getComposerKeyboardInset } from "../utils/keyboardInset";
+import {
+  getComposerKeyboardInset,
+  getKeyboardViewportOverlap,
+} from "../utils/keyboardInset";
 import {
   getMotionDuration,
   shouldReduceMotion,
@@ -301,9 +304,9 @@ function groupThreads(threads: TutorThread[]): ThreadGroup[] {
   const previousWeekStart = new Date(todayStart);
   previousWeekStart.setDate(previousWeekStart.getDate() - 7);
 
-  const groups: Record<"Today" | "Previous 7 Days" | "Older", TutorThread[]> = {
+  const groups: Record<"Today" | "Previous 7 days" | "Older", TutorThread[]> = {
     Today: [],
-    "Previous 7 Days": [],
+    "Previous 7 days": [],
     Older: [],
   };
 
@@ -311,7 +314,7 @@ function groupThreads(threads: TutorThread[]): ThreadGroup[] {
     if (thread.updated_at >= todayStart.getTime()) {
       groups.Today.push(thread);
     } else if (thread.updated_at >= previousWeekStart.getTime()) {
-      groups["Previous 7 Days"].push(thread);
+      groups["Previous 7 days"].push(thread);
     } else {
       groups.Older.push(thread);
     }
@@ -502,7 +505,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
             >
               {isAddingStudyPlan
                 ? "Adding…"
-                : "Add Selected to Calendar"}
+                : "Add selected to calendar"}
             </button>
           )}
         </section>
@@ -606,7 +609,9 @@ export function TutorDrawer({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerContainerRef = useRef<HTMLDivElement>(null);
   const [keyboardInset, setKeyboardInset] = useState(0);
+  const [isDockedKeyboardVisible, setIsDockedKeyboardVisible] = useState(false);
   const keyboardInsetRef = useRef(0);
+  const fullViewportBottomRef = useRef(0);
   const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const enterFramesRef = useRef<number[]>([]);
   const enterFallbackRef = useRef<number | null>(null);
@@ -638,21 +643,46 @@ export function TutorDrawer({
     if (!isOpen || !isAndroidApp() || !viewport) {
       keyboardInsetRef.current = 0;
       setKeyboardInset(0);
+      setIsDockedKeyboardVisible(false);
       return;
     }
 
-    const updateKeyboardInset = () => {
+    fullViewportBottomRef.current = Math.max(
+      viewport.offsetTop + viewport.height,
+      window.innerHeight,
+      document.documentElement.clientHeight
+    );
+
+    const updateKeyboardInset = (resetViewportBaseline = false) => {
       const composerFocused =
         document.activeElement === composerRef.current;
       const currentInset = keyboardInsetRef.current;
+      const layoutViewportHeight = document.documentElement.clientHeight;
+      const viewportBottom = viewport.offsetTop + viewport.height;
+      if (resetViewportBaseline && !composerFocused) {
+        fullViewportBottomRef.current = Math.max(
+          viewportBottom,
+          window.innerHeight,
+          layoutViewportHeight
+        );
+      }
+      const keyboardOverlap = getKeyboardViewportOverlap(
+        viewport.offsetTop,
+        viewport.height,
+        fullViewportBottomRef.current
+      );
+      setIsDockedKeyboardVisible(
+        composerFocused && keyboardOverlap > 0
+      );
       const composerBottom =
-        composerRef.current?.form?.getBoundingClientRect().bottom;
+        composerContainerRef.current?.getBoundingClientRect().bottom;
       const roundedInset = composerFocused
         ? getComposerKeyboardInset(
             composerBottom ?? document.documentElement.clientHeight,
             currentInset,
             viewport.offsetTop,
-            viewport.height
+            viewport.height,
+            layoutViewportHeight
           )
         : 0;
       if (roundedInset !== currentInset) {
@@ -661,19 +691,21 @@ export function TutorDrawer({
       }
     };
 
-    viewport.addEventListener("resize", updateKeyboardInset);
-    viewport.addEventListener("scroll", updateKeyboardInset);
-    window.addEventListener("resize", updateKeyboardInset);
-    document.addEventListener("focusin", updateKeyboardInset);
-    document.addEventListener("focusout", updateKeyboardInset);
+    const handleViewportChange = () => updateKeyboardInset();
+    const handleWindowResize = () => updateKeyboardInset(true);
+    viewport.addEventListener("resize", handleViewportChange);
+    viewport.addEventListener("scroll", handleViewportChange);
+    window.addEventListener("resize", handleWindowResize);
+    document.addEventListener("focusin", handleViewportChange);
+    document.addEventListener("focusout", handleViewportChange);
     updateKeyboardInset();
 
     return () => {
-      viewport.removeEventListener("resize", updateKeyboardInset);
-      viewport.removeEventListener("scroll", updateKeyboardInset);
-      window.removeEventListener("resize", updateKeyboardInset);
-      document.removeEventListener("focusin", updateKeyboardInset);
-      document.removeEventListener("focusout", updateKeyboardInset);
+      viewport.removeEventListener("resize", handleViewportChange);
+      viewport.removeEventListener("scroll", handleViewportChange);
+      window.removeEventListener("resize", handleWindowResize);
+      document.removeEventListener("focusin", handleViewportChange);
+      document.removeEventListener("focusout", handleViewportChange);
     };
   }, [isOpen]);
 
@@ -729,7 +761,7 @@ export function TutorDrawer({
           {
             command: "/vault",
             takesArg: false,
-            description: "Open the Document Vault",
+            description: "Open documents",
             icon: Database,
           },
         ]
@@ -1711,14 +1743,14 @@ export function TutorDrawer({
           <div className="min-w-0">
             <h3 className="text-xs font-bold text-[var(--color-ink)]">
               {chatSettings.interactionStyle === "tutor"
-                ? "Socratic Tutor"
-                : "AI Assistant"}
+                ? "Socratic tutor"
+                : "AI assistant"}
             </h3>
             <p className="truncate text-[10px] text-[var(--color-muted)]">
               {activeThread?.title ??
                 (chatSettings.interactionStyle === "tutor"
-                  ? "Guided learning · local sources"
-                  : "Direct answers · local sources")}
+                  ? "Guided learning · study materials"
+                  : "Direct answers · study materials")}
             </p>
           </div>
         </div>
@@ -1770,7 +1802,7 @@ export function TutorDrawer({
             onClick={onClose}
             className="group/close grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
             aria-label="Close tutor panel"
-            title="Collapse tutor"
+            title="Close tutor panel"
           >
             <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" aria-hidden="true" />
           </button>
@@ -1850,7 +1882,7 @@ export function TutorDrawer({
               <ChevronLeft className="h-3.5 w-3.5" />
               Back to tutor actions
             </button>
-            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+            <p className="font-mono text-[9px] font-semibold text-[var(--color-muted)]">
               Chat behavior
             </p>
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--color-panel-subtle)] p-1">
@@ -1952,7 +1984,7 @@ export function TutorDrawer({
             ) : (
               groupedThreads.map((group) => (
                 <section key={group.title} className="mb-2 last:mb-0">
-                  <h4 className="px-2 py-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                  <h4 className="px-2 py-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
                     {group.title}
                   </h4>
                   {group.threads.map((thread) => (
@@ -2145,8 +2177,14 @@ export function TutorDrawer({
       <div
         ref={composerContainerRef}
         style={
-          keyboardInset > 0
-            ? { transform: `translate3d(0, -${keyboardInset}px, 0)` }
+          keyboardInset > 0 || isDockedKeyboardVisible
+            ? {
+                transform:
+                  keyboardInset > 0
+                    ? `translate3d(0, -${keyboardInset}px, 0)`
+                    : undefined,
+                paddingBottom: isDockedKeyboardVisible ? 4 : undefined,
+              }
             : undefined
         }
         className={
@@ -2156,6 +2194,9 @@ export function TutorDrawer({
         }
       >
         <div
+          style={{
+            paddingBottom: isDockedKeyboardVisible ? 0 : undefined,
+          }}
           className={
             isExpanded
               ? "mx-auto max-w-3xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 shadow-[0_6px_24px_rgba(35,51,60,0.06)]"
@@ -2184,8 +2225,8 @@ export function TutorDrawer({
             <BookOpen className="h-3 w-3 shrink-0" />
             <span className="truncate">
               {activeLesson
-                ? `+ Lesson Context: ${activeLesson.title}`
-                : "+ Lesson Context"}
+                ? `+ Lesson context: ${activeLesson.title}`
+                : "+ Lesson context"}
             </span>
           </button>
           {attachedLesson && (
@@ -2262,6 +2303,9 @@ export function TutorDrawer({
         <form
           onSubmit={(event) => void handleSend(event)}
           className="tutor-composer flex items-end gap-2"
+          style={{
+            paddingBottom: isDockedKeyboardVisible ? 0 : undefined,
+          }}
         >
           <textarea
             ref={composerRef}
@@ -2322,13 +2366,13 @@ export function TutorDrawer({
             }}
             placeholder={
               chatSettings.interactionStyle === "tutor"
-                ? "Ask about a concept..."
-                : "Ask anything..."
+                ? "Ask about a concept…"
+                  : "Ask anything…"
             }
             disabled={isLoadingThread}
             aria-label={
               chatSettings.interactionStyle === "tutor"
-                ? "Ask about this concept"
+                ? "Ask tutor"
                 : "Ask the AI assistant"
             }
             className="min-h-[40px] max-h-[124px] min-w-0 flex-1 resize-none select-text rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2.5 text-xs leading-5 text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-soft)] disabled:opacity-60"
@@ -2338,8 +2382,8 @@ export function TutorDrawer({
             onClick={toggleDictation}
             disabled={isLoadingThread || isSending}
             aria-pressed={isListening}
-            aria-label={isListening ? "Stop voice input" : "Start voice input"}
-            title={isListening ? "Stop microphone" : "Speak to tutor"}
+            aria-label={isListening ? "Stop voice input" : "Speak to tutor"}
+            title={isListening ? "Stop voice input" : "Speak to tutor"}
             className={`rounded-lg border p-2.5 transition disabled:opacity-50 ${
               isListening
                 ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"

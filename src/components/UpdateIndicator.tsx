@@ -48,7 +48,7 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
       setCheckError(error instanceof Error ? error.message : String(error));
       if (notify) {
         onToast(
-          `Could not check for updates: ${
+          `Couldn't check for updates: ${
             error instanceof Error ? error.message : String(error)
           }`
         );
@@ -73,7 +73,7 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
         setCheckError(message);
         setIsMicrosoftStoreInstall(true);
         onToast(
-          "Could not verify the app's update channel. Automatic updates are disabled to avoid conflicting with Microsoft Store updates."
+          "Couldn't verify the app's update channel. Automatic updates are disabled to avoid conflicts with Microsoft Store updates."
         );
       });
     return () => {
@@ -113,7 +113,7 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
       }
     } catch (error) {
       onToast(
-        `Update installation failed: ${
+        `Couldn't install the update: ${
           error instanceof Error ? error.message : String(error)
         }`
       );
@@ -132,12 +132,12 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
       ? `Updating ${Math.min(100, Math.round((downloadedBytes / contentLength) * 100))}%`
       : "Updating…"
     : update
-      ? `Update ${update.version}`
+      ? `Install Noesis ${update.version}`
       : "Check for updates";
 
   return (
     <div className="border-t border-[var(--color-border)] pt-3">
-      <p className="px-2.5 pb-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+      <p className="px-2.5 pb-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
         App updates
       </p>
       <button

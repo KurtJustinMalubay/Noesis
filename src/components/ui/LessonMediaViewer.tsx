@@ -118,7 +118,7 @@ export function LessonMediaViewer({
     "#f5f6f3";
   const label =
     media.kind === "image"
-      ? media.alt || media.title || "Enlarged lesson image"
+      ? media.alt || media.title || "Enlarged image"
       : media.title;
 
   return createPortal(

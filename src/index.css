@@ -206,6 +206,7 @@ input.outline-none:focus-visible {
   }
 
   [data-font="editorial"] {
+    --font-ui: Literata, Georgia, Cambria, serif;
     --font-lesson: Literata, Georgia, Cambria, serif;
   }
 
@@ -980,10 +981,6 @@ input.outline-none:focus-visible {
     }
   }
 
-  .motion-presence {
-    will-change: transform, opacity;
-  }
-
   .right-drawer-track {
     --tutor-panel-width: min(360px, 100%);
     isolation: isolate;
@@ -1022,7 +1019,6 @@ input.outline-none:focus-visible {
     transition:
       transform var(--motion-duration-panel) var(--ease-spring),
       opacity var(--motion-duration-standard) var(--ease-spring);
-    will-change: transform, opacity;
   }
 
   .motion-side-panel[data-presence="visible"] > * {
@@ -1044,9 +1040,7 @@ input.outline-none:focus-visible {
     opacity: 0;
     transition:
       transform var(--motion-duration-standard) var(--ease-spring),
-      opacity var(--motion-duration-fast) var(--ease-snap),
-      width var(--motion-duration-standard) var(--ease-spring);
-    will-change: transform, opacity;
+      opacity var(--motion-duration-fast) var(--ease-snap);
   }
 
   .tutor-drawer-panel-expanded {
@@ -1068,9 +1062,7 @@ input.outline-none:focus-visible {
     opacity: 0;
     transition:
       transform var(--motion-duration-standard) var(--ease-spring),
-      opacity var(--motion-duration-fast) var(--ease-snap),
-      width var(--motion-duration-standard) var(--ease-spring);
-    will-change: transform, opacity;
+      opacity var(--motion-duration-fast) var(--ease-snap);
   }
 
   .lesson-reader-panel-visible {
@@ -1148,6 +1140,34 @@ input.outline-none:focus-visible {
   .view-crossfade {
     animation: editorial-fade-in var(--motion-duration-fast) var(--ease-spring)
       both;
+  }
+
+  .app-shell [data-sidebar-motion="collapse"] {
+    animation: sidebar-shift-collapse var(--motion-duration-standard)
+      var(--ease-spring) both;
+  }
+
+  .app-shell [data-sidebar-motion="expand"] {
+    animation: sidebar-shift-expand var(--motion-duration-standard)
+      var(--ease-spring) both;
+  }
+
+  @keyframes sidebar-shift-collapse {
+    from {
+      transform: translate3d(216px, 0, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes sidebar-shift-expand {
+    from {
+      transform: translate3d(-216px, 0, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
   }
 
   .dashboard-settle {
@@ -1264,7 +1284,6 @@ input.outline-none:focus-visible {
     transition:
       transform var(--motion-duration-standard) var(--ease-spring),
       opacity var(--motion-duration-fast) var(--ease-snap);
-    will-change: transform, opacity;
   }
 
   .sidebar-action-icon {
@@ -1549,6 +1568,18 @@ button {
   );
 }
 
+.quiz-compact-label {
+  display: none;
+}
+
+.quiz-full-label {
+  display: inline;
+}
+
+.app-guide-spotlight {
+  box-shadow: 0 0 0 9999px rgba(13, 22, 30, 0.48);
+}
+
 .quiz-config-card {
   background-image: linear-gradient(
     135deg,
@@ -1569,6 +1600,41 @@ button {
 }
 
 @media (max-width: 760px) {
+  .app-guide-desktop-only {
+    display: none !important;
+  }
+
+  .app-guide-mobile-only {
+    display: flex !important;
+  }
+
+  .quiz-compact-label {
+    display: inline;
+  }
+
+  .quiz-full-label {
+    display: none;
+  }
+
+  .quiz-arena-shell {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  .quiz-arena-shell .prose,
+  .quiz-arena-shell article {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .quiz-arena-shell pre {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
   .quiz-arena-header {
     min-height: 0;
     flex-wrap: wrap;
@@ -1847,7 +1913,8 @@ button {
 
   .app-page-panel,
   .view-crossfade,
-  .dashboard-settle {
+  .dashboard-settle,
+  .app-shell [data-sidebar-motion] {
     animation: none !important;
     transform: none !important;
     transition: none !important;
@@ -1906,7 +1973,8 @@ button {
 
 :root[data-reduced-motion="true"] .app-page-panel,
 :root[data-reduced-motion="true"] .view-crossfade,
-:root[data-reduced-motion="true"] .dashboard-settle {
+:root[data-reduced-motion="true"] .dashboard-settle,
+:root[data-reduced-motion="true"] .app-shell [data-sidebar-motion] {
   animation: none !important;
   transform: none !important;
   transition: none !important;
@@ -2040,7 +2108,6 @@ button {
     transition:
       transform var(--motion-duration-standard) var(--ease-spring),
       opacity var(--motion-duration-fast) var(--ease-snap);
-    will-change: transform, opacity;
   }
 
   .lesson-reader-panel-expanded[data-tutor-open="true"] {
@@ -2087,7 +2154,6 @@ button {
     transition:
       transform var(--motion-duration-panel) var(--ease-spring),
       visibility 0s linear var(--motion-duration-panel);
-    will-change: transform;
   }
 
   .app-shell[data-mobile-menu-open="true"]
@@ -2170,6 +2236,10 @@ button {
   .dashboard-content {
     padding: calc(1.25rem + env(safe-area-inset-top)) 1rem
       calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .study-calendar-view {
+    padding-top: calc(1.25rem + env(safe-area-inset-top));
   }
 
   .dashboard-content > div {
@@ -2403,6 +2473,7 @@ button {
 
   .quiz-arena-shell > footer > div:last-child button {
     flex: 1 1 40%;
+    min-width: 0;
     justify-content: center;
   }
 

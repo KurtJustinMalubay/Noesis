@@ -97,7 +97,7 @@ export function QuizDiagramDrawioEditor({
     const timeout = window.setTimeout(() => {
       if (active && !isReadyRef.current) {
         setEditorError(
-          "The offline Draw.io editor did not finish loading. Check that the Draw.io plugin runtime is included."
+          "Couldn't load the Draw.io editor. Check that it's installed."
         );
         setIsLoading(false);
       }
@@ -119,7 +119,7 @@ export function QuizDiagramDrawioEditor({
         return;
       }
       if (message.event === "load" && message.error) {
-        setEditorError(`Draw.io could not open this diagram: ${message.error}`);
+        setEditorError(`Couldn't open this diagram: ${message.error}`);
         return;
       }
       const messageXml = message.xml;
@@ -142,7 +142,7 @@ export function QuizDiagramDrawioEditor({
             setEditorError(
               error instanceof Error
                 ? error.message
-                : `Draw.io diagram could not be saved: ${String(error)}`
+                : `Couldn't save this diagram: ${String(error)}`
             );
           });
       }
@@ -172,7 +172,7 @@ export function QuizDiagramDrawioEditor({
     <div className="relative min-h-[360px] flex-1 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
       <iframe
         ref={iframeRef}
-        title="Offline Draw.io diagram editor"
+        title="Draw.io diagram editor"
         src={`${runtimeBaseUrl}/index.html?embed=1&proto=json&offline=1&libraries=1&pages=0&lang=en`}
         className="h-full min-h-0 w-full border-0"
         referrerPolicy="no-referrer"
@@ -182,7 +182,7 @@ export function QuizDiagramDrawioEditor({
           aria-live="polite"
           className="pointer-events-none absolute inset-0 grid place-items-center bg-[var(--color-panel)]/80 text-xs font-medium text-[var(--color-muted)]"
         >
-          Loading the offline Draw.io editor…
+          Loading Draw.io editor…
         </div>
       )}
       {editorError && (

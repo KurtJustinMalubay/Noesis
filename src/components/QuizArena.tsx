@@ -14,6 +14,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Code2,
   Expand,
   FileText,
@@ -26,8 +27,8 @@ import {
   RotateCcw,
   Save,
   Shrink,
-  Sparkles,
   Square,
+  Target,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -75,8 +76,8 @@ const FORMATS: Array<{ id: QuizQuestionType; label: string; detail: string }> = 
   { id: "matching", label: "Matching", detail: "Connect related ideas" },
   { id: "ordering", label: "Ordering", detail: "Put steps in sequence" },
   { id: "open_ended", label: "Written response", detail: "Explain in your own words" },
-  { id: "diagram", label: "Diagram task", detail: "Build or edit a visual solution" },
-  { id: "coding", label: "Coding challenge", detail: "Write a solution" },
+  { id: "diagram", label: "Diagram", detail: "Build or edit a visual solution" },
+  { id: "coding", label: "Coding", detail: "Write a solution" },
 ];
 
 const LANGUAGES: Array<{ id: QuizLanguage; label: string }> = [
@@ -468,7 +469,7 @@ export function QuizArena({
       dirtyRef.current = false;
       onToast(
         result.passed
-          ? "Quiz passed. Lesson mastery and review schedule updated."
+          ? "Quiz passed. Progress updated."
           : "Quiz submitted. Review the feedback and try again."
       );
     } catch (error) {
@@ -676,7 +677,7 @@ export function QuizArena({
     <div
       data-theme={theme}
       onKeyDown={handleArenaKeyDown}
-      className="quiz-arena-shell fixed inset-0 z-40 flex flex-col bg-[var(--color-canvas)] text-[var(--color-ink)]"
+      className="quiz-arena-shell fixed inset-0 z-40 flex min-w-0 flex-col bg-[var(--color-canvas)] text-[var(--color-ink)]"
     >
       <header className="quiz-arena-header relative z-10 flex min-h-16 items-center gap-4 border-b border-[var(--color-border)] bg-[var(--color-panel)] px-5 shadow-sm backdrop-blur">
         <button
@@ -686,14 +687,16 @@ export function QuizArena({
           aria-label="Exit to lesson"
         >
           <ArrowLeft className="h-4 w-4" />
-          Exit to Lesson
+          <span className="quiz-compact-label">Exit</span>
+          <span className="quiz-full-label">Exit to lesson</span>
         </button>
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] shadow-sm">
-          <Sparkles className="h-5 w-5" />
-        </div>
+        <ClipboardCheck
+          className="h-5 w-5 shrink-0 text-[var(--color-accent)]"
+          aria-hidden="true"
+        />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-            Noesis · quiz practice
+          <p className="truncate text-[10px] font-semibold text-[var(--color-muted)]">
+            Noesis quiz
           </p>
           <h1 className="truncate text-sm font-bold text-[var(--color-ink)]">
             {lessonTitle}
@@ -743,7 +746,8 @@ export function QuizArena({
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add questions
+              <span className="quiz-compact-label">Add</span>
+              <span className="quiz-full-label">Add questions</span>
             </button>
             <button
               onClick={() => {
@@ -754,7 +758,8 @@ export function QuizArena({
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Regenerate Quiz
+              <span className="quiz-compact-label">Reset</span>
+              <span className="quiz-full-label">Regenerate quiz</span>
             </button>
           </>
         )}
@@ -770,7 +775,7 @@ export function QuizArena({
                   generationProgress.completed + 1,
                   generationProgress.total
                 )} of ${generationProgress.total}…`
-              : "This may take a moment while the lesson-grounded questions are generated."}
+              : "Making questions from your lesson."}
           </p>
           {generationProgress && generationProgress.total > 1 && (
             <div
@@ -800,34 +805,36 @@ export function QuizArena({
           )}
         </div>
       ) : isConfiguring ? (
-        <div className="flex flex-1 items-start justify-center overflow-y-auto p-5 md:items-center md:p-8">
-          <section className="quiz-config-card w-full max-w-3xl rounded-3xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 shadow-xl md:p-8">
-            <div className="flex items-start gap-4">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] shadow-sm">
-                <Sparkles className="h-5 w-5" />
-              </div>
+        <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-y-auto p-3 sm:p-5 md:items-center md:p-8">
+          <section className="quiz-config-card w-full max-w-3xl rounded-3xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-xl sm:p-6 md:p-8">
+            <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap sm:gap-4">
+              <ClipboardCheck
+                className="h-5 w-5 shrink-0 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  Quiz practice
+                <p className="text-[10px] font-bold text-[var(--color-muted)]">
+                  Quiz
                 </p>
-                <h2 className="mt-1 text-2xl font-bold tracking-tight">
+                <h2 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
                   {isAppendingQuestions
-                    ? "Add questions to this quiz"
-                    : "Practice this lesson"}
+                    ? "Add questions"
+                    : "Check your understanding"}
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-[var(--color-muted)]">
                   {isAppendingQuestions
-                    ? "Choose how many new lesson-grounded questions to append. Your existing questions and answers will stay."
+                    ? "Choose how many questions to add. Your existing questions and answers will stay."
                     : "Start with a balanced mix of question styles chosen for the lesson, or customize your quiz."}
                 </p>
               </div>
               {questions.length > 0 && (
                 <button
+                  type="button"
                   onClick={() => {
                     setIsAppendingQuestions(false);
                     onCancelConfiguration();
                   }}
-                  className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)]"
+                  className="min-h-11 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)]"
                 >
                   Back to quiz
                 </button>
@@ -839,7 +846,9 @@ export function QuizArena({
                 role="alert"
                 className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-4 py-3 text-xs"
               >
-                <p className="break-words">{error}</p>
+                <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                  {error}
+                </p>
                 <button
                   onClick={handleGenerate}
                   disabled={config.formats.length === 0}
@@ -852,7 +861,7 @@ export function QuizArena({
 
             <div className="mt-7 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-[var(--color-ink)]">
                     {config.formatMode === "recommended"
                       ? "Recommended for this lesson"
@@ -1008,7 +1017,7 @@ export function QuizArena({
                               language: event.target.value as QuizLanguage,
                             })
                           }
-                          className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
+                          className="mt-2 w-full min-w-0 max-w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
                         >
                           {LANGUAGES.map((language) => (
                             <option key={language.id} value={language.id}>
@@ -1030,15 +1039,15 @@ export function QuizArena({
                             >,
                           })
                         }
-                        className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
+                        className="mt-2 w-full min-w-0 max-w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-xs"
                       >
                         <option value="easy">Easy</option>
                         <option value="medium">Medium</option>
                         <option value="hard">Hard</option>
                         <option value="progressive">
-                          Hybrid: Progressive (Easy → Hard)
+                          Mixed: easy to hard
                         </option>
-                        <option value="balanced">Hybrid: Balanced Mix</option>
+                        <option value="balanced">Mixed: balanced</option>
                       </select>
                     </label>
                   </div>
@@ -1071,7 +1080,7 @@ export function QuizArena({
             onClick={() => nodeId && onConfigure(nodeId)}
             className="mt-4 min-h-10 rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm"
           >
-            Configure Quiz
+            Configure quiz
           </button>
         </div>
       ) : (
@@ -1105,10 +1114,10 @@ export function QuizArena({
                   <div className="mx-auto max-w-4xl">
                     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                        <p className="text-[10px] font-bold text-[var(--color-muted)]">
                           Question {currentIndex + 1} of {questions.length}
                         </p>
-                        <h2 className="mt-1 text-xl font-bold text-[var(--color-ink)]">
+                        <h2 className="mt-1 break-words text-xl font-bold text-[var(--color-ink)] [overflow-wrap:anywhere]">
                           {activeQuestion?.type === "multi_select"
                             ? "Select all that apply"
                             : activeQuestion?.type === "matching"
@@ -1136,18 +1145,21 @@ export function QuizArena({
                             <article
                               id={`quiz-question-${question.id}`}
                               key={question.id}
-                              className="scroll-mt-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 shadow-sm sm:p-6"
+                              className="scroll-mt-4 min-w-0 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-sm sm:p-6"
                             >
                               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
                                   <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--color-accent-button)] text-xs font-bold text-[var(--color-accent-foreground)]">
                                     {questionIndex + 1}
                                   </span>
-                                  <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
+                                  <span className="text-[10px] font-semibold text-[var(--color-muted)]">
                                     Question {questionIndex + 1}
                                   </span>
                                   <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-1 text-[9px] font-semibold text-[var(--color-muted)]">
-                                    {(question.difficulty ?? "medium").toUpperCase()}
+                                    {(question.difficulty ?? "medium").replace(
+                                      /^\w/,
+                                      (letter) => letter.toUpperCase()
+                                    )}
                                   </span>
                                 </div>
                                 <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[var(--color-muted)]">
@@ -1167,7 +1179,7 @@ export function QuizArena({
                                   {`\`\`\`mermaid\n${question.diagram}\n\`\`\``}
                                 </RichContent>
                               )}
-                              <RichContent className="prose prose-sm max-w-none text-[var(--color-ink)]">
+                              <RichContent className="prose prose-sm max-w-none break-words text-[var(--color-ink)] [overflow-wrap:anywhere]">
                                 {question.prompt}
                               </RichContent>
                               {question.type === "matching" ? (
@@ -1176,9 +1188,9 @@ export function QuizArena({
                                     (pair, pairIndex) => (
                                       <label
                                         key={`${question.id}-match-${pairIndex}`}
-                                        className="grid items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 sm:grid-cols-[1fr_auto_1fr]"
+                                        className="grid min-w-0 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
                                       >
-                                        <span className="text-sm font-medium">
+                                        <span className="min-w-0 break-words text-sm font-medium [overflow-wrap:anywhere]">
                                           {pair.prompt}
                                         </span>
                                         <span className="hidden text-[var(--color-muted)] sm:block" aria-hidden="true">
@@ -1197,7 +1209,7 @@ export function QuizArena({
                                             next[pairIndex] = Number(event.target.value);
                                             updateAnswer(question.id, next);
                                           }}
-                                          className="min-h-10 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs"
+                                          className="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs"
                                         >
                                           <option value="">Choose a match…</option>
                                           {(question.matchingOptions ?? []).map(
@@ -1230,7 +1242,7 @@ export function QuizArena({
                                   ).map((itemIndex, position, sequence) => (
                                     <li
                                       key={`${question.id}-order-${itemIndex}`}
-                                      className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3"
+                                      className="flex min-w-0 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 sm:gap-3"
                                     >
                                       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--color-panel-subtle)] text-xs font-bold">
                                         {position + 1}
@@ -1238,7 +1250,7 @@ export function QuizArena({
                                       <span className="min-w-0 flex-1 text-sm">
                                         {question.orderItems?.[itemIndex]}
                                       </span>
-                                      <div className="flex gap-1">
+                                      <div className="flex shrink-0 gap-1">
                                         <button
                                           type="button"
                                           aria-label={`Move step ${position + 1} up`}
@@ -1325,7 +1337,7 @@ export function QuizArena({
                                             ? optionIndex === 0 ? "T" : "F"
                                             : optionIndex + 1}
                                         </span>
-                                        <span className="min-w-0 flex-1 pt-0.5">
+                                        <span className="min-w-0 flex-1 pt-0.5 [overflow-wrap:anywhere]">
                                           <RichContent inline>{option}</RichContent>
                                         </span>
                                         {isCorrect && (
@@ -1356,7 +1368,7 @@ export function QuizArena({
               aria-label="Question details"
               aria-hidden={!isQuestionPromptOpen}
               inert={!isQuestionPromptOpen}
-              className={`min-h-0 min-w-0 shrink-0 overflow-hidden border-b border-[var(--color-border)] bg-[var(--color-panel)] select-text transition-[flex-basis,opacity,transform,padding] duration-300 ease-out motion-reduce:transition-none lg:border-b-0 lg:border-r ${
+              className={`min-h-0 min-w-0 shrink-0 overflow-y-auto overscroll-contain border-b border-[var(--color-border)] bg-[var(--color-panel)] select-text transition-[flex-basis,opacity,transform,padding] duration-300 ease-out motion-reduce:transition-none lg:border-b-0 lg:border-r ${
                 isQuestionPromptOpen
                   ? "basis-[42%] translate-x-0 opacity-100 p-5 lg:basis-[42%] lg:p-8"
                   : "pointer-events-none basis-0 -translate-x-3 border-transparent p-0 opacity-0"
@@ -1379,7 +1391,7 @@ export function QuizArena({
                       </span>
                     </div>
                   </div>
-                  <div className="mb-5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-ink)]">
+                  <div className="mb-5 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-[var(--color-ink)]">
                     <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)]">
                       {activeQuestion.type === "coding" ? (
                         <Code2 className="h-4 w-4" />
@@ -1581,7 +1593,7 @@ export function QuizArena({
                             updateAnswer(activeQuestion.id, event.target.value)
                           }
                           placeholder="Type your answer…"
-                          className="min-h-12 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 text-sm outline-none focus:border-[var(--color-accent)]"
+                          className="min-h-12 w-full min-w-0 max-w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 text-sm outline-none focus:border-[var(--color-accent)]"
                         />
                       ) : (
                         <textarea
@@ -1593,7 +1605,7 @@ export function QuizArena({
                             updateAnswer(activeQuestion.id, event.target.value)
                           }
                           placeholder="Explain your reasoning clearly…"
-                          className="min-h-60 flex-1 resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-sm leading-6 outline-none focus:border-[var(--color-accent)]"
+                          className="min-h-60 w-full min-w-0 max-w-full flex-1 resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-sm leading-6 outline-none focus:border-[var(--color-accent)]"
                         />
                       )}
                       <p className="mt-2 text-right text-[10px] text-[var(--color-muted)]">
@@ -1608,10 +1620,10 @@ export function QuizArena({
                       )}
                     </div>
                   ) : (
-                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
+                    <div                     className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2">
-                        <label className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-                          Language
+                        <label className="flex min-w-0 flex-1 items-center gap-2 text-[10px] font-semibold text-[var(--color-muted)]">
+                          <span className="shrink-0">Language</span>
                           <select
                             value={selectedLanguage(activeQuestion)}
                             disabled={isComplete || isSubmitting}
@@ -1621,7 +1633,7 @@ export function QuizArena({
                                 event.target.value as QuizLanguage
                               )
                             }
-                            className="rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-xs normal-case tracking-normal text-[var(--color-ink)]"
+                            className="min-w-0 max-w-full flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-xs normal-case tracking-normal text-[var(--color-ink)] sm:flex-initial"
                           >
                             {LANGUAGES.filter((language) => language.id !== "auto").map((language) => (
                               <option key={language.id} value={language.id}>{language.label}</option>
@@ -1693,7 +1705,7 @@ export function QuizArena({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--color-ink)]">
+                    <p className="text-[10px] font-bold text-[var(--color-ink)]">
                       Questions
                     </p>
                     <p className="mt-1 text-[11px] leading-4 text-[var(--color-muted)]">
@@ -1781,7 +1793,7 @@ export function QuizArena({
                   Score: {Math.round(score * 100)}% ·{" "}
                   {score >= passThreshold / 100
                     ? "Mastery achieved"
-                    : `Pass threshold ${passThreshold}%`}
+                    : `Pass score ${passThreshold}%`}
                   {" · "}
                   {(["easy", "medium", "hard"] as const)
                     .map(
@@ -1798,10 +1810,11 @@ export function QuizArena({
               <button
                 disabled={currentItemIndex <= 0}
                 onClick={() => navigateToItem(currentItemIndex - 1)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
+                className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-                Previous question
+                <span className="quiz-compact-label">Previous</span>
+                <span className="quiz-full-label">Previous question</span>
               </button>
               <span className="min-w-12 text-center text-xs font-semibold text-[var(--color-muted)]">
                 {currentItemIndex + 1} / {quizItems.length}
@@ -1809,31 +1822,38 @@ export function QuizArena({
               <button
                 disabled={currentItemIndex >= quizItems.length - 1}
                 onClick={() => navigateToItem(currentItemIndex + 1)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
+                className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
-                Next question
+                <span className="quiz-compact-label">Next</span>
+                <span className="quiz-full-label">Next question</span>
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
               <button
                 disabled={isSaving || isSubmitting}
                 onClick={() => void handleSaveDraft()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
                 <Save className="h-3.5 w-3.5" />
-                {isSaving ? "Saving…" : "Save Draft"}
+                {isSaving ? "Saving…" : (
+                  <>
+                    <span className="quiz-compact-label">Save</span>
+                    <span className="quiz-full-label">Save draft</span>
+                  </>
+                )}
               </button>
               {!isComplete && (
                 <button
                   disabled={!canSubmit || isSubmitting}
                   onClick={() => void handleSubmit()}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 disabled:translate-y-0 disabled:opacity-40"
+                  className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 disabled:translate-y-0 disabled:opacity-40"
                 >
                   {isSubmitting ? (
                     <span className="h-3.5 w-3.5 animate-spin rounded-full border border-current border-t-transparent" />
                   ) : (
                     <Check className="h-3.5 w-3.5" />
                   )}
-                  Submit quiz
+                  <span className="quiz-compact-label">Submit</span>
+                  <span className="quiz-full-label">Submit quiz</span>
                 </button>
               )}
               {isComplete &&
@@ -1843,7 +1863,7 @@ export function QuizArena({
                     onClick={() => void handleRetake()}
                     className="rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:brightness-95"
                   >
-                    Try Again
+                    Try again
                   </button>
                 )}
             </div>
@@ -1996,15 +2016,15 @@ function QuizExamReview({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors duration-150 hover:border-[var(--color-accent)] hover:bg-[var(--color-hover)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Retake Quiz
+                Retake quiz
               </button>
               <button
                 type="button"
                 onClick={onDrillWeakConcepts}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] shadow-sm transition hover:brightness-95"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Drill Weak Concepts
+                <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                Practice weak topics
               </button>
             </div>
           </div>
@@ -2037,12 +2057,15 @@ function QuizExamReview({
                       <span className="grid h-7 w-7 place-items-center rounded-lg bg-[var(--color-panel-subtle)] text-xs font-bold text-[var(--color-ink)]">
                         {index + 1}
                       </span>
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
+                      <span className="text-[10px] font-semibold text-[var(--color-muted)]">
                         {FORMATS.find((format) => format.id === question.type)
                           ?.label ?? "Question"}
                       </span>
                       <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 text-[9px] font-semibold text-[var(--color-muted)]">
-                        {(question.difficulty ?? "medium").toUpperCase()}
+                        {(question.difficulty ?? "medium").replace(
+                          /^\w/,
+                          (letter) => letter.toUpperCase()
+                        )}
                       </span>
                     </div>
                     <span
@@ -2072,7 +2095,7 @@ function QuizExamReview({
                         style={isCorrect ? sageBoxStyle : terracottaBoxStyle}
                         className="rounded-xl border p-3 text-xs"
                       >
-                        <p className="text-[10px] font-bold uppercase tracking-[0.08em] opacity-80">
+                        <p className="text-[10px] font-bold opacity-80">
                           Your answer
                         </p>
                         <div className="mt-1 font-medium text-[var(--color-ink)]">
@@ -2089,7 +2112,7 @@ function QuizExamReview({
                           style={sageBoxStyle}
                           className="rounded-xl border p-3 text-xs"
                         >
-                          <p className="text-[10px] font-bold uppercase tracking-[0.08em] opacity-80">
+                          <p className="text-[10px] font-bold opacity-80">
                             Correct answer
                           </p>
                           <p className="mt-1 whitespace-pre-line font-medium text-[var(--color-ink)]">
@@ -2102,7 +2125,7 @@ function QuizExamReview({
                     <div className="mt-4 space-y-2.5">
                       {typeof answer === "string" && answer.trim() && (
                         <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 text-xs">
-                          <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--color-muted)]">
+                          <p className="text-[10px] font-bold text-[var(--color-muted)]">
                             Your response
                           </p>
                           <pre className="mt-1 whitespace-pre-wrap font-sans text-xs text-[var(--color-ink)]">
@@ -2118,7 +2141,7 @@ function QuizExamReview({
 
                   {question.explanation && (
                     <div className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--color-muted)]">
+                      <p className="text-[10px] font-bold text-[var(--color-muted)]">
                         Explanation
                       </p>
                       <RichContent className="prose prose-sm mt-1.5 max-w-none text-[var(--color-ink)]">

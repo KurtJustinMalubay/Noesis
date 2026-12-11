@@ -303,7 +303,7 @@ export function ReviewQueueModal({
       );
       setAiTopic("");
       setIsAiGeneratorOpen(false);
-      onToast(`Generated ${generated.length} flashcards from the lesson and matching notes.`);
+      onToast(`Generated ${generated.length} flashcards.`);
     } catch (error) {
       setAiGenerationError(
         error instanceof Error ? error.message : String(error)
@@ -393,7 +393,7 @@ export function ReviewQueueModal({
                   : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Library
+              Browse
             </button>
           </div>
         </div>
@@ -448,7 +448,7 @@ export function ReviewQueueModal({
                     onClick={() => setActiveView("library")}
                     className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-2.5 text-sm font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
                   >
-                    Browse my cards
+                    Browse cards
                   </button>
                   <button
                     type="button"
@@ -460,7 +460,7 @@ export function ReviewQueueModal({
                     className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
-                    Add a card
+                    Add card
                   </button>
                 </div>
               </div>
@@ -493,9 +493,7 @@ export function ReviewQueueModal({
                           });
                         }}
                         aria-pressed={isSpeakingCard}
-                        aria-label={
-                          isSpeakingCard ? "Stop reading card" : "Read card aloud"
-                        }
+                        aria-label={isSpeakingCard ? "Stop" : "Listen"}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                           isSpeakingCard
                             ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
@@ -526,7 +524,7 @@ export function ReviewQueueModal({
                 <div className="relative min-h-[260px] overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-6 sm:p-8">
                   <div className="absolute left-0 top-0 h-1 w-full bg-[var(--color-accent)]/70" />
                   <div className="mb-4">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--color-accent)]">
+                    <span className="text-[11px] font-bold text-[var(--color-accent)]">
                       {revealed ? "Answer" : "Prompt"}
                     </span>
                   </div>
@@ -561,6 +559,7 @@ export function ReviewQueueModal({
                         onClick={() => void handleRate(0)}
                         aria-keyshortcuts="1"
                         aria-label="Again"
+                        title="Show again soon"
                         className="flex items-center justify-center rounded-2xl border border-[var(--color-warning)]/70 bg-[var(--color-warning)]/20 px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
                       >
                         Again
@@ -571,6 +570,7 @@ export function ReviewQueueModal({
                         onClick={() => void handleRate(1)}
                         aria-keyshortcuts="2"
                         aria-label="Hard"
+                        title="Remembered with effort"
                         className="flex items-center justify-center rounded-2xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
                       >
                         Hard
@@ -581,6 +581,7 @@ export function ReviewQueueModal({
                         onClick={() => void handleRate(2)}
                         aria-keyshortcuts="3"
                         aria-label="Good"
+                        title="Remembered"
                         className="flex items-center justify-center rounded-2xl border border-[var(--color-accent)]/70 bg-[var(--color-accent-soft)] px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
                       >
                         Good
@@ -591,6 +592,7 @@ export function ReviewQueueModal({
                         onClick={() => void handleRate(3)}
                         aria-keyshortcuts="4"
                         aria-label="Easy"
+                        title="Very easy"
                         className="flex items-center justify-center rounded-2xl border border-[var(--color-success)]/70 bg-[var(--color-success)]/20 px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
                       >
                         Easy
@@ -608,7 +610,7 @@ export function ReviewQueueModal({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-lg font-bold text-[var(--color-ink)]">
-                      {editingCard ? "Edit flashcard" : "Create a flashcard"}
+                      {editingCard ? "Edit flashcard" : "Create card"}
                     </h3>
                   </div>
                   <button
@@ -622,7 +624,7 @@ export function ReviewQueueModal({
                 </div>
                 {editingCard ? (
                   <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3">
-                    <span className="block text-[11px] font-bold uppercase tracking-wide text-[var(--color-muted)]">
+                    <span className="block text-[11px] font-bold text-[var(--color-muted)]">
                       Lesson
                     </span>
                     <span className="mt-1 block text-sm font-semibold text-[var(--color-ink)]">
@@ -646,7 +648,7 @@ export function ReviewQueueModal({
                   </label>
                 )}
                 <label className="block text-sm font-semibold text-[var(--color-ink)]">
-                  Front · prompt
+                  Prompt
                   <textarea
                     autoFocus
                     rows={4}
@@ -657,7 +659,7 @@ export function ReviewQueueModal({
                   />
                 </label>
                 <label className="block text-sm font-semibold text-[var(--color-ink)]">
-                  Back · answer
+                  Answer
                   <textarea
                     rows={5}
                     value={backDraft}
@@ -691,7 +693,7 @@ export function ReviewQueueModal({
                       ? "Saving…"
                       : editingCard
                         ? "Save changes"
-                        : "Add flashcard"}
+                        : "Add card"}
                   </button>
                 </div>
               </form>
@@ -760,7 +762,7 @@ export function ReviewQueueModal({
                       </label>
                     </div>
                     <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
-                      Uses the lesson and searches this workspace’s notes for the topic.
+                      Uses this lesson and your notes.
                     </p>
                     {aiGenerationError && (
                       <p role="alert" className="mt-2 text-[11px] text-rose-700">

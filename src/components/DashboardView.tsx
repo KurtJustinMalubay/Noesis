@@ -6,9 +6,9 @@ import {
   type RefObject,
 } from "react";
 import {
-  Activity,
   ArrowRight,
   BookOpen,
+  ChartNoAxesColumn,
   ChevronUp,
   GitBranch,
   Layers,
@@ -80,9 +80,9 @@ function formatRelativeDay(timestampMs: number): string {
   const diffDays = Math.floor((Date.now() - timestampMs) / 86_400_000);
   if (diffDays <= 0) return "Today";
   if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays}d ago`;
+  if (diffDays < 7) return `${diffDays} ${diffDays === 1 ? "day" : "days"} ago`;
   const diffWeeks = Math.floor(diffDays / 7);
-  if (diffWeeks < 5) return `${diffWeeks}w ago`;
+  if (diffWeeks < 5) return `${diffWeeks} week${diffWeeks === 1 ? "" : "s"} ago`;
   return new Date(timestampMs).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
@@ -325,7 +325,7 @@ export function DashboardView({
             <p className="mt-1 text-xs text-[var(--color-muted)]">
               {totals.workspaceCount > 0 || totals.curriculumCount > 0
                 ? `${totals.workspaceCount} active study space${totals.workspaceCount === 1 ? "" : "s"} · ${totals.curriculumCount} curriculum map${totals.curriculumCount === 1 ? "" : "s"}`
-                : "Create a study space or import study notes into your Document Vault to begin."}
+                : "Create a study space or add documents to get started."}
             </p>
             {nextDeadline && onOpenCalendar && (
               <button
@@ -371,7 +371,7 @@ export function DashboardView({
                 onClick={onNewWorkspace}
                 className="flex items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 py-2.5 text-xs font-semibold text-white motion-safe:transition-[filter,opacity] motion-safe:duration-150 hover:brightness-95 motion-reduce:transition-none"
               >
-                Create first study space
+                Create study space
               </button>
             ) : null}
           </div>
@@ -388,7 +388,7 @@ export function DashboardView({
                 ? `${totals.masteredCount} mastered · ${totals.inProgressCount} in progress · ${totals.lockedCount} locked`
                 : "Create a study space to map concepts"
             }
-            actionLabel="Open graph"
+            actionLabel="Open study space"
             progress={totals.nodeCount > 0 ? masteryPercent : undefined}
             progressColor="bg-[var(--color-success)]"
             onClick={() => {
@@ -415,7 +415,7 @@ export function DashboardView({
                 ? `${completedDaysThisWeek}/7d`
                 : undefined
             }
-            actionLabel="Start review"
+            actionLabel="Review flashcards"
             progress={reviewGoalPercent}
             progressColor="bg-[var(--color-accent)]"
             footer={
@@ -466,7 +466,7 @@ export function DashboardView({
                   ? `All caught up · ${totals.flashcardCount} total cards`
                   : "No flashcards created yet"
             }
-            actionLabel={totals.flashcardCount > 0 ? "Review deck" : "Open cards"}
+            actionLabel={totals.flashcardCount > 0 ? "Review flashcards" : "Open flashcards"}
             onClick={flashcardsEnabled ? onOpenReview : onOpenActiveWorkspace}
           />
 
@@ -484,9 +484,9 @@ export function DashboardView({
             hint={
               weakestQuiz && weakestQuizPercent !== null
                 ? `Lowest: ${weakestQuiz.node_title} (${weakestQuizPercent}%)`
-                : "No diagnostic quizzes yet"
+                : "No quizzes yet"
             }
-            actionLabel={weakestQuiz ? "Drill weak topic" : "Practice"}
+            actionLabel={weakestQuiz ? "Practice weak topics" : "Practice"}
             onClick={() => {
               if (weakestQuiz) {
                 onRetakeQuiz(weakestQuiz.workspace_id, weakestQuiz.node_id);
@@ -515,7 +515,7 @@ export function DashboardView({
                     Continue studying
                   </h3>
                   <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
-                    Top priority concepts across your active workspaces.
+                    Concepts to study across your active study spaces.
                   </p>
                 </div>
                 {hasMoreUpNext ? (
@@ -592,13 +592,13 @@ export function DashboardView({
                   <BookOpen className="mx-auto h-6 w-6 text-[var(--color-muted)]" />
                   <p className="mt-2 text-xs font-semibold text-[var(--color-ink)]">
                     {totals.nodeCount > 0
-                      ? "All available concepts are mastered!"
+                      ? "All concepts are mastered."
                       : "No concepts to study yet"}
                   </p>
                   <p className="mt-1 max-w-sm text-[11px] text-[var(--color-muted)]">
                     {totals.nodeCount > 0
-                      ? "Start a flashcard session or open your Document Vault to keep momentum."
-                      : "Generate your first knowledge graph to start studying."}
+                      ? "Review flashcards or add documents to keep going."
+                      : "Create a study space to get started."}
                   </p>
                   <button
                     type="button"
@@ -614,7 +614,7 @@ export function DashboardView({
                     {totals.nodeCount > 0 && flashcardsEnabled
                       ? "Review flashcards"
                       : totals.nodeCount > 0
-                        ? "Open Document Vault"
+                        ? "Open documents"
                         : "Create study space"}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
@@ -639,7 +639,7 @@ export function DashboardView({
                   onClick={onNewCurriculumMap}
                   className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--color-accent)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-accent-soft)] motion-reduce:transition-none"
                 >
-                  + New map
+                  + New curriculum map
                 </button>
               </div>
               {curriculums.length > 0 ? (
@@ -689,14 +689,14 @@ export function DashboardView({
               ) : (
                 <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3.5">
                   <p className="text-xs text-[var(--color-muted)]">
-                    Connect study spaces into a curriculum roadmap.
+                    Link study spaces in a curriculum map.
                   </p>
                   <button
                     type="button"
                     onClick={onNewCurriculumMap}
                     className="group flex shrink-0 items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-accent)] motion-safe:transition-[border-color,background-color] motion-safe:duration-150 hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] motion-reduce:transition-none"
                   >
-                    Create map
+                    Create curriculum map
                     <ArrowRight className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none" />
                   </button>
                 </div>
@@ -713,7 +713,7 @@ export function DashboardView({
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                  Study Spaces
+                  Study spaces
                 </h3>
               </div>
               {workspaces.length > 0 ? (
@@ -814,10 +814,10 @@ export function DashboardView({
               ) : (
                 <div className="mt-3.5 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-5 text-center">
                   <p className="text-xs font-semibold text-[var(--color-ink)]">
-                    No active study spaces yet
+                    No study spaces yet
                   </p>
                   <p className="mt-1 text-[11px] text-[var(--color-muted)]">
-                    Start a study space to organize lessons and reviews.
+                    Create a study space to organize lessons and reviews.
                   </p>
                   <button
                     type="button"
@@ -913,7 +913,7 @@ export function DashboardView({
               ) : (
                 <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3">
                   <p className="text-xs text-[var(--color-muted)]">
-                    Complete a concept diagnostic quiz to track mastery here.
+                    Complete a quiz to track your progress here.
                   </p>
                   {topConcept && (
                     <button
@@ -940,9 +940,10 @@ export function DashboardView({
           >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--color-accent-soft)]">
-                  <Activity className="h-4 w-4 text-[var(--color-accent)]" />
-                </span>
+                <ChartNoAxesColumn
+                  className="h-4 w-4 shrink-0 text-[var(--color-accent)]"
+                  aria-hidden="true"
+                />
                 <div>
                   <h3
                     id="dashboard-ai-usage-title"
@@ -959,7 +960,7 @@ export function DashboardView({
 
               <div className="grid grid-cols-2 gap-5 sm:gap-7">
                 <div>
-                  <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--color-muted)]">
+                  <p className="text-[10px] font-medium text-[var(--color-muted)]">
                     This month
                   </p>
                   <p className="mt-0.5 flex items-baseline gap-1.5">
@@ -972,7 +973,7 @@ export function DashboardView({
                   </p>
                 </div>
                 <div className="border-l border-[var(--color-border)] pl-5 sm:pl-7">
-                  <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--color-muted)]">
+                  <p className="text-[10px] font-medium text-[var(--color-muted)]">
                     Tokens used
                   </p>
                   <p className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--color-ink)]">

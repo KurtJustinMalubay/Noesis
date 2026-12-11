@@ -72,7 +72,7 @@ function getErrorMessage(error: unknown): string {
 export function renderMermaidDiagram(code: string, id: string): Promise<string> {
   const source = normalizeMermaidSource(code);
   if (!source) {
-    return Promise.reject(new Error("Mermaid diagram source is empty."));
+    return Promise.reject(new Error("Enter Mermaid syntax to show the diagram."));
   }
   return queueMermaidTask(async (mermaid) => {
     try {
@@ -94,9 +94,9 @@ export function renderMermaidDiagram(code: string, id: string): Promise<string> 
         return (await mermaid.render(`${id}-fallback`, source)).svg;
       } catch (fallbackError) {
         throw new Error(
-          `Themed and fallback diagram rendering failed: ${getErrorMessage(
+          `Couldn't render the diagram: ${getErrorMessage(
             themeError
-          )}; ${getErrorMessage(fallbackError)}`
+          )}. A second attempt also failed: ${getErrorMessage(fallbackError)}`
         );
       }
     }

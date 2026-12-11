@@ -75,6 +75,7 @@ import { useDrawioRuntimeStore } from "../../plugins/drawioRuntimeStore";
 import { DRAWIO_DOWNLOAD_SIZE_BYTES } from "../../services/tauri/drawioIpc";
 import { KokoroVoiceSettings } from "../KokoroVoiceSettings";
 import {
+  clearAllDatabaseData,
   clearGeneratedDiagnostics,
   compactDatabase,
   countGeneratedDiagnostics,
@@ -135,78 +136,72 @@ export function SettingsModal({
     | "shortcuts";
   const sectionGroups: Array<{
     group: string;
+    label: string;
     items: Array<{
       id: Section;
       title: string;
-      description: string;
       icon: typeof Sparkles;
     }>;
   }> = [
     {
       group: "General",
+      label: "General",
       items: [
         {
           id: "profile",
           title: "Profile",
-          description: "Manage your learner name and study focus.",
           icon: User,
         },
         {
           id: "canvas",
-          title: "Appearance & Themes",
-          description: "Customize themes, typography, reading scale, and canvas style.",
+          title: "Appearance",
           icon: Monitor,
         },
         {
           id: "shortcuts",
           title: "Shortcuts",
-          description: "Keyboard shortcuts for faster navigation and study.",
           icon: Command,
         },
       ],
     },
     {
       group: "AI & Tools",
+      label: "AI and tools",
       items: [
         {
           id: "ai",
-          title: "AI & Speed",
-          description: "Configure your AI provider, models, lesson depth, and tuning.",
+          title: "AI",
           icon: Sparkles,
         },
         {
           id: "voice",
-          title: "Voice & Audio",
-          description: "Select text-to-speech voices and playback preferences.",
+          title: "Voice and audio",
           icon: Volume2,
         },
         {
           id: "plugins",
           title: "Plugins",
-          description: "Enable or disable optional study modules and integrations.",
           icon: Puzzle,
         },
       ],
     },
     {
       group: "Study & Data",
+      label: "Study and data",
       items: [
         {
           id: "study",
           title: "Study",
-          description: "Set mastery pass thresholds, daily review limits, and guides.",
           icon: GraduationCap,
         },
         {
           id: "vault",
-          title: "Vault & Data",
-          description: "Inspect local storage, rebuild search index, and clear caches.",
+          title: "Storage",
           icon: HardDrive,
         },
         {
           id: "privacy",
-          title: "Terms & Privacy",
-          description: "Review local data handling and AI provider disclosures.",
+          title: "Terms and privacy",
           icon: ShieldCheck,
         },
       ],
@@ -315,6 +310,7 @@ export function SettingsModal({
   const [quizCacheDeleteCount, setQuizCacheDeleteCount] = useState<
     number | null
   >(null);
+  const [isClearAllDataRequested, setIsClearAllDataRequested] = useState(false);
   const [stats, setStats] = useState<DatabaseStats | null>(null);
   const [isCreatingBackup, setIsCreatingBackup] = useState(false);
   const [isCheckingBackup, setIsCheckingBackup] = useState(false);
@@ -389,7 +385,7 @@ export function SettingsModal({
     try {
       setStats(await getDatabaseStats());
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not load local storage details."));
+      onToast(toUserErrorMessage(err, "Couldn't load local storage details."));
     }
   };
 
@@ -554,7 +550,7 @@ export function SettingsModal({
         if (active) setIsFullscreen(fullscreen);
       })
       .catch((error: unknown) =>
-        onToast(toUserErrorMessage(error, "Could not read fullscreen status."))
+        onToast(toUserErrorMessage(error, "Couldn't read fullscreen status."))
       );
     return () => {
       active = false;
@@ -631,10 +627,10 @@ export function SettingsModal({
       await store.setPreferences(preferences);
       pluginStore.setEnabledPluginIds(enabledPluginIds);
       didSaveRef.current = true;
-      onToast("Preferences saved locally.");
+      onToast("Saved on this device.");
       onClose();
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not save preferences."));
+      onToast(toUserErrorMessage(err, "Couldn't save preferences."));
     }
   };
 
@@ -696,7 +692,7 @@ export function SettingsModal({
             : `${currentOpenAiPreset.label} connection successful.`
       );
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not test the AI connection."));
+      onToast(toUserErrorMessage(err, "Couldn't test the AI connection."));
     } finally {
       setIsTestingConnection(false);
     }
@@ -726,7 +722,7 @@ export function SettingsModal({
           : "The endpoint returned no models."
       );
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not fetch models."));
+      onToast(toUserErrorMessage(error, "Couldn't fetch models."));
     } finally {
       setIsFetchingModels(false);
     }
@@ -752,7 +748,7 @@ export function SettingsModal({
           : "No enabled chat models were returned. You can still use the OpenCode default."
       );
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not fetch OpenCode models."));
+      onToast(toUserErrorMessage(error, "Couldn't fetch OpenCode models."));
     } finally {
       setIsFetchingOpenCodeModels(false);
     }
@@ -768,7 +764,7 @@ export function SettingsModal({
       setStats(await getDatabaseStats());
       onToast(message);
     } catch (err) {
-      onToast(toUserErrorMessage(err, "Could not complete maintenance."));
+      onToast(toUserErrorMessage(err, "Couldn't complete maintenance."));
     } finally {
       setIsMaintaining(false);
     }
@@ -778,7 +774,7 @@ export function SettingsModal({
     try {
       setQuizCacheDeleteCount(await countGeneratedDiagnostics());
     } catch (error) {
-      onToast(toUserErrorMessage(error, "Could not clear generated quiz cache."));
+      onToast(toUserErrorMessage(error, "Couldn't clear generated quiz cache."));
     }
   };
 
@@ -787,6 +783,11 @@ export function SettingsModal({
     onQuizCacheCleared();
     onToast("Generated quiz cache cleared.");
     void refreshStats();
+  };
+
+  const confirmClearAllDatabaseData = async () => {
+    await clearAllDatabaseData();
+    window.location.reload();
   };
 
   const handleCreateBackup = async () => {
@@ -803,7 +804,7 @@ export function SettingsModal({
       setBackupStatus("Backup created successfully.");
       onToast("Local backup created.");
     } catch (error) {
-      const message = toUserErrorMessage(error, "Could not create backup.");
+      const message = toUserErrorMessage(error, "Couldn't create backup.");
       setBackupStatus(message);
       onToast(message);
     } finally {
@@ -827,7 +828,7 @@ export function SettingsModal({
       setRestoreCandidate(selected);
       setBackupStatus("Backup verified. Review the restore warning before continuing.");
     } catch (error) {
-      const message = toUserErrorMessage(error, "Could not verify backup.");
+      const message = toUserErrorMessage(error, "Couldn't verify backup.");
       setBackupStatus(message);
       onToast(message);
     } finally {
@@ -849,7 +850,7 @@ export function SettingsModal({
       setBackupStatus("Restore staged. Restarting Noesis…");
       await relaunch();
     } catch (error) {
-      const detail = toUserErrorMessage(error, "Could not restore backup.");
+      const detail = toUserErrorMessage(error, "Couldn't restore backup.");
       const message = restoreStaged
         ? `Restore is staged. Restart Noesis manually to finish: ${detail}`
         : detail;
@@ -901,8 +902,8 @@ export function SettingsModal({
               return (
                 <div key={group.group} className="space-y-0.5">
                   {isMobileNavigation ? (
-                    <p className="px-2.5 py-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                      {group.group}
+                    <p className="px-2.5 py-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+                      {group.label}
                     </p>
                   ) : (
                     <button
@@ -913,14 +914,14 @@ export function SettingsModal({
                           current === group.group ? null : group.group
                         )
                       }
-                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.12em] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-mono text-[9px] font-semibold transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
                         hasActiveSection && !isExpanded
                           ? "text-[var(--color-accent)]"
                           : "text-[var(--color-muted)]"
                       }`}
                     >
                       <span className="flex items-center gap-1.5">
-                        <span>{group.group}</span>
+                        <span>{group.label}</span>
                         {hasActiveSection && !isExpanded && (
                           <span
                             className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]"
@@ -945,7 +946,7 @@ export function SettingsModal({
                     <div className="min-h-0 overflow-hidden">
                       <div className="space-y-0.5 pt-0.5">
                         {group.items.map(
-                          ({ id, title, description, icon: Icon }) => (
+                          ({ id, title, icon: Icon }) => (
                             <button
                               key={id}
                               type="button"
@@ -972,11 +973,6 @@ export function SettingsModal({
                               <Icon className="h-4 w-4 shrink-0" />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate">{title}</span>
-                                {isMobileNavigation && (
-                                  <span className="mt-0.5 block text-[10px] font-normal leading-4 text-[var(--color-muted)]">
-                                    {description}
-                                  </span>
-                                )}
                               </span>
                               {isMobileNavigation && (
                                 <ChevronRight
@@ -996,8 +992,8 @@ export function SettingsModal({
           </nav>
 
           <div className="space-y-0.5 border-t border-[var(--color-border)] pt-3">
-            <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-              Workspace & App
+            <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+              More
             </p>
             <button
               type="button"
@@ -1019,7 +1015,7 @@ export function SettingsModal({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             >
               <CircleHelp className="h-4 w-4 shrink-0" />
-              App Guide
+              App guide
             </button>
           </div>
 
@@ -1035,9 +1031,6 @@ export function SettingsModal({
             </button>
           </div>
         )}
-        <div className="mt-2 shrink-0 border-t border-[var(--color-border)] px-2 pt-2.5 text-[10px] leading-4 text-[var(--color-muted)]">
-          Local-first preferences · Saved on this device
-        </div>
       </aside>
 
       <div
@@ -1054,9 +1047,6 @@ export function SettingsModal({
             >
               {sections.find((item) => item.id === section)?.title}
             </h2>
-            <p className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]">
-              {sections.find((item) => item.id === section)?.description}
-            </p>
           </div>
           <div className="settings-mobile-heading">
             <button
@@ -1073,9 +1063,6 @@ export function SettingsModal({
               <h2 className="truncate text-sm font-bold text-[var(--color-ink)]">
                 {sections.find((item) => item.id === section)?.title}
               </h2>
-              <p className="truncate text-[10px] text-[var(--color-muted)]">
-                {sections.find((item) => item.id === section)?.description}
-              </p>
             </div>
             <button
               type="button"
@@ -1101,10 +1088,11 @@ export function SettingsModal({
             <section className="space-y-4">
               <div className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-4">
                 <h3 className="text-xs font-semibold text-slate-800">
-                  Your study profile
+                  Profile
                 </h3>
                 <p className="mt-1 text-[11px] leading-5 text-slate-500">
-                  Saved on this device. Your name, study focus, and learning level may be included in requests to your selected AI provider when needed.
+                  Saved on this device. Your name, focus, and learning level may
+                  be sent to your AI provider when needed.
                 </p>
                 <div className="mt-3 space-y-3">
                   <div className="flex items-center gap-3.5">
@@ -1152,7 +1140,7 @@ export function SettingsModal({
                                   onToast(
                                     toUserErrorMessage(
                                       error,
-                                      "Could not load profile picture."
+                                      "Couldn't load profile picture."
                                     )
                                   );
                                 });
@@ -1233,7 +1221,7 @@ export function SettingsModal({
                       className={settingsSelectClass}
                     />
                     <span className="mt-1 block text-[10px] leading-4 text-slate-500">
-                      Use any description that fits; Noesis won’t guess your age or grade.
+                      Noesis won't guess your age or grade.
                     </span>
                   </label>
                 </div>
@@ -1251,22 +1239,22 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value="gemini">Google Gemini (Default)</option>
+                  <option value="gemini">Google Gemini (default)</option>
                   <option value="openai-compatible">
-                    OpenAI-Compatible (Cloud &amp; Local)
+                    OpenAI-compatible (cloud and local)
                   </option>
-                  <option value="opencode">OpenCode Server (experimental)</option>
+                  <option value="opencode">OpenCode server (experimental)</option>
                 </select>
               </SettingsField>
               {provider === "gemini" ? (
                 <>
                   <p className="rounded-lg bg-[var(--color-accent-soft)] px-3 py-2 text-[11px] leading-4 text-[var(--color-ink)]">
-                    Free account? Use Flash-Lite.
+                    Free account? Try Flash-Lite.
                   </p>
                   <section>
                     <h3 className="text-xs font-semibold text-slate-800">Gemini API key</h3>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Stored locally; sent only to Google.
+                      Saved on this device. Sent only to Google.
                     </p>
                     <div className="mt-2 flex gap-2">
                       <input
@@ -1309,7 +1297,7 @@ export function SettingsModal({
                       Model selection
                     </summary>
                     <div className="space-y-5 border-t border-[var(--color-border)] py-4">
-                  <SettingsField label="Fast model">
+                  <SettingsField label="Quick model">
                     <select
                       value={fastModelSelection}
                       onChange={(event) =>
@@ -1326,12 +1314,12 @@ export function SettingsModal({
                       <input
                         value={customFastModel}
                         onChange={(event) => setCustomFastModel(event.target.value)}
-                        placeholder="Custom fast model"
+                        placeholder="Custom quick model"
                         className={settingsSelectClass}
                       />
                     )}
                   </SettingsField>
-                  <SettingsField label="Synthesis model">
+                  <SettingsField label="Main model">
                     <select
                       value={synthesisModelSelection}
                       onChange={(event) =>
@@ -1350,7 +1338,7 @@ export function SettingsModal({
                         onChange={(event) =>
                           setCustomSynthesisModel(event.target.value)
                         }
-                        placeholder="Custom synthesis model"
+                        placeholder="Custom main model"
                         className={settingsSelectClass}
                       />
                     )}
@@ -1361,13 +1349,12 @@ export function SettingsModal({
               ) : provider === "opencode" ? (
                 <>
                   <p className="rounded-lg bg-[var(--color-accent-soft)] px-3 py-2 text-[11px] leading-5 text-[var(--color-ink)]">
-                    Uses OpenCode's default agent and your selected model (or
-                    its server default). Agent instructions can influence
-                    educational answers. Noesis denies all session tools and
-                    deletes each temporary session afterward. Prompts are sent
-                    to OpenCode and its configured model; keep the server local
-                    or protect it with Basic Auth. Responses arrive when the
-                    session finishes rather than streaming live.
+                    Prompts and relevant study context go to your OpenCode
+                    server and its configured model. Keep the server local or
+                    protect it with Basic Auth. Noesis disables session tools
+                    and deletes temporary sessions. Responses aren't streamed;
+                    they arrive after the session finishes. Agent instructions
+                    can affect answers.
                   </p>
                   <SettingsField label="OpenCode server URL">
                     <input
@@ -1481,8 +1468,7 @@ export function SettingsModal({
                     <section className="space-y-3 border-t border-[var(--color-border)] py-4">
                       <p className="text-[11px] leading-5 text-slate-500">
                         These values help Noesis keep prompts compact. OpenCode
-                        does not expose a server-enforced output-token limit,
-                        so the response cap is guidance only.
+                        does not enforce this limit; Noesis uses it as guidance.
                       </p>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <SettingsField label="Context window (tokens)">
@@ -1498,7 +1484,7 @@ export function SettingsModal({
                             className={settingsSelectClass}
                           />
                         </SettingsField>
-                        <SettingsField label="Suggested response cap (tokens)">
+                        <SettingsField label="Response length limit">
                           <input
                             type="number"
                             min={LOCAL_OUTPUT_TOKENS_MIN}
@@ -1536,7 +1522,7 @@ export function SettingsModal({
                           </option>
                         ))}
                       </optgroup>
-                      <optgroup label="Local Servers">
+                      <optgroup label="Local servers">
                         {OPENAI_COMPATIBLE_PRESETS.filter(
                           (preset) => preset.kind === "local"
                         ).map((preset) => (
@@ -1565,13 +1551,12 @@ export function SettingsModal({
                       )}
                     </h3>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Stored locally per provider preset; sent only to your configured endpoint.
+                      Saved on this device. Sent only to your chosen endpoint.
                     </p>
                     {currentOpenAiPreset.requiresApiKey &&
                       !currentOpenAiApiKey.trim() && (
                         <p className="mt-1 text-[11px] leading-4 text-amber-700">
-                          You can save this provider now and add its API key
-                          later. AI requests need the key to work.
+                          Add your API key later. AI features need it to work.
                         </p>
                       )}
                     <div className="mt-2 flex gap-2">
@@ -1679,7 +1664,7 @@ export function SettingsModal({
                         </button>
                       </div>
 
-                      <SettingsField label="Fast model">
+                      <SettingsField label="Quick model">
                         <input
                           value={openAiFastModel}
                           onChange={(event) =>
@@ -1710,7 +1695,7 @@ export function SettingsModal({
                         )}
                       </SettingsField>
 
-                      <SettingsField label="Synthesis model">
+                      <SettingsField label="Main model">
                         <input
                           value={openAiSynthesisModel}
                           onChange={(event) =>
@@ -1810,7 +1795,7 @@ export function SettingsModal({
                     </div>
                     <p className="mt-2 text-[10px] text-slate-500">
                       {Number.isFinite(estimatedPromptTokenBudget)
-                        ? `Prompt budget up to ~${estimatedPromptTokenBudget.toLocaleString()} tokens after response allowance and safety buffer.`
+                        ? `About ${estimatedPromptTokenBudget.toLocaleString()} tokens are available for your prompt.`
                         : "Enter a valid context and response token limit to see the prompt budget."}
                     </p>
                     </section>
@@ -1832,9 +1817,9 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value="quick">Quick · concise and focused</option>
-                  <option value="standard">Balanced · recommended</option>
-                  <option value="detailed">Detailed · more depth when useful</option>
+                  <option value="quick">Quick</option>
+                  <option value="standard">Balanced (recommended)</option>
+                  <option value="detailed">Detailed</option>
                 </select>
               </SettingsField>
               <SettingsField label="Creativity preset">
@@ -1847,9 +1832,9 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value="focused">Focused · precise and deterministic</option>
-                  <option value="balanced">Balanced · recommended</option>
-                  <option value="exploratory">Exploratory · broader variation</option>
+                  <option value="focused">Focused</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="exploratory">Exploratory</option>
                 </select>
               </SettingsField>
                 </div>
@@ -1879,8 +1864,7 @@ export function SettingsModal({
               </SettingsField>
               <SettingsField label="Theme">
                 <p className="mb-2 text-[11px] leading-4 text-[var(--color-muted)]">
-                  Preview palettes instantly. Save preferences to keep your
-                  selection.
+                  Preview palettes. Save preferences to keep your selection.
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   {APP_THEME_OPTIONS.filter(
@@ -1889,6 +1873,7 @@ export function SettingsModal({
                     <button
                       key={theme.id}
                       type="button"
+                      data-guide-action="appearance-choice"
                       aria-label={`${theme.label}${
                         preferences.theme === theme.id ? ", selected" : ""
                       }`}
@@ -1966,11 +1951,11 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value="system">System Default</option>
-                  <option value="geometric">Modern Geometric</option>
-                  <option value="editorial">Editorial Serif (Reading Comfort)</option>
+                  <option value="system">System default</option>
+                  <option value="geometric">Modern geometric</option>
+                  <option value="editorial">Editorial serif</option>
                   <option value="hyperlegible">Atkinson Hyperlegible</option>
-                  <option value="monospace">Developer Monospace</option>
+                  <option value="monospace">Developer monospace</option>
                 </select>
               </SettingsField>
               <SettingsField label="Reading scale">
@@ -2078,12 +2063,12 @@ export function SettingsModal({
               </SettingsField>
               <details className="disclosure-chevron settings-disclosure rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4">
                 <summary className="cursor-pointer py-3 text-xs font-semibold text-[var(--color-ink)]">
-                  Advanced canvas and window options
+                  Advanced
                 </summary>
                 <div className="space-y-5 border-t border-[var(--color-border)] py-4">
               <SettingsField label="Canvas background">
                 <label className="flex items-center justify-between rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs text-slate-700">
-                  <span>Show subtle canvas dots</span>
+                  <span>Show canvas dots</span>
                   <input
                     type="checkbox"
                     checked={preferences.showCanvasDots}
@@ -2097,7 +2082,7 @@ export function SettingsModal({
                   />
                 </label>
               </SettingsField>
-              <SettingsField label="Dependency edge routing">
+              <SettingsField label="Connector style">
                 <SegmentedSetting
                   value={preferences.edgeRouting}
                   options={[
@@ -2112,7 +2097,7 @@ export function SettingsModal({
                   }
                 />
               </SettingsField>
-              <SettingsField label="Node density">
+              <SettingsField label="Spacing">
                 <SegmentedSetting
                   value={preferences.nodeDensity}
                   options={[
@@ -2157,7 +2142,7 @@ export function SettingsModal({
                             onToast(
                               toUserErrorMessage(
                                 error,
-                                "Could not change fullscreen mode."
+                                "Couldn't change fullscreen mode."
                               )
                             )
                           )
@@ -2177,7 +2162,7 @@ export function SettingsModal({
           {section === "plugins" && (
             <section className="space-y-3">
               <p className="text-[11px] leading-5 text-slate-600">
-                Enable built-in workspace tools. Large plugin runtimes are
+                Enable built-in study tools. Large plugin runtimes are
                 downloaded only when you choose; custom executable plugins are
                 not supported.
               </p>
@@ -2205,7 +2190,7 @@ export function SettingsModal({
                           className="mt-2 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
                         >
                           <Volume2 className="h-3 w-3" />
-                          Configure &amp; download voice model
+                          Configure and download voice model
                         </button>
                       )}
                       {plugin.id === DRAWIO_PLUGIN_ID && (
@@ -2326,7 +2311,7 @@ export function SettingsModal({
 
           {section === "study" && (
             <>
-              <SettingsField label="Mastery quiz pass threshold">
+              <SettingsField label="Quiz pass score">
                 <select
                   value={preferences.masteryPassThreshold}
                   onChange={(event) =>
@@ -2339,9 +2324,9 @@ export function SettingsModal({
                   }
                   className={settingsDropdownClass}
                 >
-                  <option value={70}>70% · Accessible</option>
-                  <option value={80}>80% · Recommended</option>
-                  <option value={90}>90% · Rigorous</option>
+                  <option value={70}>70%</option>
+                  <option value={80}>80% (recommended)</option>
+                  <option value={90}>90%</option>
                 </select>
               </SettingsField>
               {enabledPluginIds.includes(FLASHCARDS_PLUGIN_ID) && (
@@ -2365,7 +2350,7 @@ export function SettingsModal({
                   </select>
                   <p className="mt-1.5 text-[10px] text-slate-500">
                     {preferences.dailyReviewLimit === 0
-                      ? "The queue includes every card currently due."
+                      ? "All cards that are due are included."
                       : `Reviews completed today: ${Math.min(
                           preferences.dailyReviewLimit,
                           getReviewsCompletedToday()
@@ -2373,19 +2358,17 @@ export function SettingsModal({
                   </p>
                 </SettingsField>
               )}
-              <SettingsField label="Show guide on startup">
-                <label className="flex items-center justify-between rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs text-slate-700">
-                  <span>Show guide on startup</span>
-                  <input
-                    type="checkbox"
-                    checked={preferences.showAppTutorial}
-                    onChange={(event) =>
-                      updateShowGuideOnStartup(event.target.checked)
-                    }
-                    className="h-4 w-4 accent-[var(--color-accent-button)]"
-                  />
-                </label>
-              </SettingsField>
+              <label className="flex items-center justify-between rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs text-slate-700">
+                <span>Show guide on startup</span>
+                <input
+                  type="checkbox"
+                  checked={preferences.showAppTutorial}
+                  onChange={(event) =>
+                    updateShowGuideOnStartup(event.target.checked)
+                  }
+                  className="h-4 w-4 accent-[var(--color-accent-button)]"
+                />
+              </label>
             </>
           )}
 
@@ -2393,9 +2376,9 @@ export function SettingsModal({
             <>
               <div className="grid grid-cols-2 gap-2">
                 <StatCard label="Study spaces" value={stats?.workspaceCount} />
-                <StatCard label="Concept nodes" value={stats?.nodeCount} />
+                <StatCard label="Concepts" value={stats?.nodeCount} />
                 <StatCard label="Documents" value={stats?.documentCount} />
-                <StatCard label="Searchable sections" value={stats?.chunkCount} />
+                <StatCard label="Searchable parts" value={stats?.chunkCount} />
                 <StatCard
                   label="Storage size"
                   value={
@@ -2416,10 +2399,10 @@ export function SettingsModal({
                   Local backup
                 </h3>
                 <p className="mt-1 text-[11px] leading-5 text-[var(--color-muted)]">
-                  Back up study data, extracted vault text, boards, and saved
-                  preferences. Original imported files are not retained.
+                  Back up study data, extracted document text, boards, and
+                  saved preferences. Original imported files aren't retained.
                   AI credentials are excluded and stay on this device. Backup
-                  files are not encrypted, so save them somewhere private.
+                  files aren't encrypted; save them somewhere private.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -2451,9 +2434,9 @@ export function SettingsModal({
                       Restore {restoreCandidate.split(/[\\/]/).pop()}?
                     </p>
                     <p className="mt-1 text-[10px] leading-4">
-                      This replaces the current local study database and
-                      preferences. Your existing AI credentials are preserved;
-                      the backup contains none. Noesis will restart to apply it.
+                      This replaces your local study data and preferences.
+                      Your current AI credentials are preserved; the backup
+                      contains none. Noesis will restart to apply it.
                     </p>
                     <div className="mt-2 flex justify-end gap-2">
                       <button
@@ -2487,7 +2470,7 @@ export function SettingsModal({
               </section>
               <div className="rounded-xl border border-[#e7e7e1] bg-[#fbfaf8] p-4">
                 <h3 className="text-xs font-semibold text-slate-800">
-                  Storage & search maintenance
+                  Storage and search
                 </h3>
                 <p className="mt-1 text-[11px] leading-5 text-slate-500">
                   Rebuild search, optimize storage, or clear quiz cache. Documents and graphs stay intact.
@@ -2523,6 +2506,23 @@ export function SettingsModal({
                   >
                     Clear generated quiz cache
                   </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isMaintaining ||
+                      isCreatingBackup ||
+                      isCheckingBackup ||
+                      isRestoringBackup
+                    }
+                    onClick={() => setIsClearAllDataRequested(true)}
+                    className="col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-rose-300 bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Trash2
+                      className="h-3.5 w-3.5 text-rose-700"
+                      aria-hidden="true"
+                    />
+                    Clear all database data
+                  </button>
                 </div>
               </div>
             </>
@@ -2538,12 +2538,12 @@ export function SettingsModal({
               {[
                 ["Ctrl + J", "Show or hide the Tutor"],
                 ["Ctrl + Shift + J", "Toggle expanded Tutor"],
-                ["Ctrl + 1–5", "Switch between Dashboard, Calendar, Curriculum, Study Space, Excalidraw"],
+                ["Ctrl + 1–5", "Switch between Dashboard, Calendar, Curriculum, Study space, Excalidraw"],
                 ["Ctrl + \\", "Show or hide the sidebar"],
                 ["Ctrl + Shift + D", "Toggle light / dark mode"],
-                ["Ctrl + N", "Create a study space"],
-                ["Ctrl + Shift + V", "Open Document Vault"],
-                ["Ctrl + Shift + A", "Open Archive"],
+                ["Ctrl + N", "Create study space"],
+                ["Ctrl + Shift + V", "Open document vault"],
+                ["Ctrl + Shift + A", "Open archive"],
                 ["Ctrl + ,", "Open settings"],
                 ["F11 / Ctrl + Shift + F", "Toggle fullscreen"],
                 ["Ctrl + Z", "Undo the last study space edit"],
@@ -2588,8 +2588,9 @@ export function SettingsModal({
     {quizCacheDeleteCount !== null && (
       <ConfirmDeleteModal
         title="Clear generated quiz cache?"
-        itemName="Generated diagnostic quizzes"
-        description="Saved quiz records will be permanently removed. You can generate quizzes again when you need them."
+        itemName="Generated quizzes"
+        description="Saved quiz records will be removed. You can generate quizzes again."
+        deleteLabel="Clear cache"
         impactItems={[
           { label: "Cached quizzes", value: quizCacheDeleteCount },
         ]}
@@ -2597,10 +2598,36 @@ export function SettingsModal({
         onConfirm={confirmClearQuizCache}
         onError={(error: unknown) =>
           onToast(
-            toUserErrorMessage(error, "Could not clear generated quiz cache.")
+            toUserErrorMessage(error, "Couldn't clear generated quiz cache.")
           )
         }
       />
+    )}
+    {isClearAllDataRequested && (
+      <ConfirmDeleteModal
+        title="Clear all database data?"
+        itemName="All local study records"
+        description="This permanently removes all study data from the database, including study spaces, concepts, quizzes, flashcards, documents and extracted text, boards, curricula, Tutor conversations, and calendar events."
+        confirmationPhrase="CLEAR ALL DATA"
+        deleteLabel="Clear all data"
+        onCancel={() => setIsClearAllDataRequested(false)}
+        onConfirm={confirmClearAllDatabaseData}
+        onError={(error: unknown) =>
+          onToast(
+            toUserErrorMessage(
+              error,
+              "Couldn't clear all database data. Check the database and retry."
+            )
+          )
+        }
+      >
+        <p className="mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 text-xs leading-5 text-[var(--color-ink)]">
+          This cannot be undone. Create a backup first from Storage if you may
+          want to restore this data. Your saved app preferences and AI
+          credentials are stored separately and will be kept. Unsaved changes
+          in this Settings window will be discarded when Noesis restarts.
+        </p>
+      </ConfirmDeleteModal>
     )}
     {showUnsavedChanges && (
       <div
@@ -2624,7 +2651,7 @@ export function SettingsModal({
             Discard unsaved changes?
           </h2>
           <p className="mt-2 text-xs leading-5 text-[var(--color-muted)]">
-            Your settings will stay unchanged unless you save them.
+            Your settings stay unchanged unless you save.
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button

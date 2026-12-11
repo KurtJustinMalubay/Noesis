@@ -148,10 +148,10 @@ export function UnifiedArchiveModal({
 
   const tabs: Array<{ id: ArchiveFilter; label: string; count: number }> = [
     { id: "all", label: "All", count: totalCount },
-    { id: "workspaces", label: "Study Spaces", count: archivedWorkspaces.length },
+    { id: "workspaces", label: "Study spaces", count: archivedWorkspaces.length },
     {
       id: "curricula",
-      label: "Curriculum Maps",
+      label: "Curriculum maps",
       count: archivedCurriculumTrees.length,
     },
     { id: "concepts", label: "Concepts", count: archivedConcepts.length },
@@ -274,7 +274,7 @@ export function UnifiedArchiveModal({
                 </span>
               </div>
               <p className="text-[11px] text-[var(--color-muted)]">
-                Restore or permanently delete archived workspaces, curriculum maps, and concepts.
+                Restore or remove archived study spaces, curriculum maps, and concepts.
               </p>
             </div>
           </div>
@@ -324,7 +324,7 @@ export function UnifiedArchiveModal({
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search archive..."
+              placeholder="Search archive…"
               aria-label="Search archive"
               className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
             />
@@ -345,7 +345,7 @@ export function UnifiedArchiveModal({
           {loadingConcepts && totalCount === 0 ? (
             <div className="flex h-40 items-center justify-center text-xs text-[var(--color-muted)]">
               <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-              Loading archive...
+              Loading archive…
             </div>
           ) : visibleCount === 0 ? (
             <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-6 text-center">
@@ -366,8 +366,8 @@ export function UnifiedArchiveModal({
             <>
               {showWorkspaces && filteredWorkspaces.length > 0 && (
                 <section aria-label="Archived study spaces" className="space-y-2">
-                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                    Study Spaces ({filteredWorkspaces.length})
+                  <h3 className="font-mono text-[10px] font-semibold text-[var(--color-muted)]">
+                    Study spaces ({filteredWorkspaces.length})
                   </h3>
                   <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
                     {filteredWorkspaces.map((workspace) => (
@@ -409,7 +409,7 @@ export function UnifiedArchiveModal({
                             onClick={() =>
                               void handleRequestDeleteWorkspace(workspace)
                             }
-                            aria-label={`Permanently delete ${workspace.title}`}
+                            aria-label={`Delete ${workspace.title} permanently`}
                             title="Delete permanently"
                             className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                           >
@@ -431,8 +431,8 @@ export function UnifiedArchiveModal({
                   aria-label="Archived curriculum maps"
                   className="space-y-2"
                 >
-                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                    Curriculum Maps ({filteredCurricula.length})
+                  <h3 className="font-mono text-[10px] font-semibold text-[var(--color-muted)]">
+                    Curriculum maps ({filteredCurricula.length})
                   </h3>
                   <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
                     {filteredCurricula.map((tree) => (
@@ -473,7 +473,7 @@ export function UnifiedArchiveModal({
                             onClick={() =>
                               setDeleteTarget({ kind: "curriculum", tree })
                             }
-                            aria-label={`Permanently delete ${tree.title}`}
+                            aria-label={`Delete ${tree.title} permanently`}
                             title="Delete permanently"
                             className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                           >
@@ -488,7 +488,7 @@ export function UnifiedArchiveModal({
 
               {showConcepts && filteredConcepts.length > 0 && (
                 <section aria-label="Archived concepts" className="space-y-2">
-                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                  <h3 className="font-mono text-[10px] font-semibold text-[var(--color-muted)]">
                     Concepts ({filteredConcepts.length})
                   </h3>
                   <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
@@ -531,7 +531,7 @@ export function UnifiedArchiveModal({
                             onClick={() =>
                               setDeleteTarget({ kind: "concept", item })
                             }
-                            aria-label={`Permanently delete ${item.node.title}`}
+                            aria-label={`Delete ${item.node.title} permanently`}
                             title="Delete permanently"
                             className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                           >
@@ -567,10 +567,10 @@ export function UnifiedArchiveModal({
           }
           description={
             deleteTarget.kind === "workspace"
-              ? "This permanently deletes the study space and all of its concepts, lessons, flashcards, and quizzes."
+              ? "This removes the study space and all its concepts, lessons, flashcards, and quizzes permanently. This can't be undone."
               : deleteTarget.kind === "curriculum"
-                ? "This removes the archived curriculum map and its subjects. Linked study spaces and study data remain intact."
-                : "This permanently removes the concept, its lesson, flashcards, and quiz data."
+                ? "This permanently removes the archived curriculum map and its subjects; linked study spaces and their study data stay unchanged. This can't be undone."
+                : "This removes the concept, its lesson, flashcards, quiz, worked examples, connections, and board permanently. This can't be undone."
           }
           impactItems={
             deleteTarget.kind === "workspace"

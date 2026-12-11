@@ -80,7 +80,7 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly OpenAiCompatiblePreset[] = [
   },
   {
     id: "ollama",
-    label: "Ollama (Local)",
+    label: "Ollama (local)",
     kind: "local",
     defaultBaseUrl: "http://localhost:11434/v1",
     requiresApiKey: false,
@@ -91,7 +91,7 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly OpenAiCompatiblePreset[] = [
   },
   {
     id: "lmstudio",
-    label: "LM Studio (Local)",
+    label: "LM Studio (local)",
     kind: "local",
     defaultBaseUrl: "http://localhost:1234/v1",
     requiresApiKey: false,
@@ -114,7 +114,7 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly OpenAiCompatiblePreset[] = [
   },
   {
     id: "custom",
-    label: "Custom Endpoint",
+    label: "Custom endpoint",
     kind: "custom",
     defaultBaseUrl: "",
     requiresApiKey: false,
@@ -156,31 +156,31 @@ export const LOCAL_OUTPUT_TOKENS_MIN = 128;
 export const LOCAL_OUTPUT_TOKENS_MAX = 32768;
 
 export const GEMINI_MODEL_OPTIONS = [
-  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite · Ultra-light" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite · ultra-light" },
   { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite" },
-  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash · Deep synthesis" },
-  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen · Recommended fast reasoning" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash · deep synthesis" },
+  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen · recommended fast reasoning" },
   { id: "gemini-4-argon", label: "Gemini 4 Argon" },
   { id: "gemini-4-neon", label: "Gemini 4 Neon" },
-  { id: "gemini-4-carbon", label: "Gemini 4 Carbon · Reasoning" },
+  { id: "gemini-4-carbon", label: "Gemini 4 Carbon · reasoning" },
 ] as const;
 
 export const APP_THEME_OPTIONS = [
-  { id: "daylight", label: "Windows 11 Daylight", mode: "light", swatches: ["#f5f6f3", "#ffffff", "#326a9f"] },
-  { id: "mica-dark", label: "Mica Dark", mode: "dark", swatches: ["#202020", "#2c2c2c", "#79b4ed"] },
-  { id: "warm-paper", label: "Warm Paper", mode: "light", swatches: ["#f4efe5", "#fffaf0", "#765537"] },
-  { id: "nordic-frost", label: "Nordic Frost", mode: "light", swatches: ["#edf2f5", "#fbfdff", "#3f6680"] },
-  { id: "sage-studio", label: "Sage Studio", mode: "light", swatches: ["#eef1e8", "#fbfcf7", "#526a48"] },
-  { id: "midnight-dusk", label: "Midnight Dusk", mode: "dark", swatches: ["#16151D", "#1F1E29", "#FF76A0"] },
+  { id: "daylight", label: "Windows 11 daylight", mode: "light", swatches: ["#f5f6f3", "#ffffff", "#326a9f"] },
+  { id: "mica-dark", label: "Mica dark", mode: "dark", swatches: ["#202020", "#2c2c2c", "#79b4ed"] },
+  { id: "warm-paper", label: "Warm paper", mode: "light", swatches: ["#f4efe5", "#fffaf0", "#765537"] },
+  { id: "nordic-frost", label: "Nordic frost", mode: "light", swatches: ["#edf2f5", "#fbfdff", "#3f6680"] },
+  { id: "sage-studio", label: "Sage studio", mode: "light", swatches: ["#eef1e8", "#fbfcf7", "#526a48"] },
+  { id: "midnight-dusk", label: "Midnight dusk", mode: "dark", swatches: ["#16151D", "#1F1E29", "#FF76A0"] },
   { id: "tako", label: "Tako", mode: "dark", swatches: ["#211F2E", "#2A273A", "#F3B375"] },
-  { id: "nord-night", label: "Nord Night", mode: "dark", swatches: ["#242933", "#2E3440", "#88C0D0"] },
-  { id: "catppuccin-mocha", label: "Catppuccin Mocha", mode: "dark", swatches: ["#1E1E2E", "#313244", "#CBA6F7"] },
-  { id: "tokyo-night", label: "Tokyo Night", mode: "dark", swatches: ["#1A1B26", "#24283B", "#7AA2F7"] },
+  { id: "nord-night", label: "Nord night", mode: "dark", swatches: ["#242933", "#2E3440", "#88C0D0"] },
+  { id: "catppuccin-mocha", label: "Catppuccin mocha", mode: "dark", swatches: ["#1E1E2E", "#313244", "#CBA6F7"] },
+  { id: "tokyo-night", label: "Tokyo night", mode: "dark", swatches: ["#1A1B26", "#24283B", "#7AA2F7"] },
   { id: "amoled-obsidian", label: "AMOLED Obsidian", mode: "dark", swatches: ["#000000", "#161616", "#60A5FA"] },
-  { id: "strawberry-daiquiri", label: "Strawberry Daiquiri", mode: "light", swatches: ["#FFF8F8", "#FFEBEE", "#B61E46"] },
-  { id: "lavender-mist", label: "Lavender Mist", mode: "light", swatches: ["#F7F5FF", "#EDE7F6", "#6750A4"] },
-  { id: "teal-turquoise", label: "Teal & Turquoise", mode: "light", swatches: ["#F4FBFB", "#E0F2F1", "#00695C"] },
-  { id: "catppuccin-latte", label: "Catppuccin Latte", mode: "light", swatches: ["#EFF1F5", "#E6E9EF", "#4658AD"] },
+  { id: "strawberry-daiquiri", label: "Strawberry daiquiri", mode: "light", swatches: ["#FFF8F8", "#FFEBEE", "#B61E46"] },
+  { id: "lavender-mist", label: "Lavender mist", mode: "light", swatches: ["#F7F5FF", "#EDE7F6", "#6750A4"] },
+  { id: "teal-turquoise", label: "Teal and turquoise", mode: "light", swatches: ["#F4FBFB", "#E0F2F1", "#00695C"] },
+  { id: "catppuccin-latte", label: "Catppuccin latte", mode: "light", swatches: ["#EFF1F5", "#E6E9EF", "#4658AD"] },
 ] as const;
 
 export type AppTheme = (typeof APP_THEME_OPTIONS)[number]["id"];
@@ -272,17 +272,17 @@ export function getOpenAiApiKey(
 }
 
 export const KOKORO_VOICE_OPTIONS = [
-  { id: "af_heart", label: "Heart (US · Warm Female)" },
-  { id: "af_bella", label: "Bella (US · Clear Female)" },
-  { id: "af_nicole", label: "Nicole (US · Soft Female)" },
-  { id: "af_sarah", label: "Sarah (US · Natural Female)" },
-  { id: "af_sky", label: "Sky (US · Bright Female)" },
-  { id: "am_adam", label: "Adam (US · Deep Male)" },
-  { id: "am_michael", label: "Michael (US · Balanced Male)" },
-  { id: "bf_emma", label: "Emma (UK · Clear Female)" },
-  { id: "bf_isabella", label: "Isabella (UK · Warm Female)" },
-  { id: "bm_george", label: "George (UK · Classic Male)" },
-  { id: "bm_lewis", label: "Lewis (UK · Crisp Male)" },
+  { id: "af_heart", label: "Heart (US · warm female)" },
+  { id: "af_bella", label: "Bella (US · clear female)" },
+  { id: "af_nicole", label: "Nicole (US · soft female)" },
+  { id: "af_sarah", label: "Sarah (US · natural female)" },
+  { id: "af_sky", label: "Sky (US · bright female)" },
+  { id: "am_adam", label: "Adam (US · deep male)" },
+  { id: "am_michael", label: "Michael (US · balanced male)" },
+  { id: "bf_emma", label: "Emma (UK · clear female)" },
+  { id: "bf_isabella", label: "Isabella (UK · warm female)" },
+  { id: "bm_george", label: "George (UK · classic male)" },
+  { id: "bm_lewis", label: "Lewis (UK · crisp male)" },
 ] as const;
 
 export type KokoroVoiceId = (typeof KOKORO_VOICE_OPTIONS)[number]["id"];
