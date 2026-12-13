@@ -1229,6 +1229,7 @@ export function WorkspaceSidebar({
                       collapsed={collapsed}
                       pinned={isPinned}
                       progress={nodeCount > 0 ? progress : undefined}
+                      icon={GitBranch}
                       onSelect={() => onSelectCurriculumTree(tree.id)}
                       actions={
                         <>

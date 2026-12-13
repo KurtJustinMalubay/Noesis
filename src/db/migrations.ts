@@ -1,6 +1,6 @@
 import type Database from "@tauri-apps/plugin-sql";
 
-export const CURRENT_SCHEMA_VERSION = 17;
+export const CURRENT_SCHEMA_VERSION = 18;
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.execute("PRAGMA journal_mode = WAL;");
@@ -379,6 +379,11 @@ export async function runMigrations(db: Database): Promise<void> {
     if (!treeNodeColumns.some((column) => column.name === "pos_y")) {
       await db.execute(
         "ALTER TABLE curriculum_tree_nodes ADD COLUMN pos_y REAL NOT NULL DEFAULT 0;"
+      );
+    }
+    if (!treeNodeColumns.some((column) => column.name === "group_title")) {
+      await db.execute(
+        "ALTER TABLE curriculum_tree_nodes ADD COLUMN group_title TEXT NOT NULL DEFAULT '';"
       );
     }
 

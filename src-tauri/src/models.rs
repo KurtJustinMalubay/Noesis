@@ -59,6 +59,7 @@ pub struct CurriculumTreeNodeRecord {
     pub workspace_id: Option<String>,
     pub title: String,
     pub summary_hint: String,
+    pub group_title: String,
     pub layer_index: i64,
     pub pos_x: f64,
     pub pos_y: f64,

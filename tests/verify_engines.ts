@@ -118,6 +118,10 @@ async function testAll() {
   assert(aNode.pos_y < bNode.pos_y, "A Y should be above B Y");
   assert(bNode.pos_y === cNode.pos_y, "B and C should share Y (same layer)");
   assert(bNode.pos_y < dNode.pos_y, "B Y should be above D Y");
+  assert(
+    dNode.pos_y - bNode.pos_y === 206,
+    "card and gap spacing should preserve the established row step"
+  );
   console.log("✓ sugiyamaLayout tests passed!");
 
   console.log("=== 3. Testing masteryCascade ===");

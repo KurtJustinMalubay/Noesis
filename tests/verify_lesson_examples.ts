@@ -77,8 +77,12 @@ async function run(): Promise<void> {
     ) &&
       treeColumns.some((column) => column.name === "archived_at") &&
       treeNodeColumns.some((column) => column.name === "pos_x") &&
-      treeNodeColumns.some((column) => column.name === "pos_y"),
-    "curriculum maps should persist archive state, layout mode, and free-placement coordinates"
+      treeNodeColumns.some((column) => column.name === "pos_y") &&
+      treeNodeColumns.some(
+        (column) =>
+          column.name === "group_title" && column.dflt_value === "''"
+      ),
+    "curriculum maps should persist archive state, layout mode, semantic groups, and free-placement coordinates"
   );
   sqlite
     .prepare(

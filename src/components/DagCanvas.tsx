@@ -67,6 +67,7 @@ interface DagCanvasProps {
   showDots: boolean;
   edgeRouting: UserPreferences["edgeRouting"];
   nodeDensity: UserPreferences["nodeDensity"];
+  sectionLabels?: ReadonlyMap<number, string>;
   quizNodeIds: Set<string>;
   canUndo: boolean;
   canRedo: boolean;
@@ -211,6 +212,7 @@ export function DagCanvas({
   showDots,
   edgeRouting,
   nodeDensity,
+  sectionLabels,
   quizNodeIds,
   canUndo,
   canRedo,
@@ -1807,8 +1809,8 @@ export function DagCanvas({
                 height: nodeHeight + 60,
               }}
             >
-              <span className="absolute -top-3 left-4 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-1 font-mono text-[9px] font-medium text-[var(--color-muted)]">
-                Section {layer + 1}
+              <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-1 font-mono text-[9px] font-medium text-[var(--color-muted)]">
+                {sectionLabels?.get(layer) ?? `Section ${layer + 1}`}
               </span>
             </div>
           ))}
@@ -1920,7 +1922,9 @@ export function DagCanvas({
                       ? 1
                       : 0.1
                     : inLineage
-                      ? 0.82
+                      ? focusNodeId
+                        ? 1
+                        : 0.32
                       : 0.12
                 }
               >
@@ -2048,6 +2052,7 @@ export function DagCanvas({
           const isLocked = node.status === "locked";
           const isMastered = node.status === "mastered";
           const isInProgress = node.status === "in_progress";
+          const isLinkedSubject = nodeKind === "subject" && node.is_hydrated;
           const inLineage = !focusNodeId || lineageIds.has(node.id);
           const stateStyle =
             nodeKind === "subject"
@@ -2166,21 +2171,25 @@ export function DagCanvas({
                   onSelectNode(node.id);
                 }}
                 aria-label={`${node.title}, ${node.status}`}
-                className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border text-left shadow-[var(--shadow-card)] transition-[transform,opacity] duration-150 ease-[var(--ease-snap)] ${stateStyle} ${
+                className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border text-left transition-[transform,opacity,box-shadow] duration-150 ease-[var(--ease-snap)] ${stateStyle} ${
                   layoutMode === "free"
                     ? "cursor-move active:cursor-grabbing"
                     : isLocked && nodeKind !== "subject"
                       ? "cursor-not-allowed"
                       : "cursor-pointer hover:-translate-y-0.5"
                 } ${
-                  nodeDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"
+                  nodeDensity === "compact" ? "px-3 py-2" : "px-4 py-3"
                 } ${
                   isSelected
                     ? "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-canvas)]"
                     : ""
+                } ${
+                  isMastered || isLinkedSubject
+                    ? "shadow-[inset_3px_0_0_var(--color-success),var(--shadow-card)]"
+                    : "shadow-[var(--shadow-card)]"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2 pr-5">
+                <div className="flex min-h-0 flex-1 items-start justify-between gap-2 pr-5">
                   <div className="min-w-0">
                     <span
                       className={`block line-clamp-2 font-semibold leading-[1.25] ${
@@ -2217,7 +2226,7 @@ export function DagCanvas({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 text-[9px] font-medium">
+                <div className="mt-2 flex items-center justify-between gap-2 text-[9px] font-medium">
                   {nodeKind === "subject" && node.is_hydrated ? (
                     <span
                       className="inline-flex min-w-0 items-center gap-1 truncate rounded-full border border-[var(--color-border)] bg-[var(--color-success-soft)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-success)]"
@@ -2226,6 +2235,10 @@ export function DagCanvas({
                     >
                       <CheckCircle2 className="h-3 w-3 shrink-0" />
                       <span className="truncate">Study space created</span>
+                    </span>
+                  ) : nodeKind === "subject" ? (
+                    <span className="inline-flex items-center rounded-full border border-[var(--color-border)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-muted)] opacity-55 transition-[opacity,color,background-color,border-color] group-hover:border-[var(--color-accent)] group-hover:bg-[var(--color-accent-soft)] group-hover:text-[var(--color-accent)] group-hover:opacity-100 group-focus-visible:border-[var(--color-accent)] group-focus-visible:bg-[var(--color-accent-soft)] group-focus-visible:text-[var(--color-accent)] group-focus-visible:opacity-100">
+                      + Link space
                     </span>
                   ) : (
                     <span className="truncate text-[var(--color-muted)]">
@@ -2622,7 +2635,7 @@ export function DagCanvas({
       <div
         data-canvas-toolbar
         data-canvas-main-toolbar
-        className={`absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-2rem)] items-center ${
+        className={`absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-6rem)] items-center ${
           isToolbarExpanded
             ? "flex-wrap gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"
             : "h-12 w-12 justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"

@@ -82,13 +82,23 @@ export interface CurriculumSourceDocument {
 
 export interface CurriculumTreeDraft {
   title: string;
-  nodes: Array<Pick<CurriculumTreeNode, "id" | "title" | "summary_hint" | "layer_index">>;
+  nodes: Array<
+    Pick<
+      CurriculumTreeNode,
+      "id" | "title" | "summary_hint" | "group_title" | "layer_index"
+    >
+  >;
   edges: Array<{ source_id: string; target_id: string }>;
 }
 
 interface GeneratedCurriculumTreeResponse {
   title: string;
-  subjects: Array<{ id: string; title: string; summary: string }>;
+  subjects: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    group: string;
+  }>;
   prerequisites: Array<[string, string]>;
 }
 
@@ -113,7 +123,7 @@ export async function generateCurriculumTreeDraft(
     temperature: 0.1,
     maxOutputTokens: 4096,
     systemInstruction:
-      "Create a curriculum map of 4-20 distinct subjects (courses), not lesson concepts. The title identifies the whole program or year/semester. Subject names should match the user's requested scope. Add prerequisite edges only when the curriculum or well-established course progression supports them; a single-semester curriculum may have no edges. Edges point from prerequisite subject to dependent subject. Return only JSON.",
+      "Create a curriculum map of 4-20 distinct subjects (courses), not lesson concepts. The title identifies the whole program or year/semester. Assign every subject a concise semantic group name that describes its stage or theme, such as Core Foundations, Systems & Engineering, Applied & Electives, or Semester 1. Subject names should match the user's requested scope. Add prerequisite edges only when the curriculum or well-established course progression supports them; a single-semester curriculum may have no edges. Edges point from prerequisite subject to dependent subject. Return only JSON.",
     userPrompt: `Curriculum request: ${prompt || sourceDocument?.name}\nLearner context: ${formatLearnerLevelContext()}\n${sourceDocument ? `Uploaded syllabus: ${sourceDocument.name}` : "Use the user's local vault excerpts when relevant."}\nSource material:\n${sourceText || "No matching local notes were found. Use the request's stated scope and avoid guessing unsupported prerequisite relationships."}`,
     jsonSchema: {
       type: "OBJECT",
@@ -127,8 +137,9 @@ export async function generateCurriculumTreeDraft(
               id: { type: "STRING" },
               title: { type: "STRING" },
               summary: { type: "STRING" },
+              group: { type: "STRING" },
             },
-            required: ["id", "title", "summary"],
+            required: ["id", "title", "summary", "group"],
           },
         },
         prerequisites: {
@@ -150,6 +161,7 @@ export async function generateCurriculumTreeDraft(
       id,
       title: subject.title,
       summary_hint: subject.summary,
+      group_title: subject.group,
       layer_index: 0,
     };
   });
@@ -219,13 +231,17 @@ function validateGeneratedCurriculumTreeResponse(
       typeof record.title === "string" ? record.title.trim() : "";
     const summary =
       typeof record.summary === "string" ? record.summary.trim() : "";
+    const group =
+      typeof record.group === "string" ? record.group.trim() : "";
     if (
       !id ||
       id.length > 80 ||
       !subjectTitle ||
       subjectTitle.length > 120 ||
       !summary ||
-      summary.length > 500
+      summary.length > 500 ||
+      !group ||
+      group.length > 80
     ) {
       throw new Error(`Curriculum subject ${index + 1} is incomplete or too long.`);
     }
@@ -235,7 +251,7 @@ function validateGeneratedCurriculumTreeResponse(
     }
     ids.add(id);
     titles.add(normalizedTitle);
-    return { id, title: subjectTitle, summary };
+    return { id, title: subjectTitle, summary, group };
   });
   if (!Array.isArray(response.prerequisites)) {
     throw new Error("The generated curriculum map is missing prerequisites.");

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { LoaderCircle, Pin } from "lucide-react";
+import { LoaderCircle, Pin, type LucideIcon } from "lucide-react";
 
 interface SidebarRecentRowProps {
   title: string;
@@ -10,6 +10,7 @@ interface SidebarRecentRowProps {
   loading?: boolean;
   disabled?: boolean;
   progress?: number;
+  icon?: LucideIcon;
   actions?: ReactNode;
   onSelect: () => void;
 }
@@ -23,6 +24,7 @@ export function SidebarRecentRow({
   loading = false,
   disabled = false,
   progress,
+  icon: Icon,
   actions,
   onSelect,
 }: SidebarRecentRowProps) {
@@ -60,6 +62,11 @@ export function SidebarRecentRow({
                 ? "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
                 : ""
             }`}
+          />
+        ) : active && Icon ? (
+          <Icon
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 text-[var(--color-accent)]"
           />
         ) : (
           <span

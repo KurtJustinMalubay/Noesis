@@ -150,14 +150,15 @@ export async function addCurriculumTreeNode(
   await serializeDbWrite(() =>
     db.execute(
       `INSERT INTO curriculum_tree_nodes
-        (id, tree_id, workspace_id, title, summary_hint, layer_index, pos_x, pos_y)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        (id, tree_id, workspace_id, title, summary_hint, group_title, layer_index, pos_x, pos_y)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         node.id,
         node.tree_id,
         node.workspace_id,
         node.title.trim(),
         node.summary_hint.trim(),
+        node.group_title.trim(),
         node.layer_index,
         node.pos_x,
         node.pos_y,

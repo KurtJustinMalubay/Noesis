@@ -52,13 +52,14 @@ pub async fn persist_curriculum_tree(
 
         for node in nodes {
             sqlx::query(
-                "INSERT INTO curriculum_tree_nodes (id, tree_id, workspace_id, title, summary_hint, layer_index, pos_x, pos_y) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO curriculum_tree_nodes (id, tree_id, workspace_id, title, summary_hint, group_title, layer_index, pos_x, pos_y) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&node.id)
             .bind(&tree.id)
             .bind(&node.workspace_id)
             .bind(&node.title)
             .bind(&node.summary_hint)
+            .bind(&node.group_title)
             .bind(node.layer_index)
             .bind(node.pos_x)
             .bind(node.pos_y)
@@ -197,13 +198,14 @@ pub async fn restore_curriculum_tree_graph_transaction(
             .map_err(|error| error.to_string())?;
         for node in nodes {
             sqlx::query(
-                "INSERT INTO curriculum_tree_nodes (id, tree_id, workspace_id, title, summary_hint, layer_index, pos_x, pos_y) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO curriculum_tree_nodes (id, tree_id, workspace_id, title, summary_hint, group_title, layer_index, pos_x, pos_y) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&node.id)
             .bind(tree_id)
             .bind(&node.workspace_id)
             .bind(&node.title)
             .bind(&node.summary_hint)
+            .bind(&node.group_title)
             .bind(node.layer_index)
             .bind(node.pos_x)
             .bind(node.pos_y)
@@ -296,6 +298,7 @@ mod tests {
                    tree_id TEXT NOT NULL REFERENCES curriculum_trees(id) ON DELETE CASCADE,
                    workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
                    title TEXT NOT NULL, summary_hint TEXT NOT NULL,
+                   group_title TEXT NOT NULL DEFAULT '',
                    layer_index INTEGER NOT NULL, pos_x REAL NOT NULL, pos_y REAL NOT NULL
                  )",
             )
@@ -327,6 +330,7 @@ mod tests {
                 workspace_id: Some("workspace-1".to_string()),
                 title: "Original".to_string(),
                 summary_hint: "Original summary".to_string(),
+                group_title: "Core Foundations".to_string(),
                 layer_index: 0,
                 pos_x: 0.0,
                 pos_y: 0.0,
@@ -361,6 +365,7 @@ mod tests {
                 workspace_id: Some("workspace-1".to_string()),
                 title: "Must roll back".to_string(),
                 summary_hint: "Changed summary".to_string(),
+                group_title: "Systems & Engineering".to_string(),
                 layer_index: 0,
                 pos_x: 10.0,
                 pos_y: 10.0,
@@ -371,6 +376,7 @@ mod tests {
                 workspace_id: None,
                 title: "Trigger failure".to_string(),
                 summary_hint: "Failure".to_string(),
+                group_title: "Applied & Electives".to_string(),
                 layer_index: 0,
                 pos_x: 0.0,
                 pos_y: 0.0,

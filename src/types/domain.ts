@@ -28,6 +28,7 @@ export interface CurriculumTreeNode {
   workspace_id: string | null;
   title: string;
   summary_hint: string;
+  group_title: string;
   layer_index: number;
   pos_x: number;
   pos_y: number;

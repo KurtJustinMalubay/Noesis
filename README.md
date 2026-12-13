@@ -1,4 +1,4 @@
-# Noesis v2.0.0
+# Noesis v2.0.1
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
@@ -135,6 +135,9 @@ package ID is `com.sashimiprod.noesis`; the minimum Android version is API 24.
 The Android Rust library omits DWARF symbols to reduce APK size; native Rust
 stepping therefore requires a symbolized build. The desktop mini-agenda and
 updater are not available on Android.
+
+For Google Play listing copy, release notes, data-safety answers, screenshots,
+and submission checks, use [GOOGLE_PLAY_STORE.md](./GOOGLE_PLAY_STORE.md).
 
 ## GitHub Releases and Auto-Updates
 

@@ -9,9 +9,9 @@ export interface LayoutConfig {
 
 export const DEFAULT_LAYOUT_CONFIG: LayoutConfig = {
   nodeWidth: 230,
-  nodeHeight: 96,
+  nodeHeight: 112,
   horizontalGap: 64,
-  verticalGap: 110,
+  verticalGap: 94,
 };
 
 /**

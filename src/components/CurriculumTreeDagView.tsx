@@ -50,6 +50,7 @@ import type { UserPreferences } from "../ai/keyStore";
 import { DagCanvas } from "./DagCanvas";
 import { FloatingProgressHeader } from "./FloatingProgressHeader";
 import { summarizeCurriculumProgress } from "../utils/curriculumProgress";
+import { getCurriculumSectionLabels } from "../utils/curriculumSections";
 
 interface CurriculumTreeDagViewProps {
   isActive: boolean;
@@ -191,20 +192,24 @@ export function CurriculumTreeDagView({
       })),
     [edges]
   );
+  const curriculumTopology = useMemo(
+    () =>
+      validateAndLayerDag(
+        selectedTree?.id ?? "curriculum-tree",
+        nodes.map((node) => ({
+          id: node.id,
+          title: node.title,
+          summary_hint: node.summary_hint,
+        })),
+        edges.map((edge) => ({
+          source_id: edge.source_id,
+          target_id: edge.target_id,
+        }))
+      ),
+    [edges, nodes, selectedTree?.id]
+  );
   const graphNodes = useMemo<GraphNode[]>(() => {
     if (!isActive || !selectedTree) return [];
-    const layered = validateAndLayerDag(
-      selectedTree.id,
-      nodes.map((node) => ({
-        id: node.id,
-        title: node.title,
-        summary_hint: node.summary_hint,
-      })),
-      edges.map((edge) => ({
-        source_id: edge.source_id,
-        target_id: edge.target_id,
-      }))
-    );
     const prerequisiteCounts = new Map<string, number>();
     for (const edge of edges) {
       prerequisiteCounts.set(
@@ -236,7 +241,8 @@ export function CurriculumTreeDagView({
             ? linkedSummary.masteredCount / linkedSummary.nodeCount
             : 0,
         in_degree_unmastered: 0,
-        layer_index: layered.layerByNode.get(node.id) ?? node.layer_index,
+        layer_index:
+          curriculumTopology.layerByNode.get(node.id) ?? node.layer_index,
         pos_x: node.pos_x,
         pos_y: node.pos_y,
         is_hydrated: node.workspace_id ? 1 : 0,
@@ -250,7 +256,19 @@ export function CurriculumTreeDagView({
     return selectedTree.layout_mode === "auto"
       ? computeSugiyamaLayout(baseNodes, graphEdges)
       : baseNodes;
-  }, [edges, graphEdges, isActive, nodes, selectedTree, workspaceProgress]);
+  }, [
+    curriculumTopology,
+    edges,
+    graphEdges,
+    isActive,
+    nodes,
+    selectedTree,
+    workspaceProgress,
+  ]);
+  const sectionLabels = useMemo(
+    () => getCurriculumSectionLabels(nodes, curriculumTopology.layerByNode),
+    [curriculumTopology, nodes]
+  );
 
   const refreshGraph = async (treeId: string) => {
     const graph = await getCurriculumTreeGraph(treeId);
@@ -430,6 +448,7 @@ export function CurriculumTreeDagView({
       workspace_id: null,
       title: input.title,
       summary_hint: input.summary,
+      group_title: "Applied & Electives",
       layer_index: 0,
       pos_x: input.x,
       pos_y: input.y,
@@ -458,6 +477,7 @@ export function CurriculumTreeDagView({
       workspace_id: workspace.id,
       title: workspace.title,
       summary_hint: workspace.root_domain,
+      group_title: "Applied & Electives",
       layer_index: 0,
       pos_x: x,
       pos_y: y,
@@ -746,6 +766,7 @@ export function CurriculumTreeDagView({
                     isNativeFullscreen={isNativeFullscreen}
                     nodes={graphNodes}
                     edges={graphEdges}
+                    sectionLabels={sectionLabels}
                     layoutMode={selectedTree.layout_mode}
                     selectedNodeId={selectedNodeId}
                     renderSelectedNodeActions={(node) => {

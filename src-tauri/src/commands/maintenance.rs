@@ -75,7 +75,7 @@ mod tests {
             "CREATE TABLE lesson_examples (id TEXT PRIMARY KEY, node_id TEXT REFERENCES nodes(id))",
             "CREATE TABLE plugin_boards (id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES workspaces(id), node_id TEXT REFERENCES nodes(id))",
             "CREATE TABLE curriculum_trees (id TEXT PRIMARY KEY)",
-            "CREATE TABLE curriculum_tree_nodes (id TEXT PRIMARY KEY, tree_id TEXT REFERENCES curriculum_trees(id), workspace_id TEXT REFERENCES workspaces(id))",
+            "CREATE TABLE curriculum_tree_nodes (id TEXT PRIMARY KEY, tree_id TEXT REFERENCES curriculum_trees(id), workspace_id TEXT REFERENCES workspaces(id), group_title TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE curriculum_tree_edges (tree_id TEXT REFERENCES curriculum_trees(id), source_id TEXT REFERENCES curriculum_tree_nodes(id), target_id TEXT REFERENCES curriculum_tree_nodes(id))",
             "CREATE TABLE calendar_events (id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES workspaces(id), quiz_node_id TEXT REFERENCES node_quizzes(node_id))",
         ];
@@ -111,7 +111,7 @@ mod tests {
             "INSERT INTO lesson_examples VALUES ('example-1', 'node-1')",
             "INSERT INTO plugin_boards VALUES ('board-1', 'workspace-1', 'node-1')",
             "INSERT INTO curriculum_trees VALUES ('tree-1')",
-            "INSERT INTO curriculum_tree_nodes VALUES ('tree-node-1', 'tree-1', 'workspace-1')",
+            "INSERT INTO curriculum_tree_nodes VALUES ('tree-node-1', 'tree-1', 'workspace-1', 'Core Foundations')",
             "INSERT INTO curriculum_tree_edges VALUES ('tree-1', 'tree-node-1', 'tree-node-1')",
             "INSERT INTO calendar_events VALUES ('event-1', 'workspace-1', 'node-1')",
         ];
