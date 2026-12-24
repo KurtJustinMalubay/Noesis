@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { APP_THEME_OPTIONS, type AppTheme } from "../../../ai/keyStore";
 import type {
   QuizDiagramEdge,

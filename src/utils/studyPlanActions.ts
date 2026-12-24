@@ -1,4 +1,4 @@
-﻿import { addIsoDays, differenceInIsoDays, toLocalIsoDate } from "../calendar/dateUtils.ts";
+import { addIsoDays, differenceInIsoDays, toLocalIsoDate } from "../calendar/dateUtils.ts";
 import type { CalendarEvent, CalendarEventInput } from "../calendar/types.ts";
 
 export interface PacingWorkspace {

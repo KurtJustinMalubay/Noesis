@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import type { GraphNode } from "../../types/domain";

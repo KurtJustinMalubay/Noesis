@@ -1,4 +1,4 @@
-﻿import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { exit } from "@tauri-apps/plugin-process";
 import {

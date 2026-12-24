@@ -1,4 +1,4 @@
-﻿import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ChevronUp, Compass, X } from "lucide-react";
 import { useDelayedUnmount } from "../../../shared/layout/AnimatedPresence";
 

@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from "react";
+import type { ReactNode } from "react";
 import { LoaderCircle, Pin, type LucideIcon } from "lucide-react";
 
 interface SidebarRecentRowProps {

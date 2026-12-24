@@ -1,4 +1,4 @@
-﻿import { Suspense } from "react";
+import { Suspense } from "react";
 import { Bot } from "lucide-react";
 import {
   LazyLessonReader as LessonReader,

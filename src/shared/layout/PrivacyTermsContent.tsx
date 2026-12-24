@@ -1,4 +1,4 @@
-﻿export function PrivacyTermsContent() {
+export function PrivacyTermsContent() {
   return (
     <div className="space-y-5 text-sm leading-6 text-[var(--color-ink)]">
       <p className="text-xs text-[var(--color-muted)]">

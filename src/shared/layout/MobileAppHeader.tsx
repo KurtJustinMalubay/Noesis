@@ -1,4 +1,4 @@
-﻿import { Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { SHELL_BREAKPOINT } from "../../utils/platform";
 

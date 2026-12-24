@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type ComponentType, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type UIEvent } from "react";
 import {
   Archive,
   BookOpen,

@@ -44,7 +44,7 @@ if (!tag || !repository) {
 
 const version = tag.replace(/^v/i, "");
 const configuredVersion = JSON.parse(
-  readFileSync("src-tauri/tauri.conf.json", "utf8")
+  readFileSync("src-tauri/tauri.conf.json", "utf8").replace(/^\uFEFF/, "")
 ).version;
 if (configuredVersion !== version) {
   throw new Error(

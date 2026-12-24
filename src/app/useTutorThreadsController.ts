@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listRecentTutorThreads, type TutorThread } from "../db/repositories/tutorRepo";
 import type { TutorCommandRequest } from "../features/tutor/components/TutorDrawer";
 

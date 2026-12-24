@@ -1,4 +1,4 @@
-﻿import type { GraphEdge, GraphNode } from "../../types/domain";
+import type { GraphEdge, GraphNode } from "../../types/domain";
 import { updateWorkspaceLayoutMode } from "../../db/repositories/workspaceRepo";
 import {
   archiveConceptNode as archiveConceptNodeRecord,

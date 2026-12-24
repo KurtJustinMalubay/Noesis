@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useNoesisStore } from "../../store/useNoesisStore";
 import { CURRENT_TERMS_VERSION } from "../../utils/terms";

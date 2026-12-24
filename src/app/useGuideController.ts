@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsTourSection } from "../features/guide/components/AppGuide";
 
 type MainView = "dashboard" | "graph" | "excalidraw" | "curriculum" | "calendar";

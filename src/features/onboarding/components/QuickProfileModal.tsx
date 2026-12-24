@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Camera, Trash2, User, X } from "lucide-react";
 import { useNoesisStore } from "../../../components/../store/useNoesisStore";
 import { toUserErrorMessage } from "../../../components/../utils/errors";

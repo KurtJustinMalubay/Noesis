@@ -1,4 +1,4 @@
-﻿import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 
 interface SidebarRecentListProps<T> {

@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FileUp, Layers, X } from "lucide-react";
 import { ingestLocalFilePath } from "../../../components/../vault/ingestService";

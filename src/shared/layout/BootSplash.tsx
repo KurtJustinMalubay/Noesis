@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type TransitionEvent } from "react";
+import { useEffect, useRef, useState, type TransitionEvent } from "react";
 import noesisLogo from "../../assets/noesis-plain.png";
 import {
   getMotionDuration,

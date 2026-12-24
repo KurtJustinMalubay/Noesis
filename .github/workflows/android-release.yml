@@ -81,7 +81,7 @@ jobs:
           android_dir.mkdir(parents=True, exist_ok=True)
           app_dir.mkdir(parents=True, exist_ok=True)
 
-          package = json.loads(Path("package.json").read_text(encoding="utf-8"))
+          package = json.loads(Path("package.json").read_text(encoding="utf-8-sig"))
           match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", package["version"])
           if not match:
               raise SystemExit("Android releases require a stable major.minor.patch version.")

@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { addIsoDays, toLocalIsoDate } from "../calendar/dateUtils";

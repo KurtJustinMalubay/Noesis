@@ -1,4 +1,4 @@
-﻿import { getDueFlashcards, getWorkspaceFlashcards, getNodeFlashcards, insertFlashcard, deleteFlashcard as deleteFlashcardRecord, updateFlashcardContent, updateFlashcardSchedule, updateFlashcardSchedules, type DueFlashcard } from "../../db/repositories/flashcardRepo";
+import { getDueFlashcards, getWorkspaceFlashcards, getNodeFlashcards, insertFlashcard, deleteFlashcard as deleteFlashcardRecord, updateFlashcardContent, updateFlashcardSchedule, updateFlashcardSchedules, type DueFlashcard } from "../../db/repositories/flashcardRepo";
 import { searchVaultFts } from "../../db/repositories/documentRepo";
 import { updateNodesStatusBatch } from "../../db/repositories/graphRepo";
 import { generateLessonFlashcards } from "../../ai/curriculumService";

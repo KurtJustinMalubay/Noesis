@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { AnimatedPresence } from "../../../shared/layout/AnimatedPresence";
 import { UnifiedArchiveModal } from "../../../shared/layout/UnifiedArchiveModal";
 import { QuizArena } from "../../quiz/components/QuizArena";

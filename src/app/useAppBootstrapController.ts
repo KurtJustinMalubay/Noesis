@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getDb } from "../db/client";
 import { initializeAiSettingsCredentials } from "../ai/keyStore";
 import { getStartupOnboardingStep } from "../utils/onboarding";

@@ -1,4 +1,4 @@
-﻿import { lazy } from "react";
+import { lazy } from "react";
 
 const loadLessonReader = () => import("../features/lesson/components/LessonReader");
 const loadTutorDrawer = () => import("../features/tutor/components/TutorDrawer");
