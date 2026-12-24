@@ -13,6 +13,7 @@ import { KOKORO_TTS_PLUGIN_ID } from "../plugins/registry";
 import { speakWithKokoro, stopKokoroSpeech } from "../services/tauri/kokoroIpc";
 import { isAndroidApp } from "./platform";
 import { splitNativeSpeechText } from "./speechText.ts";
+import { splitMarkdownIntoHeadingSections } from "./markdownSections.ts";
 
 let speechGeneration = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -162,78 +163,12 @@ export function splitMarkdownIntoSpeechSections(
   _title: string,
   markdown: string
 ): SpeechSection[] {
-  const trimmed = markdown.trim();
-  if (!trimmed) return [];
-
-  const lines = trimmed.split(/\r?\n/);
-  const rawSections: Array<{ label: string; markdown: string; speechBody: string }> = [];
-  let currentLabel = "Introduction";
-  let currentLines: string[] = [];
-
-  for (const line of lines) {
-    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
-    if (headingMatch) {
-      const sectionMd = currentLines.join("\n").trim();
-      if (sectionMd) {
-        rawSections.push({
-          label: currentLabel,
-          markdown: sectionMd,
-          speechBody: sectionMd,
-        });
-      }
-      currentLabel = stripMarkdownForSpeech(headingMatch[1]) || "Section";
-      currentLines = [line];
-    } else {
-      currentLines.push(line);
-    }
-  }
-
-  const trailingMd = currentLines.join("\n").trim();
-  if (trailingMd) {
-    rawSections.push({
-      label: currentLabel,
-      markdown: trailingMd,
-      speechBody: trailingMd,
-    });
-  }
-
-  // If the lesson has only one large section without headings, split by paragraphs
-  // so users can still skip forward and backward.
-  if (rawSections.length === 1 && rawSections[0].markdown.length > 500) {
-    const paragraphs = rawSections[0].markdown
-      .split(/\n\s*\n/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    if (paragraphs.length > 1) {
-      const grouped: string[] = [];
-      let buffer = "";
-      for (const p of paragraphs) {
-        if (buffer && buffer.length + p.length > 480) {
-          grouped.push(buffer);
-          buffer = p;
-        } else {
-          buffer = buffer ? `${buffer}\n\n${p}` : p;
-        }
-      }
-      if (buffer) grouped.push(buffer);
-
-      return grouped.map((text, index) => ({
-        id: `part-${index + 1}`,
-        label: index === 0 ? "Introduction" : `Part ${index + 1}`,
-        text,
-        markdown: text,
-      }));
-    }
-  }
-
-  return rawSections.map((section, index) => {
-    return {
-      id: `section-${index + 1}`,
-      label: section.label,
-      text: section.speechBody,
-      markdown: section.markdown,
-    };
-  });
+  return splitMarkdownIntoHeadingSections(markdown).map((section, index) => ({
+    id: `section-${index + 1}`,
+    label: stripMarkdownForSpeech(section.label) || "Section",
+    text: section.markdown,
+    markdown: section.markdown,
+  }));
 }
 
 export function stopSpeaking(): void {

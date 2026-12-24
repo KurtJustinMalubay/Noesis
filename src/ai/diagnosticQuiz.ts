@@ -3,7 +3,7 @@ import type {
   QuizQuestion,
   QuizQuestionType,
 } from "../types/domain";
-import { normalizeMathMarkdown } from "../components/ui/normalizeMathMarkdown.ts";
+import { normalizeMathMarkdown } from "../shared/ui/normalizeMathMarkdown";
 
 const QUESTION_TYPE_ALIASES: Record<string, QuizQuestionType> = {
   mcq: "mcq",

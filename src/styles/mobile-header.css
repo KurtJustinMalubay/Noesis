@@ -1,0 +1,118 @@
+﻿/* WS-B: slim mobile app header (mobile only). */
+.mobile-app-header {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .mobile-app-header {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    width: auto;
+    z-index: 40;
+    display: block;
+    padding-top: env(safe-area-inset-top);
+    background: var(--color-app-bg);
+    border-bottom: none;
+  }
+
+  .mobile-app-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -12px;
+    height: 12px;
+    background: linear-gradient(to bottom, var(--color-app-bg), transparent);
+    pointer-events: none;
+  }
+
+  .mobile-app-header-inner {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 max(0.75rem, env(safe-area-inset-right)) 0 max(0.75rem, env(safe-area-inset-left));
+  }
+
+  .mobile-app-header-burger,
+  .mobile-app-header-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    color: var(--color-ink);
+    cursor: pointer;
+    transition: background-color var(--motion-duration-fast) var(--ease-snap),
+      color var(--motion-duration-fast) var(--ease-snap);
+  }
+
+  .mobile-app-header-burger:hover,
+  .mobile-app-header-icon-btn:hover {
+    background: var(--color-hover);
+  }
+
+  .mobile-app-header-burger:focus-visible,
+  .mobile-app-header-icon-btn:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .mobile-app-header-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .mobile-app-header-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-left: 0.125rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--color-ink);
+  }
+
+  .mobile-app-header-right {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-shrink: 0;
+  }
+
+  /* The header replaces the floating burger on mobile. */
+  .mobile-nav-trigger {
+    display: none !important;
+  }
+
+  /* Content padding accounts for fixed header (48px) + safe area. */
+  .dashboard-content {
+    padding-top: calc(48px + env(safe-area-inset-top) + 0.75rem);
+  }
+
+  .study-calendar-view {
+    padding-top: calc(48px + env(safe-area-inset-top) + 0.75rem);
+  }
+
+  /* Keep floating progress header visible on mobile; position is handled in index.css. */
+}
+
+@media (max-width: 760px) {
+  /* WS-B: slim drawer brand header on mobile (logo + close). */
+  .sidebar-mobile-slim-hide {
+    display: none !important;
+  }
+}

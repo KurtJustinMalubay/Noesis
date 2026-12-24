@@ -1,6 +1,7 @@
 import type Database from "@tauri-apps/plugin-sql";
+import { splitMarkdownIntoHeadingSections } from "../utils/markdownSections.ts";
 
-export const CURRENT_SCHEMA_VERSION = 18;
+export const CURRENT_SCHEMA_VERSION = 19;
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.execute("PRAGMA journal_mode = WAL;");
@@ -88,6 +89,76 @@ export async function runMigrations(db: Database): Promise<void> {
     await db.execute(
       "CREATE INDEX IF NOT EXISTS idx_nodes_workspace_layer ON nodes(workspace_id, layer_index);"
     );
+
+    if (!nodeColumns.some((column) => column.name === "lesson_outline_json")) {
+      await db.execute("ALTER TABLE nodes ADD COLUMN lesson_outline_json TEXT;");
+    }
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS lesson_pages (
+        node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+        page_index INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        mermaid_diagram TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (node_id, page_index)
+      );
+    `);
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_lesson_pages_node ON lesson_pages(node_id, page_index);"
+    );
+
+    // Backfill page-by-page lessons from the old single Markdown blob.
+    const legacyLessons = await db.select<
+      Array<{
+        id: string;
+        lesson_markdown: string;
+        mermaid_diagram: string | null;
+      }>
+    >(
+      `SELECT id, lesson_markdown, mermaid_diagram FROM nodes
+       WHERE is_hydrated = 1
+         AND lesson_markdown IS NOT NULL
+         AND TRIM(lesson_markdown) != ''
+         AND NOT EXISTS (
+           SELECT 1 FROM lesson_pages WHERE lesson_pages.node_id = nodes.id
+         )`
+    );
+    for (const lesson of legacyLessons) {
+      const sections = splitMarkdownIntoHeadingSections(lesson.lesson_markdown);
+      const pages =
+        sections.length > 0
+          ? sections
+          : [{ label: "Lesson", markdown: lesson.lesson_markdown }];
+      const now = Date.now();
+      for (let index = 0; index < pages.length; index += 1) {
+        const title = pages[index].label.slice(0, 200) || `Page ${index + 1}`;
+        await db.execute(
+          `INSERT OR IGNORE INTO lesson_pages
+             (node_id, page_index, title, markdown, mermaid_diagram, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            lesson.id,
+            index,
+            title,
+            pages[index].markdown,
+            index === 0 ? lesson.mermaid_diagram : null,
+            now,
+          ]
+        );
+      }
+      const outline = {
+        summary: "",
+        pages: pages.map((page) => ({
+          title: page.label.slice(0, 200) || "Page",
+          summary: "",
+        })),
+      };
+      await db.execute(
+        "UPDATE nodes SET lesson_outline_json = COALESCE(lesson_outline_json, $1) WHERE id = $2",
+        [JSON.stringify(outline), lesson.id]
+      );
+    }
 
     await db.execute(`
       CREATE TABLE IF NOT EXISTS edges (

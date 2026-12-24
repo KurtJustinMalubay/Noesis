@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <script>
       (() => {
+        // Keep in sync with theme definitions in src/ai/keyStore.ts.
         const themeModes = {
           daylight: "light",
           "mica-dark": "dark",
@@ -28,15 +29,11 @@
           "hyperlegible",
           "monospace",
         ]);
-        const readingScales = new Set([
-          "compact",
-          "default",
-          "comfortable",
-        ]);
+        const readingScaleValues = new Set([85, 90, 95, 100, 105, 110, 115, 120]);
         const root = document.documentElement;
         let theme = "daylight";
         let font = "system";
-        let readingScale = "default";
+        let readingScale = "100";
         try {
           const preferences = JSON.parse(
             localStorage.getItem("noesis.preferences.v1") || "null"
@@ -61,8 +58,15 @@
           if (fonts.has(preferences?.fontFamily)) {
             font = preferences.fontFamily;
           }
-          if (readingScales.has(preferences?.readingScale)) {
-            readingScale = preferences.readingScale;
+          const rawScale = preferences?.readingScale;
+          if (readingScaleValues.has(rawScale)) {
+            readingScale = String(rawScale);
+          } else if (rawScale === "compact") {
+            readingScale = "90";
+          } else if (rawScale === "comfortable") {
+            readingScale = "110";
+          } else if (rawScale === "default") {
+            readingScale = "100";
           }
         } catch {
           // Use default appearance values when saved preferences are unavailable.

@@ -166,21 +166,21 @@ export const GEMINI_MODEL_OPTIONS = [
 ] as const;
 
 export const APP_THEME_OPTIONS = [
-  { id: "daylight", label: "Windows 11 daylight", mode: "light", swatches: ["#f5f6f3", "#ffffff", "#326a9f"] },
-  { id: "mica-dark", label: "Mica dark", mode: "dark", swatches: ["#202020", "#2c2c2c", "#79b4ed"] },
-  { id: "warm-paper", label: "Warm paper", mode: "light", swatches: ["#f4efe5", "#fffaf0", "#765537"] },
-  { id: "nordic-frost", label: "Nordic frost", mode: "light", swatches: ["#edf2f5", "#fbfdff", "#3f6680"] },
-  { id: "sage-studio", label: "Sage studio", mode: "light", swatches: ["#eef1e8", "#fbfcf7", "#526a48"] },
-  { id: "midnight-dusk", label: "Midnight dusk", mode: "dark", swatches: ["#16151D", "#1F1E29", "#FF76A0"] },
-  { id: "tako", label: "Tako", mode: "dark", swatches: ["#211F2E", "#2A273A", "#F3B375"] },
-  { id: "nord-night", label: "Nord night", mode: "dark", swatches: ["#242933", "#2E3440", "#88C0D0"] },
-  { id: "catppuccin-mocha", label: "Catppuccin mocha", mode: "dark", swatches: ["#1E1E2E", "#313244", "#CBA6F7"] },
-  { id: "tokyo-night", label: "Tokyo night", mode: "dark", swatches: ["#1A1B26", "#24283B", "#7AA2F7"] },
-  { id: "amoled-obsidian", label: "AMOLED Obsidian", mode: "dark", swatches: ["#000000", "#161616", "#60A5FA"] },
-  { id: "strawberry-daiquiri", label: "Strawberry daiquiri", mode: "light", swatches: ["#FFF8F8", "#FFEBEE", "#B61E46"] },
-  { id: "lavender-mist", label: "Lavender mist", mode: "light", swatches: ["#F7F5FF", "#EDE7F6", "#6750A4"] },
-  { id: "teal-turquoise", label: "Teal and turquoise", mode: "light", swatches: ["#F4FBFB", "#E0F2F1", "#00695C"] },
-  { id: "catppuccin-latte", label: "Catppuccin latte", mode: "light", swatches: ["#EFF1F5", "#E6E9EF", "#4658AD"] },
+  { id: "daylight", label: "Windows 11 daylight", mode: "light", swatches: ["#f7f6f2", "#ffffff", "#2b6f66"] },
+  { id: "mica-dark", label: "Mica dark", mode: "dark", swatches: ["#1f2126", "#2a2c32", "#74b7ff"] },
+  { id: "warm-paper", label: "Warm paper", mode: "light", swatches: ["#f4eee3", "#fffaf2", "#8a5a2d"] },
+  { id: "nordic-frost", label: "Nordic frost", mode: "light", swatches: ["#ecf2f6", "#fbfdff", "#2f7298"] },
+  { id: "sage-studio", label: "Sage studio", mode: "light", swatches: ["#edf2e8", "#fbfdf8", "#4a7344"] },
+  { id: "midnight-dusk", label: "Midnight dusk", mode: "dark", swatches: ["#171522", "#211e30", "#ff7aab"] },
+  { id: "tako", label: "Tako", mode: "dark", swatches: ["#201e2f", "#2b2840", "#f5b07f"] },
+  { id: "nord-night", label: "Nord night", mode: "dark", swatches: ["#242a35", "#2f3643", "#8fcae0"] },
+  { id: "catppuccin-mocha", label: "Catppuccin mocha", mode: "dark", swatches: ["#1e1e2f", "#2c2d42", "#cba6f7"] },
+  { id: "tokyo-night", label: "Tokyo night", mode: "dark", swatches: ["#1a1b27", "#24283d", "#7ea6ff"] },
+  { id: "amoled-obsidian", label: "AMOLED Obsidian", mode: "dark", swatches: ["#050506", "#141418", "#6cb2ff"] },
+  { id: "strawberry-daiquiri", label: "Strawberry daiquiri", mode: "light", swatches: ["#fbf2f3", "#fffafb", "#bf2f57"] },
+  { id: "lavender-mist", label: "Lavender mist", mode: "light", swatches: ["#f4f1fa", "#fcfbff", "#6a53b5"] },
+  { id: "teal-turquoise", label: "Teal and turquoise", mode: "light", swatches: ["#eef7f6", "#fbfefe", "#0f7a6d"] },
+  { id: "catppuccin-latte", label: "Catppuccin latte", mode: "light", swatches: ["#eff1f6", "#fbfcfe", "#4a63d8"] },
 ] as const;
 
 export type AppTheme = (typeof APP_THEME_OPTIONS)[number]["id"];
@@ -287,6 +287,43 @@ export const KOKORO_VOICE_OPTIONS = [
 
 export type KokoroVoiceId = (typeof KOKORO_VOICE_OPTIONS)[number]["id"];
 
+export const DASHBOARD_SECTION_IDS = [
+  "stats",
+  "continue_studying",
+  "curriculum_maps",
+  "study_spaces",
+  "recent_quizzes",
+  "ai_usage",
+] as const;
+export type DashboardSectionId = (typeof DASHBOARD_SECTION_IDS)[number];
+export type DashboardSectionVisibility = Record<DashboardSectionId, boolean>;
+
+export const DEFAULT_DASHBOARD_SECTIONS: DashboardSectionVisibility = {
+  stats: true,
+  continue_studying: true,
+  curriculum_maps: true,
+  study_spaces: true,
+  recent_quizzes: true,
+  ai_usage: true,
+};
+
+export function parseDashboardSections(
+  value: unknown
+): DashboardSectionVisibility {
+  const record =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
+  return Object.fromEntries(
+    DASHBOARD_SECTION_IDS.map((id) => [
+      id,
+      typeof record[id] === "boolean"
+        ? record[id]
+        : DEFAULT_DASHBOARD_SECTIONS[id],
+    ])
+  ) as DashboardSectionVisibility;
+}
+
 export interface UserPreferences {
   theme: AppTheme;
   appearanceMode: AppearanceMode;
@@ -301,6 +338,8 @@ export interface UserPreferences {
   masteryPassThreshold: 70 | 80 | 90;
   dailyReviewLimit: 10 | 20 | 40 | 0;
   showAppTutorial: boolean;
+  guideStepIndex: number;
+  guideCompleted: boolean;
   launchInFullscreen: boolean;
   reduceMotion: boolean;
   profileName: string;
@@ -315,6 +354,7 @@ export interface UserPreferences {
   kokoroSpeed: number;
   webSpeechRate: number;
   webSpeechPitch: number;
+  dashboardSections: DashboardSectionVisibility;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -331,6 +371,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   masteryPassThreshold: 80,
   dailyReviewLimit: 20,
   showAppTutorial: false,
+  guideStepIndex: 0,
+  guideCompleted: false,
   launchInFullscreen: true,
   reduceMotion: false,
   profileName: "",
@@ -345,6 +387,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   kokoroSpeed: 1,
   webSpeechRate: 1,
   webSpeechPitch: 1,
+  dashboardSections: DEFAULT_DASHBOARD_SECTIONS,
 };
 
 const DARK_THEMES = APP_THEME_OPTIONS.filter(({ mode }) => mode === "dark").map(
@@ -922,6 +965,16 @@ export function loadUserPreferences(): UserPreferences {
         typeof parsed.showAppTutorial === "boolean"
           ? parsed.showAppTutorial
           : DEFAULT_PREFERENCES.showAppTutorial,
+      guideStepIndex: boundedInteger(
+        parsed.guideStepIndex,
+        0,
+        99,
+        DEFAULT_PREFERENCES.guideStepIndex
+      ),
+      guideCompleted:
+        typeof parsed.guideCompleted === "boolean"
+          ? parsed.guideCompleted
+          : DEFAULT_PREFERENCES.guideCompleted,
       launchInFullscreen:
         typeof parsed.launchInFullscreen === "boolean"
           ? parsed.launchInFullscreen
@@ -991,6 +1044,7 @@ export function loadUserPreferences(): UserPreferences {
         1.5,
         DEFAULT_PREFERENCES.webSpeechPitch
       ),
+      dashboardSections: parseDashboardSections(parsed.dashboardSections),
     };
   } catch {
     return { ...DEFAULT_PREFERENCES };

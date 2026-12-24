@@ -9,6 +9,18 @@ function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
 }
 
+function bindQuery(
+  query: string,
+  params: readonly unknown[]
+): { sql: string; values: unknown[] } {
+  const values: unknown[] = [];
+  const sql = query.replace(/\$(\d+)/g, (_match, rawIndex: string) => {
+    values.push(params[Number(rawIndex) - 1]);
+    return "?";
+  });
+  return { sql, values };
+}
+
 async function run(): Promise<void> {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
@@ -34,12 +46,22 @@ async function run(): Promise<void> {
     PRAGMA user_version = 6;
   `);
   const adapter = {
-    execute: async (query: string) => {
+    execute: async (query: string, params?: unknown[]) => {
+      if (params && params.length > 0) {
+        const bound = bindQuery(query, params);
+        const result = sqlite.prepare(bound.sql).run(...(bound.values as never[]));
+        return { rowsAffected: Number(result.changes) };
+      }
       sqlite.exec(query);
       return { rowsAffected: 0 };
     },
-    select: async <T>(query: string) =>
-      sqlite.prepare(query).all() as T,
+    select: async <T>(query: string, params?: unknown[]) => {
+      if (params && params.length > 0) {
+        const bound = bindQuery(query, params);
+        return sqlite.prepare(bound.sql).all(...(bound.values as never[])) as T;
+      }
+      return sqlite.prepare(query).all() as T;
+    },
   } as unknown as Database;
 
   await runMigrations(adapter);
@@ -49,6 +71,43 @@ async function run(): Promise<void> {
   assert(
     version.user_version === CURRENT_SCHEMA_VERSION,
     `migrations should advance the schema to v${CURRENT_SCHEMA_VERSION}`
+  );
+  // Re-running from v18 should backfill page-by-page lessons from the old
+  // single Markdown blob without touching the aggregate.
+  sqlite.exec(`
+    INSERT INTO nodes
+      (id, workspace_id, title, summary_hint, status, updated_at,
+       is_hydrated, lesson_markdown)
+    VALUES
+      ('legacy-lesson', 'legacy-workspace', 'Legacy lesson', '', 'in_progress', 1, 1,
+       '# Legacy lesson\n\nIntro text.\n\n## First idea\n\nFirst body.\n\n## Second idea\n\nSecond body.');
+    PRAGMA user_version = 18;
+  `);
+  await runMigrations(adapter);
+  const legacyPages = sqlite
+    .prepare(
+      "SELECT page_index, title, markdown FROM lesson_pages WHERE node_id = 'legacy-lesson' ORDER BY page_index ASC"
+    )
+    .all() as Array<{ page_index: number; title: string; markdown: string }>;
+  assert(
+    legacyPages.length === 3 &&
+      legacyPages[0].title === "Legacy lesson" &&
+      legacyPages[2].title === "Second idea",
+    "existing lessons should split into ordered pages by heading"
+  );
+  const legacyAggregate = sqlite
+    .prepare(
+      "SELECT lesson_markdown, lesson_outline_json FROM nodes WHERE id = 'legacy-lesson'"
+    )
+    .get() as { lesson_markdown: string; lesson_outline_json: string };
+  assert(
+    legacyAggregate.lesson_markdown.includes("Second body.") &&
+      (
+        JSON.parse(legacyAggregate.lesson_outline_json) as {
+          pages: unknown[];
+        }
+      ).pages.length === 3,
+    "the aggregate lesson and outline should survive the page backfill"
   );
   const curriculumTables = sqlite
     .prepare(
