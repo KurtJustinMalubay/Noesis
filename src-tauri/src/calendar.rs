@@ -677,14 +677,12 @@ pub async fn delete_calendar_event(app: AppHandle, id: String) -> Result<bool, S
 
 #[cfg(desktop)]
 #[tauri::command]
-pub async fn toggle_mini_agenda_window(app: AppHandle) -> Result<(), String> {
+pub async fn toggle_mini_agenda_window(app: AppHandle) -> Result<bool, String> {
     if let Some(window) = app.get_webview_window(MINI_AGENDA_LABEL) {
         window
-            .unminimize()
-            .and_then(|_| window.show())
-            .and_then(|_| window.set_focus())
-            .map_err(|error| format!("Could not focus mini-agenda window: {error}"))?;
-        return Ok(());
+            .close()
+            .map_err(|error| format!("Could not close mini-agenda window: {error}"))?;
+        return Ok(false);
     }
 
     let window = WebviewWindowBuilder::new(
@@ -701,12 +699,13 @@ pub async fn toggle_mini_agenda_window(app: AppHandle) -> Result<(), String> {
     .map_err(|error| format!("Could not create mini-agenda window: {error}"))?;
     window
         .set_focus()
-        .map_err(|error| format!("Could not focus mini-agenda window: {error}"))
+        .map_err(|error| format!("Could not focus mini-agenda window: {error}"))?;
+    Ok(true)
 }
 
 #[cfg(mobile)]
 #[tauri::command]
-pub async fn toggle_mini_agenda_window(_app: AppHandle) -> Result<(), String> {
+pub async fn toggle_mini_agenda_window(_app: AppHandle) -> Result<bool, String> {
     Err("Mini agenda windows are only available on desktop.".to_string())
 }
 

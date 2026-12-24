@@ -14,7 +14,17 @@ export interface IngestResult {
   extractedText?: string;
 }
 
-async function extractPdfText(bytes: Uint8Array): Promise<{
+export interface IngestStage {
+  label: string;
+  detail?: string;
+}
+
+export type IngestProgress = (stage: IngestStage) => void;
+
+async function extractPdfText(
+  bytes: Uint8Array,
+  onProgress?: IngestProgress
+): Promise<{
   text: string;
   pageCount: number;
 }> {
@@ -29,6 +39,10 @@ async function extractPdfText(bytes: Uint8Array): Promise<{
   const pageTexts: string[] = [];
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    onProgress?.({
+      label: "Reading PDF…",
+      detail: `Page ${pageNum} of ${pdf.numPages}`,
+    });
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
     const strings = content.items
@@ -49,11 +63,18 @@ async function extractPdfText(bytes: Uint8Array): Promise<{
 export async function ingestLocalFilePath(
   filePath: string,
   workspaceId: string | null = null,
-  includeExtractedText = false
+  includeExtractedText = false,
+  onProgress?: IngestProgress
 ): Promise<IngestResult> {
   const fileBytes = await readFile(filePath);
   const fileName = filePath.split(/[\\/]/).pop() ?? "Untitled";
-  return ingestRawBytes(fileBytes, fileName, workspaceId, includeExtractedText);
+  return ingestRawBytes(
+    fileBytes,
+    fileName,
+    workspaceId,
+    includeExtractedText,
+    onProgress
+  );
 }
 
 /**
@@ -63,7 +84,8 @@ export async function ingestRawBytes(
   fileBytes: Uint8Array,
   fileName: string,
   workspaceId: string | null = null,
-  includeExtractedText = false
+  includeExtractedText = false,
+  onProgress?: IngestProgress
 ): Promise<IngestResult> {
   const arrayBuffer = fileBytes.buffer.slice(
     fileBytes.byteOffset,
@@ -88,10 +110,11 @@ export async function ingestRawBytes(
   let pageCount = 1;
 
   if (isPdf) {
-    const extracted = await extractPdfText(fileBytes);
+    const extracted = await extractPdfText(fileBytes, onProgress);
     rawText = extracted.text;
     pageCount = extracted.pageCount;
   } else {
+    onProgress?.({ label: "Reading document…" });
     rawText = new TextDecoder("utf-8").decode(fileBytes);
   }
 
@@ -108,6 +131,7 @@ export async function ingestRawBytes(
     };
   }
 
+  onProgress?.({ label: "Extracting key points…" });
   const chunks = chunkDocumentText(rawText);
   const doc: StoredDocument = {
     id: crypto.randomUUID(),
@@ -118,6 +142,7 @@ export async function ingestRawBytes(
     created_at: Date.now(),
   };
 
+  onProgress?.({ label: "Formatting your note…" });
   const concurrentDuplicate = await saveDocumentWithChunks(doc, chunks);
   if (concurrentDuplicate) {
     return {

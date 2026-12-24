@@ -1,4 +1,5 @@
 import {
+  DEFAULT_DASHBOARD_SECTIONS,
   DEFAULT_PREFERENCES,
   getOpenAiApiKey,
   hasConfiguredApiKey,
@@ -44,6 +45,20 @@ assert(
 assert(
   loadUserPreferences().reduceMotion === DEFAULT_PREFERENCES.reduceMotion,
   "new users should use the default motion preference"
+);
+assert(
+  Object.values(loadUserPreferences().dashboardSections).every(Boolean),
+  "new users should see every dashboard section"
+);
+storedPreferences = JSON.stringify({
+  dashboardSections: { recent_quizzes: false, ai_usage: "not-a-boolean" },
+});
+const customizedDashboard = loadUserPreferences().dashboardSections;
+assert(
+  customizedDashboard.recent_quizzes === false &&
+    customizedDashboard.ai_usage === DEFAULT_DASHBOARD_SECTIONS.ai_usage &&
+    customizedDashboard.stats === DEFAULT_DASHBOARD_SECTIONS.stats,
+  "saved dashboard visibility should merge over defaults and reject invalid values"
 );
 storedPreferences = JSON.stringify({ reduceMotion: true });
 assert(

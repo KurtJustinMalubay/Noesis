@@ -1,4 +1,4 @@
-import { normalizeMathMarkdown } from "../components/ui/normalizeMathMarkdown.ts";
+import { normalizeMathMarkdown } from "../shared/ui/normalizeMathMarkdown";
 import { normalizeMermaidSource } from "../utils/mermaid.ts";
 import type {
   LessonQuizBlueprint,

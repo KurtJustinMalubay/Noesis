@@ -1,4 +1,4 @@
-# Noesis v2.0.1
+﻿# Noesis v2.0.2
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
@@ -10,7 +10,7 @@ full-text search index are stored locally in SQLite with FTS5.
 - **Dual-mode prerequisite DAG:** Auto-Layout organizes concepts into
   prerequisite layers; Free Place lets you arrange nodes and author concepts
   and dependency edges on an open canvas.
-- **Study space tools:** Enable built-in tools in **Settings → Plugins**. The
+- **Study space tools:** Enable built-in tools in **Settings â†’ Plugins**. The
   first tool is Excalidraw, with locally saved boards scoped to a study space or
   an individual concept. Open a concept's existing board or create an editable
   board from its lesson diagram, with fullscreen drawing that retains app
@@ -44,7 +44,7 @@ full-text search index are stored locally in SQLite with FTS5.
 ## Data, credentials, and backups
 
 The app presents a versioned Terms of Service and Privacy Notice for acceptance
-on first launch; it remains available in **Settings → Terms & Privacy**.
+on first launch; it remains available in **Settings â†’ Terms & Privacy**.
 Acceptance is device-specific and is not included in portable backups. Review
 the publisher and contact details and obtain jurisdiction-specific legal review
 before public distribution.
@@ -56,7 +56,7 @@ values. If the secure store is unavailable, the old values are kept and AI
 requests using them are blocked until they can be saved securely. Secure AI
 credential storage is currently supported on Windows and Android.
 
-Use **Settings → Vault & Data → Create backup** to export study data and local
+Use **Settings â†’ Vault & Data â†’ Create backup** to export study data and local
 preferences. The archive includes the SQLite database (including extracted
 vault text, search data, boards, quizzes, and study progress) and selected
 app-local settings. It excludes AI credentials and device-specific Terms &
@@ -103,7 +103,7 @@ The Rust build cache is retained between Tauri dev runs, so Cargo can reuse
 compiled dependencies and rebuild only what changed. To remove the cache
 manually, run `npm run tauri clean`; the next Rust build will take longer.
 
-In the app, open **Settings → AI & Speed** to configure Gemini or a local
+In the app, open **Settings â†’ AI & Speed** to configure Gemini or a local
 OpenAI-compatible endpoint. Local model discovery can populate the model
 selector from the configured server.
 
@@ -195,3 +195,4 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 
 `npm test` runs the JavaScript regression suite and Rust tests. The standalone
 Excalidraw test covers interaction helpers not included in that script.
+

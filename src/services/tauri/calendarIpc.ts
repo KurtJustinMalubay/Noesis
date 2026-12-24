@@ -1,7 +1,7 @@
 import { invokeCommand } from "./invoke";
 
-export function toggleMiniAgendaWindow(): Promise<void> {
-  return invokeCommand<void>("toggle_mini_agenda_window");
+export function toggleMiniAgendaWindow(): Promise<boolean> {
+  return invokeCommand<boolean>("toggle_mini_agenda_window");
 }
 
 export function closeMiniAgendaWindow(): Promise<void> {

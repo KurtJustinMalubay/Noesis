@@ -1,5 +1,6 @@
 import { parseStudyPlanResponse } from "../src/calendar/studyPlan.ts";
 import { generateCalendarStudyPlan } from "../src/ai/calendarPlanService.ts";
+import { buildExamPacingPlan, hasExistingExamPacingPlan } from "../src/utils/studyPlanActions.ts";
 
 const parsed = parseStudyPlanResponse(
   `Schedule overview
@@ -217,4 +218,52 @@ async function verifyGeneratedPlans(): Promise<void> {
 
 await verifyGeneratedPlans();
 
+
+function verifyPacingGuard(): void {
+  const exam = { id: "exam-1", title: "Biology final", dueDate: "2026-12-10", workspaceId: "ws-1" };
+  const workspace = { id: "ws-1", title: "Biology", unmasteredCount: 12 };
+
+  const plan = buildExamPacingPlan(exam, workspace, "2026-12-01");
+  if (!plan) throw new Error("Expected a pacing plan to be built.");
+  if (plan.daysRemaining !== 9) throw new Error(`Expected 9 days remaining, got ${plan.daysRemaining}`);
+  if (plan.conceptsPerDay !== 2) throw new Error(`Expected 2 concepts/day, got ${plan.conceptsPerDay}`);
+  if (plan.sessions.length !== 9) throw new Error("Expected one session per remaining day.");
+  if (plan.sessions[0].dueDate !== "2026-12-01") throw new Error("Plan should start today.");
+  if (plan.sessions[8].dueDate !== "2026-12-09") throw new Error("Plan should end day before exam.");
+  if (plan.sessions.some((s) => s.eventType !== "study_session" || s.workspaceId !== "ws-1")) {
+    throw new Error("Plan sessions should be workspace study sessions.");
+  }
+
+  const noDays = buildExamPacingPlan({ ...exam, dueDate: "2026-12-01" }, workspace, "2026-12-01");
+  if (noDays !== null) throw new Error("No plan should be created when exam is today.");
+
+  const noConcepts = buildExamPacingPlan(exam, { ...workspace, unmasteredCount: 0 }, "2026-12-01");
+  if (noConcepts !== null) throw new Error("No plan should be created when there are no concepts.");
+
+  const existing = [
+    { eventType: "study_session" as const, workspaceId: "ws-1", dueDate: "2026-12-03", isCompleted: false, title: "Study 2 concepts — Biology" },
+  ];
+  if (!hasExistingExamPacingPlan(existing, exam, "2026-12-01")) {
+    throw new Error("Expected duplicate pacing plan to be detected.");
+  }
+
+  const differentWorkspace = [{ ...existing[0], workspaceId: "ws-2" }];
+  if (hasExistingExamPacingPlan(differentWorkspace, exam, "2026-12-01")) {
+    throw new Error("Different workspace should not count as duplicate.");
+  }
+
+  const completedOnly = [{ ...existing[0], isCompleted: true }];
+  if (hasExistingExamPacingPlan(completedOnly, exam, "2026-12-01")) {
+    throw new Error("Completed sessions should not block a new plan.");
+  }
+
+  const outsideWindow = [{ ...existing[0], dueDate: "2026-11-30" }];
+  if (hasExistingExamPacingPlan(outsideWindow, exam, "2026-12-01")) {
+    throw new Error("Sessions outside the exam window should not block a new plan.");
+  }
+}
+
+verifyPacingGuard();
+
 console.log("✓ Calendar plan schema validation passed.");
+

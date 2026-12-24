@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main and mini agenda windows",
-  "windows": ["main", "mini-agenda"],
+  "description": "Capability for the main window",
+  "windows": ["main"],
   "platforms": ["linux", "macOS", "windows"],
   "permissions": [
     "core:default",
@@ -15,6 +15,7 @@
     "dialog:default",
     "updater:default",
     "process:allow-restart",
+    "process:allow-exit",
     "core:app:allow-exit",
     "fs:default",
     "fs:allow-read-file",

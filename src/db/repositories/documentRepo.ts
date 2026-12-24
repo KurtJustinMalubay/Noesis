@@ -182,6 +182,27 @@ export async function countDocumentChunks(docId: string): Promise<number> {
   return count;
 }
 
+export interface StoredDocumentChunk {
+  id: number;
+  doc_id: string;
+  chunk_index: number;
+  heading: string | null;
+  content: string;
+}
+
+export async function getDocumentChunks(
+  docId: string
+): Promise<StoredDocumentChunk[]> {
+  const db = await getDb();
+  return db.select<StoredDocumentChunk[]>(
+    `SELECT id, doc_id, chunk_index, heading, content
+     FROM doc_chunks
+     WHERE doc_id = $1
+     ORDER BY chunk_index ASC`,
+    [docId]
+  );
+}
+
 /**
  * Queries SQLite FTS5 using BM25 ranking, safely sanitizing user tokens into OR prefix queries.
  */
