@@ -72,6 +72,9 @@ import {
 } from "../../../shared/ui/LessonMediaViewer";
 import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
 import { GenerationStatus } from "../../../shared/ui/GenerationStatus";
+import { awardXp } from "../../../db/repositories/gamificationRepo";
+import { emitGamificationUpdate } from "../../../hooks/useGamification";
+import { hapticTap } from "../../../lib/haptics";
 
 const EXAMPLE_TOOLS: Array<{ id: WorkedExampleTool; label: string }> = [
   { id: "mermaid", label: "Diagram" },
@@ -122,6 +125,7 @@ interface LessonReaderProps {
   onGenerateMorePage: () => void;
   onImportLessonPdf: (filePath: string) => Promise<void>;
   onRegenerateLesson: () => void;
+  onRegeneratePage?: (pageIndex: number) => void;
   onGenerateFlashcards: () => void;
   onRequestCompletion: (nodeId: string) => void;
   onStartDiagnostic: (nodeId: string) => void;
@@ -152,6 +156,7 @@ export function LessonReader({
   onGenerateMorePage,
   onImportLessonPdf,
   onRegenerateLesson,
+  onRegeneratePage,
   onGenerateFlashcards,
   onRequestCompletion,
   onStartDiagnostic,
@@ -182,6 +187,11 @@ export function LessonReader({
   const [isFollowingSpeech, setIsFollowingSpeech] = useState(true);
   const [pageIndex, setPageIndex] = useState(0);
   const [isOutlineOpen, setIsOutlineOpen] = useState(false);
+  const [isReaderFooterVisible, setIsReaderFooterVisible] = useState(true);
+  const lastScrollTopRef = useRef(0);
+  const [xpToast, setXpToast] = useState<string | null>(null);
+  const awardedSlidePagesRef = useRef<Set<string>>(new Set());
+  const xpToastTimerRef = useRef<number | null>(null);
   const outlineContainerRef = useRef<HTMLDivElement | null>(null);
   const outlineTriggerRef = useRef<HTMLButtonElement | null>(null);
   const previousPageCountRef = useRef(lessonPages.length);
@@ -239,6 +249,12 @@ export function LessonReader({
     cancelPendingFollow();
     setIsSpeakingLesson(false);
     setSpeechSectionIndex(0);
+    setXpToast(null);
+    awardedSlidePagesRef.current.clear();
+    if (xpToastTimerRef.current !== null) {
+      window.clearTimeout(xpToastTimerRef.current);
+      xpToastTimerRef.current = null;
+    }
   }, [node.id]);
 
   useEffect(() => {
@@ -444,6 +460,36 @@ export function LessonReader({
     };
   }, [node.id]);
 
+  const showXpToast = (message: string) => {
+    setXpToast(message);
+    if (xpToastTimerRef.current !== null) {
+      window.clearTimeout(xpToastTimerRef.current);
+    }
+    xpToastTimerRef.current = window.setTimeout(() => {
+      setXpToast(null);
+      xpToastTimerRef.current = null;
+    }, 1600);
+  };
+
+  const awardLessonSlideXp = async (targetPageIndex: number) => {
+    if (!node.id) return;
+    const ref = `lesson:${node.id}:page:${targetPageIndex}`;
+    if (awardedSlidePagesRef.current.has(ref)) return;
+    awardedSlidePagesRef.current.add(ref);
+    try {
+      const result = await awardXp({
+        eventType: "lesson_slide",
+        referenceId: ref,
+      });
+      if (result.awarded > 0) {
+        showXpToast(`+${result.awarded} XP`);
+        emitGamificationUpdate();
+      }
+    } catch {
+      // Non-blocking: lesson reading should continue even if XP persistence fails.
+    }
+  };
+
   const generateExample = async (existing?: LessonExample) => {
     const tools = existing ? parseExampleTools(existing.tools_json) : exampleTools;
     const prompt = existing?.user_prompt ?? examplePrompt;
@@ -574,7 +620,36 @@ export function LessonReader({
     ? describeLessonStage(generationStage)
     : null;
   const goToLessonPage = (nextIndex: number) => {
-    setPageIndex(clampLessonPageIndex(nextIndex, navigablePageSlots));
+    const next = clampLessonPageIndex(nextIndex, navigablePageSlots);
+    setIsReaderFooterVisible(true);
+    lastScrollTopRef.current = 0;
+    setPageIndex((current) => {
+      const currentClamped = clampLessonPageIndex(current, navigablePageSlots);
+      if (next !== currentClamped) {
+        hapticTap();
+      }
+      if (next > currentClamped && !isMorePageSlot && activePage) {
+        void awardLessonSlideXp(currentClamped);
+      }
+      return next;
+    });
+  };
+
+  const handleReaderScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    const currentTop = el.scrollTop;
+    const delta = currentTop - lastScrollTopRef.current;
+    const distanceFromBottom = el.scrollHeight - currentTop - el.clientHeight;
+
+    if (currentTop < 48 || distanceFromBottom < 120) {
+      setIsReaderFooterVisible(true);
+    } else if (delta > 12) {
+      setIsReaderFooterVisible(false);
+    } else if (delta < -8) {
+      setIsReaderFooterVisible(true);
+    }
+
+    lastScrollTopRef.current = currentTop;
   };
 
   const handleImportPdf = async () => {
@@ -894,7 +969,22 @@ export function LessonReader({
                 className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
               >
                 <ExcalidrawIcon className="h-4 w-4 text-[var(--color-accent)]" />
-                {isOpeningVisualBoard ? "Opening visual boardâ€¦" : "Visual board"}
+                {isOpeningVisualBoard ? "Opening visual board…" : "Visual board"}
+              </button>
+            )}
+            {onRegeneratePage && activePage && !isMorePageSlot && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsLessonToolsOpen(false);
+                  onRegeneratePage(activePage.page_index);
+                }}
+                disabled={isHydrating}
+                title={`Rewrite only page ${clampedPageIndex + 1} without losing other pages.`}
+                className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
+              >
+                <RefreshCw className="h-4 w-4 text-[var(--color-accent)]" />
+                Regenerate this page
               </button>
             )}
             {node.is_hydrated === 1 && (
@@ -915,54 +1005,8 @@ export function LessonReader({
                 className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50"
               >
                 <RefreshCw className="h-4 w-4" />
-                Regenerate lesson
+                Regenerate whole lesson
               </button>
-            )}
-            {node.is_hydrated === 1 && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="my-0.5 border-t border-[var(--color-border)]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsLessonToolsOpen(false);
-                    onStartDiagnostic(node.id);
-                  }}
-                  disabled={isHydrating || !isQuizAvailabilityLoaded}
-                  className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
-                >
-                  {hasSavedQuiz ? (
-                    <CheckCircle2 className="h-4 w-4 text-[var(--color-accent)]" />
-                  ) : (
-                    <GraduationCap className="h-4 w-4 text-[var(--color-accent)]" />
-                  )}
-                  {!isQuizAvailabilityLoaded
-                    ? "Checking quizâ€¦"
-                    : hasSavedQuiz
-                      ? "Answer quiz"
-                      : "Generate quiz"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsLessonToolsOpen(false);
-                    onRequestCompletion(node.id);
-                  }}
-                  disabled={isHydrating || node.status === "mastered"}
-                  className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-default disabled:opacity-60"
-                >
-                  {node.status === "mastered" ? (
-                    <CheckCircle2 className="h-4 w-4 text-[var(--color-success)]" />
-                  ) : (
-                    <Award className="h-4 w-4 text-[var(--color-accent)]" />
-                  )}
-                  {node.status === "mastered"
-                    ? "Mastered"
-                    : "Complete and unlock next"}
-                </button>
-              </>
             )}
           </div>
         )}
@@ -1048,7 +1092,7 @@ export function LessonReader({
               type="button"
               onClick={() => setIsExpanded((expanded) => !expanded)}
               data-panel-expand="true"
-              className="panel-expand-toggle flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              className="panel-expand-toggle hidden h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] shell:flex"
               aria-label={
                 isExpanded ? "Collapse lesson panel" : "Expand lesson panel"
               }
@@ -1078,6 +1122,7 @@ export function LessonReader({
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={scrollContainerRef}
+        onScroll={handleReaderScroll}
         onWheel={() => {
           if (isSpeakingLesson && isFollowingSpeech) {
             setIsFollowingSpeech(false);
@@ -1089,8 +1134,8 @@ export function LessonReader({
           }
         }}
         className={`lesson-reader-content mobile-native-scroll relative min-w-0 flex-1 space-y-6 overflow-y-auto bg-[var(--color-panel)] px-5 py-6 select-text sm:px-6 ${
-          isExpanded ? "lesson-reader-content-expanded" : ""
-        }`}
+          lessonPages.length > 0 ? "pb-28" : ""
+        } ${isExpanded ? "lesson-reader-content-expanded" : ""}`}
       >
         <header className="min-w-0">
           <h2 className="min-w-0 break-words font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-ink)]">
@@ -1099,6 +1144,26 @@ export function LessonReader({
           <p className="mt-1.5 min-w-0 max-w-[60ch] break-words text-[13px] leading-5 text-[var(--color-muted)]">
             <RichContent inline>{node.summary_hint}</RichContent>
           </p>
+          {activePage && !isMorePageSlot && lessonPages.length > 0 && (() => {
+            const wordCount = activePage.markdown
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean).length;
+            const readMinutes = Math.max(1, Math.round(wordCount / 200));
+            return (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-[10px] font-medium text-[var(--color-muted)]">
+                <span className="inline-flex items-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 tabular-nums text-[var(--color-ink)]">
+                  Page {clampedPageIndex + 1} of {pageCount}
+                </span>
+                <span className="tabular-nums">~{readMinutes} min read</span>
+                {activePage.title && (
+                  <span className="min-w-0 truncate font-sans text-[11px] font-medium text-[var(--color-muted)]">
+                    · {activePage.title}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
         </header>
         {hydrationError && (
           <div
@@ -1127,7 +1192,7 @@ export function LessonReader({
         {isHydrating && node.is_hydrated !== 1 ? (
           <div className="flex min-h-48 flex-col items-center justify-center">
             <GenerationStatus
-              label={generationStageDescription?.label ?? "Generating lessonâ€¦"}
+              label={generationStageDescription?.label ?? "Generating lesson…"}
               detail={generationStageDescription?.detail ?? "Using your documents"}
               className="w-full max-w-md"
             />
@@ -1138,7 +1203,7 @@ export function LessonReader({
               <GenerationStatus
                 label={
                   generationStageDescription?.label ??
-                  "Generating the next pageâ€¦"
+                  "Generating the next page…"
                 }
                 detail={
                   generationStageDescription?.detail ??
@@ -1177,7 +1242,7 @@ export function LessonReader({
                       disabled={isHydrating}
                       aria-label="Generate next lesson page"
                       title="Generate the next planned page"
-                      className="mt-4 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
+                      className="btn-tactile mt-4 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
                     >
                       <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       Generate next page
@@ -1198,7 +1263,7 @@ export function LessonReader({
                       disabled={isHydrating}
                       aria-label="Generate more lesson page"
                       title="Generate another page after the last page"
-                      className="mt-4 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
+                      className="btn-tactile mt-4 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
                     >
                       <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       Generate more page
@@ -1212,7 +1277,7 @@ export function LessonReader({
           <>
             {isHydrating && node.is_hydrated === 1 && (
               <GenerationStatus
-                label={generationStageDescription?.label ?? "Updating this lessonâ€¦"}
+                label={generationStageDescription?.label ?? "Updating this lesson…"}
                 detail={
                   generationStageDescription?.detail ??
                   "Your current version stays available until the new one is ready."
@@ -1250,7 +1315,7 @@ export function LessonReader({
                 aria-live="polite"
                 className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]"
               >
-                Rendering diagramâ€¦
+                Rendering diagram…
               </p>
             )}
             {mermaidError && (
@@ -1358,7 +1423,7 @@ export function LessonReader({
                       onStartLessonGeneration();
                     }}
                     disabled={isHydrating}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-wait disabled:opacity-50"
+                    className="btn-tactile inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-wait disabled:opacity-50"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     Generate lesson
@@ -1427,16 +1492,16 @@ export function LessonReader({
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
                   {isGeneratingFlashcards
-                    ? "Generatingâ€¦"
+                    ? "Generating…"
                     : flashcardCount === null
-                      ? "Checkingâ€¦"
+                      ? "Checking…"
                       : flashcardCount > 0
                         ? "Flashcards ready"
                         : "Generate flashcards"}
                 </button>
                 {isGeneratingFlashcards && (
                   <GenerationStatus
-                    label="Creating flashcardsâ€¦"
+                    label="Creating flashcards…"
                     className="w-full px-2.5 py-2"
                   />
                 )}
@@ -1547,7 +1612,7 @@ export function LessonReader({
                         {parseExampleTools(example.tools_json)
                           .map((id) => EXAMPLE_TOOLS.find((tool) => tool.id === id)?.label)
                           .filter(Boolean)
-                          .join(" Â· ") || "Automatic example"}
+                          .join(" · ") || "Automatic example"}
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1">
@@ -1634,7 +1699,7 @@ export function LessonReader({
         )}
 
         {node.is_hydrated === 1 && !isMorePageSlot && (
-          <div className="flex justify-center border-t border-[var(--color-border)] pt-4">
+          <div className="flex flex-col items-center gap-3 border-t border-[var(--color-border)] pt-4">
             <button
               ref={exampleComposerTriggerRef}
               type="button"
@@ -1647,7 +1712,7 @@ export function LessonReader({
                   ? "Generating worked example"
                   : "Generate a worked example"
               }
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2 text-[11px] font-semibold text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none sm:text-xs"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2 text-[11px] font-semibold text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none sm:text-xs"
             >
               {isGeneratingExample ? (
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1655,9 +1720,35 @@ export function LessonReader({
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               )}
               <span>
-                {isGeneratingExample ? "Generating exampleâ€¦" : "Generate example"}
+                {isGeneratingExample ? "Generating example…" : "Generate example"}
               </span>
             </button>
+
+            {lessonPages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => goToLessonPage(clampedPageIndex + 1)}
+                className="group/next flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/55 px-4 py-3 text-left transition-colors hover:border-[color-mix(in_srgb,var(--color-accent)_40%,var(--color-border))] hover:bg-[var(--color-accent-soft)]/50"
+              >
+                <div className="min-w-0">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                    {clampedPageIndex < lessonPages.length - 1
+                      ? `Up next · Page ${clampedPageIndex + 2}`
+                      : "End of written pages"}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs font-semibold text-[var(--color-ink)]">
+                    {clampedPageIndex < lessonPages.length - 1
+                      ? lessonPages[clampedPageIndex + 1]?.title || `Page ${clampedPageIndex + 2}`
+                      : nextOutlinePage?.title
+                        ? `Continue: ${nextOutlinePage.title}`
+                        : "Generate next page or take quiz"}
+                  </p>
+                </div>
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-panel)] text-[var(--color-accent)] shadow-sm transition-transform group-hover/next:translate-x-0.5 motion-reduce:transform-none">
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </button>
+            )}
           </div>
         )}
         {isSpeakingLesson && <div aria-hidden="true" className="h-16" />}
@@ -1723,60 +1814,100 @@ export function LessonReader({
       )}
       </div>
       {lessonPages.length > 0 && (
+        <>
+        {/* Subtle 2px progress hairline shown on mobile while footer auto-hides */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex gap-0.5 bg-[color-mix(in_srgb,var(--color-panel)_88%,transparent)] px-1 pb-[max(0px,env(safe-area-inset-bottom))] pt-0.5 transition-opacity duration-200 shell:hidden ${
+            isReaderFooterVisible ? "opacity-0" : "opacity-100"
+          }`}
+        >
+          {lessonPages.map((page, index) => (
+            <span
+              key={`hairline-${page.node_id}-${page.page_index}`}
+              className={`h-0.5 flex-1 rounded-full ${
+                index === clampedPageIndex
+                  ? "bg-[var(--color-accent)]"
+                  : index < clampedPageIndex
+                    ? "bg-[color-mix(in_srgb,var(--color-accent)_45%,var(--color-border))]"
+                    : "bg-[var(--color-border)]"
+              }`}
+            />
+          ))}
+        </div>
         <footer
           aria-label="Lesson controls"
-          className="relative z-30 shrink-0 border-t border-[var(--color-border)] bg-[var(--color-panel)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5 sm:pb-3"
+          className={`absolute inset-x-0 bottom-0 z-30 border-t border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-panel)_96%,transparent)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md transition-[transform,opacity] duration-200 motion-reduce:transition-none sm:px-5 sm:pb-3 shell:pointer-events-auto shell:translate-y-0 shell:opacity-100 ${
+            isReaderFooterVisible
+              ? "translate-y-0 opacity-100"
+              : "pointer-events-none translate-y-full opacity-0"
+          }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          {/* Floating XP toast so pagination never jumps */}
+          {xpToast && (
             <div
-              role="group"
-              aria-label="Lesson pages"
-              className="inline-flex shrink-0 items-center gap-1"
+              className="xp-pop pointer-events-none absolute -top-8 left-4 inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--color-accent)_30%,var(--color-border))] bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[var(--color-accent)] shadow-sm"
+              aria-live="polite"
             >
-              <button
-                type="button"
-                onClick={() => goToLessonPage(clampedPageIndex - 1)}
-                disabled={clampedPageIndex <= 0}
-                aria-label="Previous lesson page"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-35 motion-reduce:transition-none"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <p
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                className="min-w-[3.5rem] px-1.5 text-center font-mono text-[11px] font-semibold tabular-nums text-[var(--color-muted)]"
-              >
-                {clampedPageIndex + 1} of {pageCount}
-                {isMorePageSlot ? (
-                  <span className="sr-only"> (next page not written yet)</span>
-                ) : null}
-              </p>
-              <button
-                type="button"
-                onClick={() => goToLessonPage(clampedPageIndex + 1)}
-                disabled={clampedPageIndex >= lastSelectablePageIndex}
-                aria-label={
-                  clampedPageIndex === lessonPages.length - 1 &&
-                  canShowMorePageSlot
-                    ? "Continue lesson"
-                    : "Next lesson page"
-                }
-                title={
-                  clampedPageIndex === lessonPages.length - 1 &&
-                  canShowMorePageSlot
-                    ? "Continue lesson"
-                    : "Next lesson page"
-                }
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-35 motion-reduce:transition-none"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+              {xpToast}
             </div>
+          )}
 
-            <div className="flex items-center gap-1">
-              {outlinePages.length > 0 && (
+          {/* Segmented clickable page progress bar */}
+          <div
+            className="mb-2 flex items-center gap-1"
+            role="group"
+            aria-label="Jump to lesson page"
+          >
+            {lessonPages.map((page, index) => {
+              const isCurrent = index === clampedPageIndex;
+              const isVisited = index < clampedPageIndex;
+              return (
+                <button
+                  key={`${page.node_id}-${page.page_index}`}
+                  type="button"
+                  onClick={() => goToLessonPage(index)}
+                  title={`Page ${index + 1}: ${page.title}`}
+                  aria-label={`Go to page ${index + 1}: ${page.title}`}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className="group/seg flex h-2.5 flex-1 items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+                >
+                  <span
+                    className={`block h-1 w-full rounded-full transition-colors duration-200 motion-reduce:transition-none ${
+                      isCurrent
+                        ? "bg-[var(--color-accent)]"
+                        : isVisited
+                          ? "bg-[color-mix(in_srgb,var(--color-accent)_50%,var(--color-border))]"
+                          : "bg-[var(--color-border)] group-hover/seg:bg-[var(--color-border-strong)]"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+            {canShowMorePageSlot && (
+              <button
+                type="button"
+                onClick={() => goToLessonPage(lessonPages.length)}
+                title={nextOutlinePage?.title ? `Generate: ${nextOutlinePage.title}` : "Generate next page"}
+                aria-label="Generate next lesson page"
+                aria-current={isMorePageSlot ? "page" : undefined}
+                className="group/seg flex h-2.5 w-8 shrink-0 items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+              >
+                <span
+                  className={`block h-1 w-full rounded-full border border-dashed transition-colors ${
+                    isMorePageSlot
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                      : "border-[var(--color-border-strong)] group-hover/seg:border-[var(--color-accent)]"
+                  }`}
+                />
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
+            {/* Left: Outline icon */}
+            <div className="flex items-center">
+              {outlinePages.length > 0 ? (
                 <div ref={outlineContainerRef} className="relative shrink-0">
                   <button
                     ref={outlineTriggerRef}
@@ -1786,17 +1917,16 @@ export function LessonReader({
                     aria-controls={isOutlineOpen ? "lesson-outline" : undefined}
                     aria-label="Lesson outline"
                     title="Lesson outline"
-                    className="flex h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-[10px] font-semibold text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] motion-reduce:transition-none"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/70 text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)] motion-reduce:transition-none"
                   >
-                    <List className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Outline</span>
+                    <List className="h-4 w-4" aria-hidden="true" />
                   </button>
                   {isOutlineOpen && (
                     <div
                       id="lesson-outline"
                       role="group"
                       aria-label="Lesson outline"
-                      className="absolute bottom-full right-0 z-40 mb-1 max-h-[min(16rem,50dvh)] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-xl"
+                      className="absolute bottom-full left-0 z-40 mb-2 max-h-[min(16rem,50dvh)] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-xl"
                     >
                       <p className="px-2 py-1 text-[10px] leading-4 text-[var(--color-muted)]">
                         {outlineSummary || "Lesson outline"}
@@ -1833,7 +1963,76 @@ export function LessonReader({
                     </div>
                   )}
                 </div>
+              ) : (
+                <div className="h-10 w-10" aria-hidden="true" />
               )}
+            </div>
+
+            {/* Center: Prev | Page number | Next */}
+            <div className="flex justify-center">
+              <div
+                role="group"
+                aria-label="Lesson pages"
+                className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/70 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => goToLessonPage(clampedPageIndex - 1)}
+                  disabled={clampedPageIndex <= 0}
+                  aria-label="Previous lesson page"
+                  title="Previous page"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-ink)] transition-colors hover:bg-[var(--color-panel)] disabled:opacity-35 motion-reduce:transition-none"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (outlinePages.length > 0) {
+                      setIsOutlineOpen((open) => !open);
+                    }
+                  }}
+                  aria-expanded={outlinePages.length > 0 ? isOutlineOpen : undefined}
+                  title={activePage?.title ? `${activePage.title} — click for outline` : "Lesson outline"}
+                  className="flex h-9 min-w-[3.75rem] items-center justify-center rounded-lg px-2 text-center transition-colors hover:bg-[var(--color-panel)] motion-reduce:transition-none"
+                >
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="font-mono text-xs font-semibold leading-none tabular-nums text-[var(--color-ink)]"
+                  >
+                    {isMorePageSlot ? "+" : `${clampedPageIndex + 1} / ${pageCount}`}
+                    {isMorePageSlot ? (
+                      <span className="sr-only"> (next page not written yet)</span>
+                    ) : null}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => goToLessonPage(clampedPageIndex + 1)}
+                  disabled={clampedPageIndex >= lastSelectablePageIndex}
+                  aria-label={
+                    clampedPageIndex === lessonPages.length - 1 &&
+                    canShowMorePageSlot
+                      ? "Continue lesson"
+                      : "Next lesson page"
+                  }
+                  title={
+                    clampedPageIndex === lessonPages.length - 1 &&
+                    canShowMorePageSlot
+                      ? "Continue lesson"
+                      : "Next lesson page"
+                  }
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-ink)] transition-colors hover:bg-[var(--color-panel)] disabled:opacity-35 motion-reduce:transition-none"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* Right: Quiz icon & Master icon */}
+            <div className="flex items-center gap-1.5">
               {node.is_hydrated === 1 && (
                 <button
                   type="button"
@@ -1853,7 +2052,7 @@ export function LessonReader({
                         ? "Answer quiz"
                         : "Generate quiz"
                   }
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--color-accent-button)] text-[var(--color-panel)] shadow-sm motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
+                  className="btn-tactile btn-tactile-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
                 >
                   {hasSavedQuiz ? (
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -1877,7 +2076,7 @@ export function LessonReader({
                       ? "Mastered"
                       : "Complete and unlock next"
                   }
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-strong)] text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-default disabled:text-[var(--color-success)] motion-reduce:transition-none"
+                  className="btn-tactile btn-tactile-secondary flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--color-muted)] motion-safe:transition-colors hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-default disabled:text-[var(--color-success)] motion-reduce:transition-none"
                 >
                   {node.status === "mastered" ? (
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -1889,6 +2088,7 @@ export function LessonReader({
             </div>
           </div>
         </footer>
+        </>
       )}
       {activeMedia && (
         <LessonMediaViewer

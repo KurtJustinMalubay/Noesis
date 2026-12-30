@@ -25,6 +25,7 @@ import { AppGlobalOverlays } from "./app/AppGlobalOverlays";
 import { AppSidebar } from "./app/AppSidebar";
 import { MainWorkspaceContent } from "./app/MainWorkspaceContent";
 import { PopupRoot } from "./shared/ui/PopupRoot";
+import { MobileTabBar } from "./shared/layout/MobileTabBar";
 import { isAndroidApp } from "./utils/platform";
 import { getMotionProfile } from "./utils/motionProfile";
 import { toUserErrorMessage } from "./utils/errors";
@@ -332,6 +333,11 @@ function MainApp() {
       store.preferences.dailyReviewLimit
     );
   }, [mainView, dashboardSnapshot, store.preferences.dailyReviewLimit]);
+
+  const dueNodeIds = useMemo(
+    () => new Set(store.dueCards.map((card) => card.node_id)),
+    [store.dueCards]
+  );
 
   useEffect(() => {
     if (!isTauri() || isAndroidApp()) return;
@@ -1043,7 +1049,11 @@ function MainApp() {
             <div
               inert={isMobileMenuOpen}
               aria-hidden={isMobileMenuOpen}
-              className="flex min-w-0 flex-1 flex-col"
+              className={`${
+                store.activeModal === "none" && !isLessonPanelOpen && !isExcalidrawLessonOpen
+                  ? "mobile-tab-bar-spacer "
+                  : ""
+              }flex min-w-0 flex-1 flex-col`}
               data-sidebar-motion={sidebarMotionDataValue}
               onAnimationEnd={handleSidebarMotionAnimationEnd}
             >
@@ -1072,6 +1082,7 @@ function MainApp() {
           lessonNode={lessonNode}
           nodes={store.nodes}
           edges={store.edges}
+          dueNodeIds={dueNodeIds}
           selectedNodeId={store.selectedNodeId}
           quizNodeIds={store.quizNodeIds}
           canUndo={store.undoStack.length > 0}
@@ -1101,6 +1112,7 @@ function MainApp() {
           }
           excalidrawBoardSearchQuery={excalidrawBoardSearchQuery}
           isExcalidrawLessonOpen={isExcalidrawLessonOpen}
+          isModalOpen={store.activeModal !== "none"}
           isTutorOpen={store.isTutorOpen}
           tutorPanelReady={tutorPanelReady}
           hasOpenedTutor={hasOpenedTutor}
@@ -1203,6 +1215,9 @@ function MainApp() {
           onRegenerateLesson={(nodeId) => {
             void store.regenerateNodeLesson(nodeId);
           }}
+          onRegeneratePage={(nodeId, pageIndex) => {
+            void store.regenerateLessonPage(nodeId, pageIndex);
+          }}
           onGenerateFlashcards={(nodeId) => {
             void store.generateNodeFlashcards(nodeId);
           }}
@@ -1243,6 +1258,29 @@ function MainApp() {
         />
         </div>
         </div>
+          <MobileTabBar
+            activeView={mainView}
+            hidden={
+              isMobileMenuOpen ||
+              store.activeModal !== "none" ||
+              isLessonPanelOpen ||
+              isExcalidrawLessonOpen ||
+              store.isTutorOpen
+            }
+            onNavigate={(view) => {
+              closeMobileMenu();
+              collapseTutorForSidebarNavigation();
+              if (view === "dashboard") {
+                setMainView("dashboard");
+              } else {
+                void openTopBarView(view);
+              }
+            }}
+            onOpenReview={() => {
+              closeMobileMenu();
+              void openGlobalReviewQueue();
+            }}
+          />
           <PopupRoot />
 
           <WorkspaceOverlays

@@ -1485,6 +1485,9 @@ input.outline-none:focus-visible {
   }
 
   .settings-dropdown {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
     background-image:
       linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
       linear-gradient(135deg, var(--color-muted) 50%, transparent 50%);
@@ -2139,7 +2142,7 @@ button {
   }
 
   .panel-expand-toggle {
-    display: none;
+    display: none !important;
   }
 
   .mobile-native-scroll {
@@ -2556,3 +2559,109 @@ button {
 }
 
 
+
+@layer components {
+  .btn-tactile {
+    border-bottom: 2px solid color-mix(in srgb, var(--color-border-strong) 80%, transparent);
+    transform: translateY(0);
+    transition:
+      transform var(--motion-duration-fast) var(--ease-spring),
+      border-bottom-width var(--motion-duration-fast) var(--ease-spring),
+      border-bottom-color var(--motion-duration-fast) var(--ease-spring),
+      filter var(--motion-duration-fast) var(--ease-spring),
+      background-color var(--motion-duration-fast) var(--ease-spring),
+      box-shadow var(--motion-duration-fast) var(--ease-spring);
+  }
+  .btn-tactile:hover:not(:disabled) {
+    filter: brightness(0.985);
+  }
+  .btn-tactile:active:not(:disabled) {
+    transform: translateY(1px);
+    border-bottom-width: 1px;
+    filter: brightness(0.96);
+  }
+  .btn-tactile:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .btn-tactile-primary {
+    background-color: var(--color-accent-button);
+    color: var(--color-accent-foreground);
+    border: 1px solid color-mix(in srgb, var(--color-accent-button) 88%, #000 12%);
+    border-bottom: 3px solid color-mix(in srgb, var(--color-accent-button) 68%, #000 32%);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--color-ink) 12%, transparent);
+  }
+  .btn-tactile-primary:hover:not(:disabled) {
+    filter: brightness(1.04);
+  }
+  .btn-tactile-primary:active:not(:disabled) {
+    transform: translateY(2px);
+    border-bottom-width: 1px;
+    box-shadow: none;
+  }
+
+  .btn-tactile-secondary {
+    background-color: var(--color-panel);
+    color: var(--color-ink);
+    border: 1px solid var(--color-border);
+    border-bottom: 2px solid var(--color-border-strong);
+  }
+  .btn-tactile-secondary:hover:not(:disabled) {
+    background-color: var(--color-hover);
+  }
+  .btn-tactile-secondary:active:not(:disabled) {
+    transform: translateY(1px);
+    border-bottom-width: 1px;
+  }
+}
+
+@keyframes xp-pop {
+  0% { transform: translateY(4px) scale(0.96); opacity: 0; }
+  60% { transform: translateY(-2px) scale(1.02); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes node-unlock-pop {
+  0% { transform: scale(0.97); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 0%, transparent); }
+  55% { transform: scale(1.015); box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 12%, transparent); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 0%, transparent); }
+}
+
+@keyframes trail-card-settle {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.xp-pop { animation: xp-pop 260ms var(--ease-spring) both; }
+.node-unlock-pop { animation: node-unlock-pop 420ms var(--ease-spring) both; }
+.trail-card-settle { animation: trail-card-settle 240ms var(--ease-spring) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-tactile,
+  .btn-tactile:active:not(:disabled),
+  .btn-tactile-primary,
+  .btn-tactile-primary:active:not(:disabled),
+  .btn-tactile-secondary,
+  .btn-tactile-secondary:active:not(:disabled) {
+    transition: none !important;
+    transform: none !important;
+  }
+  .xp-pop,
+  .node-unlock-pop,
+  .trail-card-settle {
+    animation: none !important;
+  }
+}
+
+@media (min-width: 760px) {
+  .mobile-tab-bar {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app-shell .mobile-tab-bar-spacer {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}

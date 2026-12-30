@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, GraduationCap, X } from "lucide-react";
 import { toUserErrorMessage } from "../../../components/../utils/errors";
+import { awardXp, getGamificationSnapshot } from "../../../db/repositories/gamificationRepo";
+import { emitGamificationUpdate } from "../../../hooks/useGamification";
+import { SessionPayoffPanel } from "../../quiz/components/SessionPayoffPanel";
 
 export interface CompletionPromptModalProps {
   nodeId: string | null;
@@ -18,6 +21,12 @@ export function CompletionPromptModal({
   onClose,
 }: CompletionPromptModalProps) {
   const [isCompleting, setIsCompleting] = useState(false);
+  const [payoff, setPayoff] = useState<{
+    xpGained: number;
+    dailyXp: number;
+    dailyGoal: number;
+    completedQuestTitles: string[];
+  } | null>(null);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -34,7 +43,29 @@ export function CompletionPromptModal({
     setIsCompleting(true);
     try {
       await onCompleteNode(nodeId);
-      onClose();
+      let xpGained = 0;
+      try {
+        // TODO(gamification): if node was already mastered before, node_repair would be more accurate.
+        const result = await awardXp({
+          eventType: "node_complete",
+          referenceId: nodeId,
+        });
+        xpGained = result.awarded;
+        const snapshot = await getGamificationSnapshot();
+        setPayoff({
+          xpGained,
+          dailyXp: snapshot.progress.dailyXp,
+          dailyGoal: snapshot.progress.dailyGoal,
+          completedQuestTitles: snapshot.quests
+            .filter((quest) => quest.completed)
+            .map((quest) => quest.title),
+        });
+        emitGamificationUpdate();
+      } catch {
+        // Completion succeeded; payoff is best-effort.
+        onClose();
+        return;
+      }
     } catch (error) {
       onToast(toUserErrorMessage(error, "Couldn't complete lesson."));
     } finally {
@@ -71,29 +102,53 @@ export function CompletionPromptModal({
         </button>
       </div>
       <div className="mt-5 grid gap-2">
-        <button
-          disabled={!nodeId}
-          onClick={() => {
-            if (nodeId) void onStartDiagnostic(nodeId);
-          }}
-          className="flex items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-xs font-semibold text-[var(--color-panel)] transition hover:brightness-95 disabled:opacity-50"
-        >
-          <CheckCircle2 className="h-4 w-4" />
-          Take quiz
-        </button>
-        <button
-          disabled={!nodeId || isCompleting}
-          onClick={() => void handleCompleteNow()}
-          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:opacity-50"
-        >
-          {isCompleting ? "Completingâ€¦" : "Complete now"}
-        </button>
-        <button
-          onClick={onClose}
-          className="rounded-lg px-4 py-2 text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-        >
-          Keep studying
-        </button>
+        {payoff ? (
+          <>
+            <SessionPayoffPanel
+              summary={{
+                xpGained: payoff.xpGained,
+                accuracyPercent: 100,
+                dailyXp: payoff.dailyXp,
+                dailyGoal: payoff.dailyGoal,
+                completedQuestTitles: payoff.completedQuestTitles,
+              }}
+              title="Lesson complete"
+              compact
+            />
+            <button
+              onClick={onClose}
+              className="btn-tactile rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-xs font-semibold text-[var(--color-panel)] transition hover:brightness-95"
+            >
+              Continue
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              disabled={!nodeId}
+              onClick={() => {
+                if (nodeId) void onStartDiagnostic(nodeId);
+              }}
+              className="btn-tactile flex items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-xs font-semibold text-[var(--color-panel)] transition hover:brightness-95 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Take quiz
+            </button>
+            <button
+              disabled={!nodeId || isCompleting}
+              onClick={() => void handleCompleteNow()}
+              className="btn-tactile rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:opacity-50"
+            >
+              {isCompleting ? "Completing…" : "Complete now"}
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded-lg px-4 py-2 text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            >
+              Keep studying
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

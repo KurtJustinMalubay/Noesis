@@ -2,7 +2,7 @@ export function PrivacyTermsContent() {
   return (
     <div className="space-y-5 text-sm leading-6 text-[var(--color-ink)]">
       <p className="text-xs text-[var(--color-muted)]">
-        Effective December 10, 2026 Â· Terms version 2026-12-10
+        Effective December 10, 2026 · Terms version 2026-12-10
       </p>
 
       <section aria-labelledby="terms-provider-heading">

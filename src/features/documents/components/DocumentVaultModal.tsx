@@ -190,7 +190,7 @@ export function DocumentVaultModal({
 
   const handlePickFiles = async () => {
     setIsIngesting(true);
-    setIngestStage({ label: "Preparing importâ€¦" });
+    setIngestStage({ label: "Preparing import…" });
     try {
       const selected = await open({
         multiple: true,
@@ -312,7 +312,7 @@ export function DocumentVaultModal({
                 </h2>
                 <p className="mt-0.5 text-[11px] text-slate-500">
                   {displayedPageCount} page
-                  {displayedPageCount === 1 ? "" : "s"} Â· extracted text only Â·
+                  {displayedPageCount === 1 ? "" : "s"} · extracted text only ·
                   read-only
                 </p>
               </div>
@@ -374,7 +374,7 @@ export function DocumentVaultModal({
 
             {isLoadingNote ? (
               <div className="mt-4">
-                <GenerationStatus label="Opening noteâ€¦" />
+                <GenerationStatus label="Opening note…" />
               </div>
             ) : noteError ? (
               <p
@@ -491,7 +491,7 @@ export function DocumentVaultModal({
 
             {isSearching && (
               <GenerationStatus
-                label="Searching your notesâ€¦"
+                label="Searching your notes…"
                 className="mt-2 px-2 py-1.5"
               />
             )}
@@ -506,7 +506,7 @@ export function DocumentVaultModal({
                     <>
                       <p className="text-[10px] font-semibold text-slate-700">
                         {result.file_name}
-                        {result.heading ? ` Â· ${result.heading}` : ""}
+                        {result.heading ? ` · ${result.heading}` : ""}
                       </p>
                       <p className="mt-1 line-clamp-3 text-[10px] leading-4 text-slate-600">
                         {result.content}
@@ -546,12 +546,12 @@ export function DocumentVaultModal({
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#9cb9cb] bg-[#f0f6f9] py-3 text-xs font-semibold text-[#326a8a] transition hover:bg-[#e7f0f4] disabled:opacity-50"
             >
               <FileUp className="h-4 w-4" />
-              {isIngesting ? "Addingâ€¦" : "Add documents"}
+              {isIngesting ? "Adding…" : "Add documents"}
             </button>
 
             {isIngesting && (
               <GenerationStatus
-                label={ingestStage?.label ?? "Preparing importâ€¦"}
+                label={ingestStage?.label ?? "Preparing import…"}
                 detail={ingestStage?.detail}
                 className="mt-2"
               />
@@ -593,7 +593,7 @@ export function DocumentVaultModal({
                         {doc.file_name}
                       </p>
                       <p className="font-mono text-[9px] text-slate-500">
-                        {doc.page_count} page{doc.page_count === 1 ? "" : "s"} Â·
+                        {doc.page_count} page{doc.page_count === 1 ? "" : "s"} ·
                         Open note
                       </p>
                     </button>

@@ -214,7 +214,7 @@ function MermaidPreview({ code, theme }: { code: string; theme: AppTheme }) {
             <p className="mt-1 whitespace-pre-wrap">{error}</p>
           </div>
         ) : (
-          <p className="text-xs text-[var(--color-muted)]">Rendering previewâ€¦</p>
+          <p className="text-xs text-[var(--color-muted)]">Rendering preview…</p>
         )}
       </div>
     </div>
@@ -480,7 +480,7 @@ export function QuizDiagramEditor({
           <div>
             <p className="text-sm font-semibold text-[var(--color-ink)]">
               {isCheckingRuntime
-                ? "Checking Draw.io editorâ€¦"
+                ? "Checking Draw.io editor…"
                 : !drawioEnabled
                   ? "Draw.io plugin is disabled"
                   : runtimeError

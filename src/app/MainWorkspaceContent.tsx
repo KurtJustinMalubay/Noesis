@@ -1,7 +1,9 @@
-import { Suspense, lazy, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { Suspense, lazy, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { CurriculumTreeDagView } from "../features/canvas/components/CurriculumTreeDagView";
 import { DashboardView } from "../features/workspace/components/DashboardView";
 import { DagCanvas } from "../features/canvas/components/DagCanvas";
+import { StudyPathView } from "../features/canvas/components/StudyPathView";
+import { PathMapToggle, type StudyViewMode } from "../features/canvas/components/PathMapToggle";
 import { GuideDagPreview } from "../features/guide/components/GuideDagPreview";
 import StudyCalendarView from "../features/calendar/components/StudyCalendarView";
 import { FloatingProgressHeader } from "../shared/layout/FloatingProgressHeader";
@@ -68,6 +70,7 @@ export interface MainWorkspaceContentProps {
   lessonNode: GraphNode | null;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  dueNodeIds?: ReadonlySet<string>;
   selectedNodeId: string | null;
   quizNodeIds: Set<string>;
   canUndo: boolean;
@@ -99,6 +102,7 @@ export interface MainWorkspaceContentProps {
 
   // Lesson/tutor panel state
   isExcalidrawLessonOpen: boolean;
+  isModalOpen?: boolean;
   isTutorOpen: boolean;
   tutorPanelReady: boolean;
   hasOpenedTutor: boolean;
@@ -162,6 +166,7 @@ export interface MainWorkspaceContentProps {
   onGenerateMorePage: (nodeId: string) => void;
   onImportLessonPdf: (nodeId: string, filePath: string) => Promise<void>;
   onRegenerateLesson: (nodeId: string) => void;
+  onRegeneratePage: (nodeId: string, pageIndex: number) => void;
   onGenerateFlashcards: (nodeId: string) => void;
   onRequestCompletion: (nodeId: string) => void;
   onStartDiagnostic: (nodeId: string) => void | Promise<void>;
@@ -178,10 +183,31 @@ export interface MainWorkspaceContentProps {
 }
 
 export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
+  const [studyViewMode, setStudyViewMode] = useState<StudyViewMode>(() => {
+    if (typeof window === "undefined") return "path";
+    try {
+      const saved = window.localStorage.getItem("noesis.studyViewMode");
+      if (saved === "path" || saved === "map") return saved;
+    } catch {
+      // ignore storage read errors
+    }
+    return window.matchMedia("(max-width: 767px)").matches ? "path" : "path";
+  });
+  const handleStudyViewModeChange = (mode: StudyViewMode) => {
+    setStudyViewMode(mode);
+    try {
+      window.localStorage.setItem("noesis.studyViewMode", mode);
+    } catch {
+      // ignore storage write errors
+    }
+  };
+  const [pathPreviewNodeId, setPathPreviewNodeId] = useState<string | null>(null);
+
   const {
     mainView,
     isFullscreen,
     isGuideOpen,
+    isModalOpen = false,
     activeWorkspaces,
     archivedWorkspaces,
     workspaceProgress,
@@ -203,6 +229,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
     lessonNode,
     nodes,
     edges,
+    dueNodeIds,
     selectedNodeId,
     quizNodeIds,
     canUndo,
@@ -283,6 +310,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
     onGenerateMorePage,
     onImportLessonPdf,
     onRegenerateLesson,
+    onRegeneratePage,
     onGenerateFlashcards,
     onRequestCompletion,
     onStartDiagnostic,
@@ -507,20 +535,70 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
             <div
               key={activeWorkspace.id}
               data-guide="canvas"
-              className="view-crossfade relative min-w-0 flex-1"
+              className="view-crossfade relative flex min-w-0 flex-1 flex-col"
             >
-              <FloatingProgressHeader
-                title={activeWorkspace.title}
-                masteredCount={activeWorkspaceMasteredCount}
-                totalCount={nodes.length}
-                label="Study space"
-              />
+              {/* Mobile in-flow sub-header (prevents floating pills from overlapping Trail progress) */}
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-canvas)] px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                    {activeWorkspace.title}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
+                    {activeWorkspaceMasteredCount}/{nodes.length}
+                  </span>
+                </div>
+                {!isLessonPanelOpen && (
+                  <PathMapToggle mode={studyViewMode} onChange={handleStudyViewModeChange} />
+                )}
+              </div>
+
+              {/* Desktop floating pills */}
+              <div className="hidden shell:block">
+                <FloatingProgressHeader
+                  title={activeWorkspace.title}
+                  masteredCount={activeWorkspaceMasteredCount}
+                  totalCount={nodes.length}
+                  label="Study space"
+                />
+                {!isLessonPanelOpen && (
+                  <div className="absolute right-4 top-4 z-20">
+                    <PathMapToggle mode={studyViewMode} onChange={handleStudyViewModeChange} />
+                  </div>
+                )}
+              </div>
+
               {isGuideOpen && nodes.length === 0 ? (
                 <GuideDagPreview
                   showDots={showCanvasDots}
                   edgeRouting={edgeRouting}
                   nodeDensity={nodeDensity}
                 />
+              ) : studyViewMode === "path" ? (
+                <div
+                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-24 pt-4 shell:pt-16 sm:px-4 lg:pb-8"
+                  style={{
+                    maskImage:
+                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
+                    WebkitMaskImage:
+                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
+                  }}
+                >
+                  <StudyPathView
+                    nodes={nodes}
+                    edges={edges}
+                    dueNodeIds={dueNodeIds}
+                    selectedNodeId={pathPreviewNodeId ?? selectedNodeId}
+                    onSelectNode={(id) => setPathPreviewNodeId(id)}
+                    onStartNode={(id) => {
+                      setPathPreviewNodeId(id);
+                      if (dueNodeIds?.has(id) && flashcardsEnabled) {
+                        void onOpenReview();
+                        return;
+                      }
+                      void onSelectNode(id);
+                    }}
+                  />
+                </div>
               ) : (
                 <DagCanvas
                   isActive={mainView === "graph"}
@@ -562,6 +640,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
         mainView={mainView}
         theme={theme}
         isExcalidrawLessonOpen={isExcalidrawLessonOpen}
+        isModalOpen={isModalOpen}
         isTutorOpen={isTutorOpen}
         tutorPanelReady={tutorPanelReady}
         hasOpenedTutor={hasOpenedTutor}
@@ -592,6 +671,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
         onGenerateMorePage={onGenerateMorePage}
         onImportLessonPdf={onImportLessonPdf}
         onRegenerateLesson={onRegenerateLesson}
+        onRegeneratePage={onRegeneratePage}
         onGenerateFlashcards={onGenerateFlashcards}
         onRequestCompletion={onRequestCompletion}
         onStartDiagnostic={onStartDiagnostic}

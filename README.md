@@ -1,16 +1,52 @@
-﻿# Noesis v2.0.2
+﻿# Noesis v2.1.0
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
 and reviewing with spaced repetition. Study space data, documents, and their
 full-text search index are stored locally in SQLite with FTS5.
 
+## What's new in v2.1.0
+
+- **Today (Home) redesign:** a dominant next-quest card with session-length
+  presets (`Quick 5`, `Focus 15`, `Deep 30`) and a tactile `START (+20 XP)`
+  action, plus a compact momentum strip (streak, total XP, daily XP goal,
+  weekly dots), a due-review repair card, and three daily quests. Detailed
+  stats and history are collapsed under **Progress overview** to reduce
+  first-run clutter.
+- **Guided Study Path:** Study view now opens on a readable vertical path with
+  clear node states (Ready, Mastered, Needs review, Locked, Checkpoint),
+  section headers with progress, auto-scroll to the recommended node, and a
+  **Path / Map** toggle that preserves the full interactive DAG. The selected
+  mode is remembered per device.
+- **Mobile navigation:** a four-tab bottom bar (`Home`, `Study`, `Learn`,
+  `Review`) keeps the daily loop one tap away; the sidebar remains the home for
+  secondary tools. A compact momentum chip appears in the mobile header and
+  sidebar.
+- **Gamification engine:** persistent XP, levels, streaks with automatic
+  streak-freeze forgiveness, daily XP goals, daily quests, and an event ledger
+  (`xp_events`) with reference-based duplicate protection. XP is only awarded
+  for real study activity, never for navigation or settings changes.
+- **Focus-session feedback:** quiz and lesson actions award XP with combo
+  bonuses, missed objective questions are re-queued in the current session
+  (no hearts or lockouts), and a compact payoff panel summarizes XP, accuracy,
+  daily-goal progress, and completed quests. Sound cues and haptics respect
+  the in-app toggles and reduced-motion preferences.
+- **Browser dev preview:** running `npm run dev` in a plain browser (outside
+  Tauri) now loads a small sample dataset so the UI can be explored without
+  SQLite or the Tauri runtime. Real local data and all device features still
+  require `npm run tauri dev` or the packaged app; the preview is disabled in
+  production builds.
+- **Polish and fixes:** corrected UTF-8 mojibake in UI strings, tactile
+  press-button styling across primary actions, safer mobile spacing around
+  toasts and headers, and lesson-page hydration/legacy-page reconstruction
+  improvements.
+
 ## Features
 
 - **Dual-mode prerequisite DAG:** Auto-Layout organizes concepts into
   prerequisite layers; Free Place lets you arrange nodes and author concepts
   and dependency edges on an open canvas.
-- **Study space tools:** Enable built-in tools in **Settings â†’ Plugins**. The
+- **Study space tools:** Enable built-in tools in **Settings → Plugins**. The
   first tool is Excalidraw, with locally saved boards scoped to a study space or
   an individual concept. Open a concept's existing board or create an editable
   board from its lesson diagram, with fullscreen drawing that retains app
@@ -44,7 +80,7 @@ full-text search index are stored locally in SQLite with FTS5.
 ## Data, credentials, and backups
 
 The app presents a versioned Terms of Service and Privacy Notice for acceptance
-on first launch; it remains available in **Settings â†’ Terms & Privacy**.
+on first launch; it remains available in **Settings → Terms & Privacy**.
 Acceptance is device-specific and is not included in portable backups. Review
 the publisher and contact details and obtain jurisdiction-specific legal review
 before public distribution.
@@ -56,7 +92,7 @@ values. If the secure store is unavailable, the old values are kept and AI
 requests using them are blocked until they can be saved securely. Secure AI
 credential storage is currently supported on Windows and Android.
 
-Use **Settings â†’ Vault & Data â†’ Create backup** to export study data and local
+Use **Settings → Vault & Data → Create backup** to export study data and local
 preferences. The archive includes the SQLite database (including extracted
 vault text, search data, boards, quizzes, and study progress) and selected
 app-local settings. It excludes AI credentials and device-specific Terms &
@@ -103,7 +139,13 @@ The Rust build cache is retained between Tauri dev runs, so Cargo can reuse
 compiled dependencies and rebuild only what changed. To remove the cache
 manually, run `npm run tauri clean`; the next Rust build will take longer.
 
-In the app, open **Settings â†’ AI & Speed** to configure Gemini or a local
+For a UI-only preview in a regular browser, run `npm run dev` and open the
+printed local URL. Browser mode uses an in-memory sample dataset and disables
+SQLite/Tauri-only features (credentials, file system, native windows); it is
+intended for interface work, not real study data. Production builds never
+enable the sample dataset.
+
+In the app, open **Settings → AI & Speed** to configure Gemini or a local
 OpenAI-compatible endpoint. Local model discovery can populate the model
 selector from the configured server.
 

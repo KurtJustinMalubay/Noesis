@@ -50,7 +50,7 @@ export function AppGlobalOverlays({
       <AnimatedPresence
         present={Boolean(toastMessage)}
         motion="toast"
-        className="app-toast pointer-events-none fixed bottom-5 right-5 z-[var(--z-toast)]"
+        className="app-toast pointer-events-none fixed bottom-[5.25rem] right-5 z-[var(--z-toast)] shell:bottom-16"
         exitDuration={170}
       >
         {toastMessage ? (

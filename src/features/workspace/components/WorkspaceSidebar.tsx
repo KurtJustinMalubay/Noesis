@@ -37,6 +37,7 @@ import type { CurriculumTree, GraphNode, Workspace } from "../../../types/domain
 import noesisLogo from "../../../assets/noesis-plain.png";
 import { useDebouncedValue } from "../../../hooks/useDebouncedValue";
 import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
+import { SidebarMomentumCard } from "../../../shared/layout/MomentumStrip";
 import type {
   WorkspaceDeletionSummary,
   WorkspaceProgressSummary,
@@ -770,7 +771,7 @@ export function WorkspaceSidebar({
               }
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
-              className={`sidebar-mobile-slim-hide absolute right-[4.75rem] top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
+              className={`absolute right-[4.75rem] top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
                 collapsed
                   ? "pointer-events-none translate-x-2 opacity-0"
                   : "translate-x-0 opacity-100"
@@ -790,7 +791,7 @@ export function WorkspaceSidebar({
               aria-pressed={isSearchOpen}
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
-              className={`sidebar-mobile-slim-hide absolute right-11 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
+              className={`absolute right-11 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
                 collapsed
                   ? "pointer-events-none translate-x-2 opacity-0"
                   : "translate-x-0 opacity-100"
@@ -853,7 +854,7 @@ export function WorkspaceSidebar({
               <SidebarAction
                 collapsed={collapsed}
                 icon={LayoutDashboard}
-                label="Dashboard"
+                label="Home"
                 guide="dashboard-tab"
                 active={currentView === "dashboard"}
                 ariaPressed={currentView === "dashboard"}
@@ -897,6 +898,14 @@ export function WorkspaceSidebar({
                   active={currentView === "excalidraw"}
                   ariaPressed={currentView === "excalidraw"}
                   onClick={() => onNavigate("excalidraw")}
+                />
+              )}
+              {flashcardsEnabled && (
+                <SidebarAction
+                  collapsed={collapsed}
+                  icon={RotateCcw}
+                  label="Review"
+                  onClick={onReview}
                 />
               )}
             </nav>
@@ -1524,7 +1533,7 @@ export function WorkspaceSidebar({
                         title={workspace.title}
                         subtitle={
                           isLoading
-                            ? "Opening study spaceâ€¦"
+                            ? "Opening study space…"
                             : workspace.root_domain
                         }
                         active={active}
@@ -1591,6 +1600,11 @@ export function WorkspaceSidebar({
         </div>
         </>
       )}
+
+      <SidebarMomentumCard
+        collapsed={collapsed}
+        onNavigateHome={() => onNavigate("dashboard")}
+      />
 
       <div
         role="group"

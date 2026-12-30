@@ -324,7 +324,7 @@ export function UnifiedArchiveModal({
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search archiveâ€¦"
+              placeholder="Search archive…"
               aria-label="Search archive"
               className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
             />
@@ -345,7 +345,7 @@ export function UnifiedArchiveModal({
           {loadingConcepts && totalCount === 0 ? (
             <div className="flex h-40 items-center justify-center text-xs text-[var(--color-muted)]">
               <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-              Loading archiveâ€¦
+              Loading archive…
             </div>
           ) : visibleCount === 0 ? (
             <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-6 text-center">
@@ -384,7 +384,7 @@ export function UnifiedArchiveModal({
                               {workspace.title}
                             </p>
                             <p className="truncate text-[11px] text-[var(--color-muted)]">
-                              {workspace.root_domain} Â·{" "}
+                              {workspace.root_domain} ·{" "}
                               {formatArchivedDate(workspace.archived_at)}
                             </p>
                           </div>
@@ -506,7 +506,7 @@ export function UnifiedArchiveModal({
                               {item.node.title}
                             </p>
                             <p className="truncate text-[11px] text-[var(--color-muted)]">
-                              {item.workspaceTitle} Â·{" "}
+                              {item.workspaceTitle} ·{" "}
                               {formatArchivedDate(item.node.archived_at)}
                             </p>
                           </div>

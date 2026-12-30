@@ -221,8 +221,8 @@ export function ConfirmDeleteModal({
             )}
             {isDeleting
               ? mode === "archive"
-                ? "Archivingâ€¦"
-                : "Deletingâ€¦"
+                ? "Archiving…"
+                : "Deleting…"
               : deleteLabel}
           </button>
         </div>

@@ -1,7 +1,7 @@
 import type Database from "@tauri-apps/plugin-sql";
 import { splitMarkdownIntoHeadingSections } from "../utils/markdownSections.ts";
 
-export const CURRENT_SCHEMA_VERSION = 19;
+export const CURRENT_SCHEMA_VERSION = 20;
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.execute("PRAGMA journal_mode = WAL;");
@@ -559,6 +559,54 @@ export async function runMigrations(db: Database): Promise<void> {
         WHERE id = OLD.tree_id;
       END;
     `);
+
+    // v20: gamification (XP, streaks, daily quests)
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS user_progress (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        xp INTEGER NOT NULL DEFAULT 0,
+        level INTEGER NOT NULL DEFAULT 1,
+        streak_count INTEGER NOT NULL DEFAULT 0,
+        streak_freezes INTEGER NOT NULL DEFAULT 1,
+        daily_xp INTEGER NOT NULL DEFAULT 0,
+        daily_goal INTEGER NOT NULL DEFAULT 50,
+        last_active_date TEXT
+      );
+    `);
+    await db.execute(
+      `INSERT OR IGNORE INTO user_progress (id, xp, level, streak_count, streak_freezes, daily_xp, daily_goal, last_active_date)
+       VALUES (1, 0, 1, 0, 1, 0, 50, NULL);`
+    );
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS daily_quests (
+        id TEXT PRIMARY KEY,
+        date TEXT NOT NULL,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0,
+        target INTEGER NOT NULL DEFAULT 1,
+        reward_xp INTEGER NOT NULL DEFAULT 15,
+        completed INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_daily_quests_date ON daily_quests(date);"
+    );
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS xp_events (
+        id TEXT PRIMARY KEY,
+        event_type TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        reference_id TEXT,
+        created_at TEXT NOT NULL
+      );
+    `);
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_xp_events_created_at ON xp_events(created_at);"
+    );
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_xp_events_ref ON xp_events(event_type, reference_id);"
+    );
 
     await db.execute(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
   } catch (err) {

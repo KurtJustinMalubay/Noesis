@@ -26,6 +26,7 @@ export interface LessonTutorPanelsProps {
   mainView: MainView;
   theme: AppTheme;
   isExcalidrawLessonOpen: boolean;
+  isModalOpen?: boolean;
   isTutorOpen: boolean;
   tutorPanelReady: boolean;
   hasOpenedTutor: boolean;
@@ -58,6 +59,7 @@ export interface LessonTutorPanelsProps {
   onGenerateMorePage: (nodeId: string) => void;
   onImportLessonPdf: (nodeId: string, filePath: string) => Promise<void>;
   onRegenerateLesson: (nodeId: string) => void;
+  onRegeneratePage: (nodeId: string, pageIndex: number) => void;
   onGenerateFlashcards: (nodeId: string) => void;
   onRequestCompletion: (nodeId: string) => void;
   onStartDiagnostic: (nodeId: string) => void | Promise<void>;
@@ -80,6 +82,7 @@ export function LessonTutorPanels({
   mainView,
   theme,
   isExcalidrawLessonOpen,
+  isModalOpen = false,
   isTutorOpen,
   tutorPanelReady,
   hasOpenedTutor,
@@ -108,6 +111,7 @@ export function LessonTutorPanels({
   onGenerateMorePage,
   onImportLessonPdf,
   onRegenerateLesson,
+  onRegeneratePage,
   onGenerateFlashcards,
   onRequestCompletion,
   onStartDiagnostic,
@@ -163,6 +167,7 @@ export function LessonTutorPanels({
               onGenerateMorePage={() => onGenerateMorePage(lessonNode.id)}
               onImportLessonPdf={(filePath) => onImportLessonPdf(lessonNode.id, filePath)}
               onRegenerateLesson={() => onRegenerateLesson(lessonNode.id)}
+              onRegeneratePage={(pageIndex) => onRegeneratePage(lessonNode.id, pageIndex)}
               onGenerateFlashcards={() => onGenerateFlashcards(lessonNode.id)}
               onRequestCompletion={(id) => {
                 if (selectedNode?.id === id) {
@@ -238,7 +243,7 @@ export function LessonTutorPanels({
         )}
       </div>
 
-      {!isTutorOpen && !isLessonPanelOpen && (
+      {!isTutorOpen && !isLessonPanelOpen && !isModalOpen && (
         <button
           type="button"
           data-guide="tutor"
@@ -248,8 +253,12 @@ export function LessonTutorPanels({
           data-canvas-view={
             mainView === "graph" || mainView === "curriculum" ? "true" : undefined
           }
-          className={`group/tutor absolute right-0 z-30 inline-flex h-11 translate-x-0.5 items-center gap-0 rounded-l-full rounded-r-none border border-r-0 border-white/15 bg-[var(--color-accent-button)] pl-2.5 pr-2 text-xs font-semibold text-white shadow-[-4px_6px_18px_rgba(27,39,47,0.18)] hover:translate-x-0 hover:gap-2 hover:pl-3.5 hover:pr-4 hover:brightness-105 focus-visible:translate-x-0 focus-visible:gap-2 focus-visible:pl-3.5 focus-visible:pr-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] motion-safe:transition-[transform,padding,gap,filter,box-shadow] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transform-none motion-reduce:transition-none ${
-            mainView === "excalidraw" ? "bottom-20" : "bottom-5"
+          className={`group/tutor absolute right-0 z-30 inline-flex min-h-11 min-w-11 translate-x-0.5 items-center justify-center gap-0 rounded-l-full rounded-r-none border border-r-0 border-white/15 bg-[var(--color-accent-button)] pl-3 pr-2.5 text-xs font-semibold text-white shadow-[-4px_6px_18px_rgba(27,39,47,0.18)] hover:translate-x-0 hover:gap-2 hover:pl-3.5 hover:pr-4 hover:brightness-105 focus-visible:translate-x-0 focus-visible:gap-2 focus-visible:pl-3.5 focus-visible:pr-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] motion-safe:transition-[transform,padding,gap,filter,box-shadow] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transform-none motion-reduce:transition-none ${
+            mainView === "excalidraw"
+              ? "bottom-24 shell:bottom-20"
+              : mainView === "graph" || mainView === "curriculum"
+                ? "bottom-[8.5rem] shell:bottom-5"
+                : "bottom-[5.25rem] shell:bottom-5"
           }`}
           style={{ marginBottom: "max(0rem, env(safe-area-inset-bottom))" }}
         >

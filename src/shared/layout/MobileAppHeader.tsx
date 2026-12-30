@@ -1,6 +1,7 @@
 import { Menu } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { SHELL_BREAKPOINT } from "../../utils/platform";
+import { MobileMomentumChip } from "./MomentumStrip";
 
 interface MobileAppHeaderProps {
   title: string;
@@ -79,7 +80,9 @@ export function MobileAppHeader({
           )}
         </div>
 
-        <div className="mobile-app-header-right" style={{ width: 48, height: 48, flexShrink: 0 }} aria-hidden="true" />
+        <div className="mobile-app-header-right" style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
+          <MobileMomentumChip />
+        </div>
       </div>
     </header>
   );

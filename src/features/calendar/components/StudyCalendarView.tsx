@@ -957,7 +957,7 @@ export default function StudyCalendarView({
                           {exam.title}
                         </span>
                         <span className="mt-0.5 block text-[10px] text-[var(--color-muted)]">
-                          {exam.workspaceTitle ?? "General"} Â·{" "}
+                          {exam.workspaceTitle ?? "General"} ·{" "}
                           {parseLocalIsoDate(exam.dueDate).toLocaleDateString(
                             undefined,
                             { month: "short", day: "numeric" }
@@ -1008,7 +1008,7 @@ export default function StudyCalendarView({
                                 }
                               >
                                 {pacingExamId === exam.id
-                                  ? "Creatingâ€¦"
+                                  ? "Creating…"
                                   : "Create study plan"}
                               </button>
                             );
@@ -1240,7 +1240,7 @@ export default function StudyCalendarView({
                                 </span>
                                 {event.eventType === "exam" && (
                                   <span className="text-[9px] font-semibold text-[var(--color-accent)]">
-                                    Â· {examCountdown(event.dueDate, today)}
+                                    · {examCountdown(event.dueDate, today)}
                                   </span>
                                 )}
                               </div>
@@ -1347,7 +1347,7 @@ export default function StudyCalendarView({
                     value={formTitle}
                     onChange={(event) => setFormTitle(event.target.value)}
                     maxLength={160}
-                    placeholder="Add a task, study block, or deadlineâ€¦"
+                    placeholder="Add a task, study block, or deadline…"
                     aria-label="Quick-add event title"
                     className="h-7 min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
                   />
@@ -1388,7 +1388,7 @@ export default function StudyCalendarView({
                       }
                       className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
                     >
-                      Type Â· {EVENT_LABELS[formType]}
+                      Type · {EVENT_LABELS[formType]}
                       <ChevronDown size={11} />
                     </button>
                     {quickPopover === "type" && (
@@ -1580,7 +1580,7 @@ export default function StudyCalendarView({
                               }}
                               className="w-full truncate rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
                             >
-                              {option.workspaceTitle} Â· {option.title}
+                              {option.workspaceTitle} · {option.title}
                             </button>
                           ))}
                       </div>
@@ -1771,7 +1771,7 @@ export default function StudyCalendarView({
                     )
                     .map((option) => (
                       <option key={option.id} value={option.id}>
-                        {option.workspaceTitle} Â· {option.title}
+                        {option.workspaceTitle} · {option.title}
                       </option>
                     ))}
                 </select>

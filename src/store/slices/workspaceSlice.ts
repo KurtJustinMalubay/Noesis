@@ -78,6 +78,8 @@ export const createWorkspaceSlice = (
   },
 
   refreshWorkspaces: async () => {
+    const { isBrowserDevPreview } = await import("../../db/client");
+    if (isBrowserDevPreview()) return;
     set({ workspaces: await listWorkspaces() });
   },
 
@@ -90,6 +92,25 @@ export const createWorkspaceSlice = (
     }
     const requestGeneration = ++workspaceSelectionGeneration;
     if (get().activeWorkspaceId === workspaceId) return;
+    const { isBrowserDevPreview } = await import("../../db/client");
+    if (isBrowserDevPreview()) {
+      const { getPreviewGraphForWorkspace } = await import("../../db/previewData");
+      const { nodes, edges } = getPreviewGraphForWorkspace(workspaceId);
+      set({
+        activeWorkspaceId: workspaceId,
+        nodes,
+        nodeIndex: new Map(nodes.map((node, index) => [node.id, index])),
+        edges,
+        dueCards: [],
+        documents: [],
+        selectedNodeId: null,
+        undoStack: [],
+        redoStack: [],
+        quizNodeIds: new Set(),
+        checkedQuizNodeIds: new Set(),
+      });
+      return;
+    }
     const [
       { nodes, edges },
       dueCards,

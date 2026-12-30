@@ -294,7 +294,7 @@ export function QuickSetupModal({
       <header className="quick-setup-header flex shrink-0 items-center justify-between gap-4 border-b border-[var(--color-border)] px-5 py-4 sm:px-7">
         <div className="min-w-0">
           <p className="text-[10px] font-semibold text-[var(--color-accent)]">
-            Noesis Â· First-time setup
+            Noesis · First-time setup
           </p>
           <h2
             ref={titleRef}
@@ -717,7 +717,7 @@ export function QuickSetupModal({
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-95 disabled:opacity-50"
           >
             {isSaving
-              ? "Savingâ€¦"
+              ? "Saving…"
               : step === 0
                 ? "Continue"
                 : "Save and continue"}
@@ -729,7 +729,7 @@ export function QuickSetupModal({
             disabled={isSaving}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-95 disabled:opacity-50"
           >
-            {isSaving ? "Finishingâ€¦" : "Finish setup"}
+            {isSaving ? "Finishing…" : "Finish setup"}
             <Check className="h-4 w-4" aria-hidden="true" />
           </button>
         )}

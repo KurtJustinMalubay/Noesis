@@ -48,6 +48,8 @@ import { computeSugiyamaLayout } from "../../../engine/sugiyamaLayout";
 import { validateAndLayerDag } from "../../../engine/dagTopology";
 import type { UserPreferences } from "../../../ai/keyStore";
 import { DagCanvas } from "./DagCanvas";
+import { StudyPathView } from "./StudyPathView";
+import { PathMapToggle, type StudyViewMode } from "./PathMapToggle";
 import { FloatingProgressHeader } from "../../../shared/layout/FloatingProgressHeader";
 import { GenerationStatus } from "../../../shared/ui/GenerationStatus";
 import { summarizeCurriculumProgress } from "../../../utils/curriculumProgress";
@@ -154,6 +156,23 @@ export function CurriculumTreeDagView({
   const [nodes, setNodes] = useState<CurriculumTreeNode[]>([]);
   const [edges, setEdges] = useState<CurriculumTreeEdge[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [learnViewMode, setLearnViewMode] = useState<StudyViewMode>(() => {
+    try {
+      const saved = window.localStorage.getItem("noesis.learnViewMode");
+      if (saved === "path" || saved === "map") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "path";
+  });
+  const handleLearnViewModeChange = (mode: StudyViewMode) => {
+    setLearnViewMode(mode);
+    try {
+      window.localStorage.setItem("noesis.learnViewMode", mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationPhase, setGenerationPhase] = useState<string | null>(null);
@@ -369,7 +388,7 @@ export function CurriculumTreeDagView({
     if (isGenerating) return;
     setIsGenerating(true);
     setError(null);
-    setGenerationPhase("Mapping out conceptsâ€¦");
+    setGenerationPhase("Mapping out concepts…");
     try {
       const draft = await generateCurriculumTreeDraft(
         treePrompt,
@@ -652,7 +671,7 @@ export function CurriculumTreeDagView({
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-[var(--color-muted)]">
         <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-        Loading curriculum mapsâ€¦
+        Loading curriculum maps…
       </div>
     );
   }
@@ -710,7 +729,7 @@ export function CurriculumTreeDagView({
               </div>
               {isGenerating && (
                 <GenerationStatus
-                  label={generationPhase ?? "Generatingâ€¦"}
+                  label={generationPhase ?? "Generating…"}
                   className="mt-4"
                 />
               )}
@@ -733,7 +752,7 @@ export function CurriculumTreeDagView({
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  {isGenerating ? "Generatingâ€¦" : "Generate map"}
+                  {isGenerating ? "Generating…" : "Generate map"}
                 </button>
               </div>
             </form>
@@ -754,13 +773,72 @@ export function CurriculumTreeDagView({
               </button>
             </div>
           ) : (
-            <div className="relative min-h-0 flex-1 overflow-hidden">
-              <FloatingProgressHeader
-                title={selectedTree.title}
-                masteredCount={mapProgress.masteredCount}
-                totalCount={mapProgress.nodeCount}
-                label="Curriculum"
-              />
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-canvas)] px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                    {selectedTree.title}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
+                    {mapProgress.masteredCount}/{mapProgress.nodeCount}
+                  </span>
+                </div>
+                <PathMapToggle mode={learnViewMode} onChange={handleLearnViewModeChange} />
+              </div>
+              <div className="hidden shell:block">
+                <FloatingProgressHeader
+                  title={selectedTree.title}
+                  masteredCount={mapProgress.masteredCount}
+                  totalCount={mapProgress.nodeCount}
+                  label="Curriculum"
+                />
+                <div className="absolute right-4 top-4 z-20">
+                  <PathMapToggle mode={learnViewMode} onChange={handleLearnViewModeChange} />
+                </div>
+              </div>
+              {learnViewMode === "path" ? (
+                <div
+                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-24 pt-4 shell:pt-16 sm:px-4 lg:pb-8"
+                  style={{
+                    maskImage:
+                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
+                    WebkitMaskImage:
+                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
+                  }}
+                >
+                  <StudyPathView
+                    nodes={graphNodes}
+                    edges={graphEdges}
+                    sectionLabels={sectionLabels}
+                    selectedNodeId={selectedNodeId}
+                    entityLabel="subjects"
+                    ctaLabel="Open"
+                    onSelectNode={(id) => setSelectedNodeId(id)}
+                    onStartNode={(id) => {
+                      const curriculumNode = nodes.find((item) => item.id === id);
+                      if (!curriculumNode) return;
+                      if (curriculumNode.workspace_id) {
+                        const activeWs = workspaces.find(
+                          (item) => item.id === curriculumNode.workspace_id
+                        );
+                        if (activeWs) {
+                          void onSelectWorkspace(activeWs.id);
+                          return;
+                        }
+                      }
+                      const archivedWs = findArchivedWorkspaceMatch(
+                        curriculumNode,
+                        archivedWorkspaces
+                      );
+                      if (archivedWs) {
+                        void onRestoreWorkspace(archivedWs.id);
+                        return;
+                      }
+                      onCreateWorkspaceForNode(curriculumNode);
+                    }}
+                  />
+                </div>
+              ) : (
               <DagCanvas
                     isActive={isActive}
                     nodeKind="subject"
@@ -892,7 +970,7 @@ export function CurriculumTreeDagView({
                                 >
                                   <RotateCcw className="h-3 w-3" />
                                   {restoringWorkspaceId === archivedWorkspace.id
-                                    ? "Restoringâ€¦"
+                                    ? "Restoring…"
                                     : "Restore"}
                                 </button>
                                 <button
@@ -939,7 +1017,7 @@ export function CurriculumTreeDagView({
                                     className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 text-[10px] text-[var(--color-ink)] outline-none focus:border-[var(--color-border-strong)]"
                                   >
                                     <option value="">
-                                      Link existing study spaceâ€¦
+                                      Link existing study space…
                                     </option>
                                     {linkableWorkspaces.map((workspace) => (
                                       <option
@@ -988,6 +1066,7 @@ export function CurriculumTreeDagView({
                     onUndo={undo}
                     onRedo={redo}
               />
+              )}
 
             </div>
           )}

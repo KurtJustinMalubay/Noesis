@@ -7,6 +7,8 @@ import { computeMasteryCascade } from "../../engine/masteryCascade";
 import { scheduleNextReview, type ReviewGrade } from "../../engine/sm2Scheduler";
 import { getReviewsCompletedToday, recordCompletedReview } from "../../ai/keyStore";
 import { areFlashcardsEnabled } from "../storeHelpers";
+import { recordRepairOrReview } from "../../db/repositories/gamificationRepo";
+import { emitGamificationUpdate } from "../../hooks/useGamification";
 import type { GetState, NoesisState, SetState } from "../storeTypes";
 
 type FlashcardSlice = Pick<
@@ -196,6 +198,11 @@ export const createFlashcardSlice = (set: SetState, get: GetState): FlashcardSli
     await updateFlashcardSchedule(updated);
 
     const completedToday = recordCompletedReview();
+    void recordRepairOrReview(1)
+      .then(() => emitGamificationUpdate())
+      .catch((error) => {
+        console.warn("Gamification quest update (flashcard review) failed:", error);
+      });
     const wsId = get().activeWorkspaceId;
     if (!wsId) {
       set({ dueCards: get().dueCards.filter((c) => c.id !== card.id) });

@@ -168,7 +168,7 @@ export function NewWorkspaceModal({
         </div>
         {isGenerating && (
           <GenerationStatus
-            label={progress?.phase ?? "Creating study spaceâ€¦"}
+            label={progress?.phase ?? "Creating study space…"}
             detail={
               progress?.nodeTitles.length ? (
                 <div className="flex flex-wrap gap-1.5">
@@ -244,7 +244,7 @@ export function NewWorkspaceModal({
                 >
                   <FileUp className="h-4 w-4" />
                   {isImporting
-                    ? "Adding documentâ€¦"
+                    ? "Adding document…"
                     : "Add documents"}
                 </button>
                 {sourceDocument && (
@@ -289,7 +289,7 @@ export function NewWorkspaceModal({
             className="flex items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 py-2 text-xs font-semibold text-white transition hover:brightness-95 disabled:opacity-50"
           >
             {isGenerating
-              ? "Generating study spaceâ€¦"
+              ? "Generating study space…"
               : creationMode === "manual"
                 ? "Create study space"
                 : "Generate study space"}
