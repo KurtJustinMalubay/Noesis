@@ -130,7 +130,7 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
   const label = isInstalling
     ? contentLength
       ? `Updating ${Math.min(100, Math.round((downloadedBytes / contentLength) * 100))}%`
-      : "Updatingâ€¦"
+      : "Updating…"
     : update
       ? `Install Noesis ${update.version}`
       : "Check for updates";

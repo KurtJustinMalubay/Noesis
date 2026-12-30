@@ -182,7 +182,7 @@ export function QuizDiagramDrawioEditor({
           aria-live="polite"
           className="pointer-events-none absolute inset-0 grid place-items-center bg-[var(--color-panel)]/80 text-xs font-medium text-[var(--color-muted)]"
         >
-          Loading Draw.io editorâ€¦
+          Loading Draw.io editor…
         </div>
       )}
       {editorError && (

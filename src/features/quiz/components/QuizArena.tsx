@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -59,6 +60,18 @@ import { usePluginStore } from "../../../plugins/pluginStore";
 import { useDrawioRuntimeStore } from "../../../plugins/drawioRuntimeStore";
 import { RichContent } from "../../../shared/ui/RichContent";
 import { GenerationStatus } from "../../../shared/ui/GenerationStatus";
+import {
+  awardXp,
+  getGamificationSnapshot,
+  recordComboAchieved,
+  recordRepairOrReview,
+  recordSessionComplete,
+} from "../../../db/repositories/gamificationRepo";
+import { emitGamificationUpdate } from "../../../hooks/useGamification";
+import { COMBO_THRESHOLD } from "../../../lib/gamification";
+import { playCompleteCue, playCorrectCue, playMissCue } from "../../../lib/sound";
+import { hapticError, hapticSuccess } from "../../../lib/haptics";
+import { SessionPayoffPanel } from "./SessionPayoffPanel";
 
 const CodeEditor = lazy(() =>
   import("../../../shared/ui/CodeEditor").then((module) => ({ default: module.CodeEditor }))
@@ -128,6 +141,11 @@ interface QuizArenaProps {
     languages: Record<string, QuizLanguage>
   ) => Promise<{ score: number; passed: boolean; results: QuizGradingResult[] }>;
   onToast: (message: string) => void;
+  onAskTutorWhy?: (payload: {
+    nodeId: string | null;
+    question: QuizQuestion;
+    userAnswer: QuizAnswer | undefined;
+  }) => void;
 }
 
 function isAnswered(question: QuizQuestion, answer: QuizAnswer | undefined) {
@@ -243,6 +261,7 @@ export function QuizArena({
   onResetAttempt,
   onSubmit,
   onToast,
+  onAskTutorWhy,
 }: QuizArenaProps) {
   const isDrawioEnabled = usePluginStore((state) =>
     state.enabledPluginIds.includes(DRAWIO_PLUGIN_ID)
@@ -291,6 +310,28 @@ export function QuizArena({
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const stopDictationRef = useRef<(() => void) | null>(null);
   const dirtyRef = useRef(false);
+
+  // Gamification (local session state; repo guards duplicate XP by referenceId).
+  const [sessionXpGained, setSessionXpGained] = useState(0);
+  const [comboCount, setComboCount] = useState(0);
+  const [completedQuestTitles, setCompletedQuestTitles] = useState<string[]>([]);
+  const [payoffSnapshot, setPayoffSnapshot] = useState<{
+    dailyXp: number;
+    dailyGoal: number;
+  } | null>(null);
+  const [answerFeedback, setAnswerFeedback] = useState<{
+    questionId: string;
+    kind: "correct" | "incorrect";
+    message: string;
+  } | null>(null);
+  const awardedQuestionXpRef = useRef<Set<string>>(new Set());
+  const awardedComboMilestonesRef = useRef<Set<number>>(new Set());
+  const xpAwardInFlightRef = useRef<Set<string>>(new Set());
+  const requeuedQuestionIdsRef = useRef<Set<string>>(new Set());
+  const [retryQuestionIds, setRetryQuestionIds] = useState<string[]>([]);
+  const [retryCursor, setRetryCursor] = useState(0);
+  const [inRetryMode, setInRetryMode] = useState(false);
+  const completionAwardedRef = useRef(false);
 
   const quizItems = useMemo(() => {
     return questions.map((question, index) => ({
@@ -358,6 +399,20 @@ export function QuizArena({
     setIsComplete(savedScore !== null);
     dirtyRef.current = false;
     setAnswerVersion((version) => version + 1);
+    // Reset session-local gamification UI when the quiz context changes.
+    setSessionXpGained(0);
+    setComboCount(0);
+    setCompletedQuestTitles([]);
+    setPayoffSnapshot(null);
+    setAnswerFeedback(null);
+    awardedQuestionXpRef.current.clear();
+    awardedComboMilestonesRef.current.clear();
+    xpAwardInFlightRef.current.clear();
+    requeuedQuestionIdsRef.current.clear();
+    setRetryQuestionIds([]);
+    setRetryCursor(0);
+    setInRetryMode(false);
+    completionAwardedRef.current = savedScore !== null;
   }, [nodeId, questions]);
 
   useEffect(() => {
@@ -455,6 +510,252 @@ export function QuizArena({
     }
   };
 
+  const getObjectiveScore = useCallback(
+    (question: QuizQuestion, answer: QuizAnswer | undefined): number | null => {
+      return gradeObjectiveQuizAnswer(question, answer);
+    },
+    []
+  );
+
+  const awardQuestionXpOnce = useCallback(
+    async (question: QuizQuestion) => {
+      if (!nodeId) return;
+      const ref = `quiz:${nodeId}:q:${question.id}`;
+      if (awardedQuestionXpRef.current.has(ref) || xpAwardInFlightRef.current.has(ref)) return;
+      xpAwardInFlightRef.current.add(ref);
+      try {
+        const result = await awardXp({
+          eventType: "quiz_correct",
+          referenceId: ref,
+        });
+        if (result.awarded > 0) {
+          awardedQuestionXpRef.current.add(ref);
+          setSessionXpGained((current) => current + result.awarded);
+          setAnswerFeedback({
+            questionId: question.id,
+            kind: "correct",
+            message: `Correct! +${result.awarded} XP`,
+          });
+          playCorrectCue();
+          hapticSuccess();
+          emitGamificationUpdate();
+        } else if (result.progress) {
+          // Duplicate/guarded by repo; mark locally to avoid repeat attempts.
+          awardedQuestionXpRef.current.add(ref);
+        }
+      } catch {
+        // Non-blocking: quiz flow should continue even if XP persistence fails.
+      } finally {
+        xpAwardInFlightRef.current.delete(ref);
+      }
+    },
+    [nodeId]
+  );
+
+  const awardComboIfNeeded = useCallback(
+    async (nextCombo: number, question: QuizQuestion) => {
+      if (!nodeId) return;
+      if (nextCombo < COMBO_THRESHOLD || nextCombo % COMBO_THRESHOLD !== 0) return;
+      const milestone = nextCombo;
+      if (awardedComboMilestonesRef.current.has(milestone)) return;
+      const ref = `quiz:${nodeId}:combo:${milestone}:${question.id}`;
+      if (xpAwardInFlightRef.current.has(ref)) return;
+      xpAwardInFlightRef.current.add(ref);
+      try {
+        const result = await awardXp({
+          eventType: "combo_bonus",
+          referenceId: ref,
+        });
+        if (result.awarded > 0) {
+          awardedComboMilestonesRef.current.add(milestone);
+          setSessionXpGained((current) => current + result.awarded);
+          setAnswerFeedback({
+            questionId: question.id,
+            kind: "correct",
+            message: `Combo x${milestone}! +${result.awarded} XP bonus`,
+          });
+          emitGamificationUpdate();
+          const questResult = await recordComboAchieved().catch(() => null);
+          if (questResult?.completedNow?.length) {
+            setCompletedQuestTitles((current) => [
+              ...current,
+              ...questResult.completedNow
+                .map((q) => q.title)
+                .filter((title) => !current.includes(title)),
+            ]);
+          }
+        } else {
+          awardedComboMilestonesRef.current.add(milestone);
+        }
+      } catch {
+        // Non-blocking.
+      } finally {
+        xpAwardInFlightRef.current.delete(ref);
+      }
+    },
+    [nodeId]
+  );
+
+  const finalizeCompletionRewards = useCallback(
+    async (result: { score: number; passed: boolean }) => {
+      if (!nodeId || completionAwardedRef.current) return;
+      completionAwardedRef.current = true;
+      try {
+        if (result.passed) {
+          // TODO(gamification): node_repair requires knowing prior mastery history; using node_complete as best effort.
+          const xpResult = await awardXp({
+            eventType: "node_complete",
+            referenceId: nodeId,
+          });
+          if (xpResult.awarded > 0) {
+            setSessionXpGained((current) => current + xpResult.awarded);
+          }
+
+          const sessionResult = await recordSessionComplete().catch(() => null);
+          if (xpResult.awarded === 0) {
+            await recordRepairOrReview(1).catch(() => null);
+          }
+          playCompleteCue();
+          hapticSuccess();
+          if (sessionResult?.completedNow?.length) {
+            setCompletedQuestTitles((current) => [
+              ...current,
+              ...sessionResult.completedNow
+                .map((q) => q.title)
+                .filter((title) => !current.includes(title)),
+            ]);
+          }
+        }
+
+        const snapshot = await getGamificationSnapshot().catch(() => null);
+        if (snapshot) {
+          setPayoffSnapshot({
+            dailyXp: snapshot.progress.dailyXp,
+            dailyGoal: snapshot.progress.dailyGoal,
+          });
+          // Also surface any newly completed quests from snapshot if missed.
+          const doneTitles = snapshot.quests.filter((q) => q.completed).map((q) => q.title);
+          setCompletedQuestTitles((current) => {
+            const merged = [...current];
+            for (const title of doneTitles) {
+              if (!merged.includes(title)) merged.push(title);
+            }
+            return merged;
+          });
+        }
+        emitGamificationUpdate();
+      } catch {
+        // Non-blocking.
+      }
+    },
+    [nodeId]
+  );
+
+  const handleAdvance = async () => {
+    if (!activeQuestion) return;
+    const answer = answersRef.current[activeQuestion.id];
+    const objectiveScore = getObjectiveScore(activeQuestion, answer);
+
+    let queuedRetryForCurrent = false;
+    if (objectiveScore !== null && isAnswered(activeQuestion, answer)) {
+      const isCorrect = objectiveScore >= 0.999;
+      if (isCorrect) {
+        const nextCombo = comboCount + 1;
+        setComboCount(nextCombo);
+        await awardQuestionXpOnce(activeQuestion);
+        await awardComboIfNeeded(nextCombo, activeQuestion);
+        // If this was a retry that is now correct, mark it resolved.
+        requeuedQuestionIdsRef.current.delete(activeQuestion.id);
+        setRetryQuestionIds((current) =>
+          current.filter((id) => !(id === activeQuestion.id && !requeuedQuestionIdsRef.current.has(id)))
+        );
+      } else {
+        setComboCount(0);
+        setAnswerFeedback({
+          questionId: activeQuestion.id,
+          kind: "incorrect",
+          message: "Not quite. Review it and try again.",
+        });
+        playMissCue();
+        hapticError();
+        // Re-queue missed question to the back of current run so it must be answered correctly.
+        if (!requeuedQuestionIdsRef.current.has(activeQuestion.id)) {
+          requeuedQuestionIdsRef.current.add(activeQuestion.id);
+          setRetryQuestionIds((current) =>
+            current.includes(activeQuestion.id) ? current : [...current, activeQuestion.id]
+          );
+        } else {
+          // Already queued; keep it queued.
+          setRetryQuestionIds((current) =>
+            current.includes(activeQuestion.id) ? current : [...current, activeQuestion.id]
+          );
+        }
+        queuedRetryForCurrent = true;
+        // Clear answer so the learner must answer it again when it returns.
+        const nextAnswers = { ...answersRef.current };
+        delete nextAnswers[activeQuestion.id];
+        answersRef.current = nextAnswers;
+        setAnswerVersion((version) => version + 1);
+        dirtyRef.current = true;
+      }
+    } else {
+      // Non-objective or unanswered: no XP/combo side effects.
+      if (answerFeedback?.questionId === activeQuestion.id) {
+        setAnswerFeedback(null);
+      }
+    }
+
+    if (inRetryMode) {
+      const pending = Array.from(new Set(retryQuestionIds.filter((id) => requeuedQuestionIdsRef.current.has(id))));
+      // If current was just re-queued again, keep it in pending.
+      const effectivePending = queuedRetryForCurrent && !pending.includes(activeQuestion.id)
+        ? [...pending, activeQuestion.id]
+        : (pending.length > 0 ? pending : (queuedRetryForCurrent ? [activeQuestion.id] : []));
+      const nextPos = retryCursor + 1;
+      if (nextPos < effectivePending.length) {
+        setRetryCursor(nextPos);
+        const nextIndex = questions.findIndex((q) => q.id === effectivePending[nextPos]);
+        if (nextIndex >= 0) navigateToQuestion(nextIndex);
+        return;
+      }
+      if (effectivePending.length > 0) {
+        // Loop to first unresolved (including one just requeued at end).
+        setRetryQuestionIds(effectivePending);
+        setRetryCursor(0);
+        const nextIndex = questions.findIndex((q) => q.id === effectivePending[0]);
+        if (nextIndex >= 0) navigateToQuestion(nextIndex);
+        return;
+      }
+      // No unresolved retries remain.
+      setInRetryMode(false);
+      setRetryCursor(0);
+      return;
+    }
+
+    // Normal phase.
+    if (currentItemIndex < quizItems.length - 1) {
+      navigateToItem(currentItemIndex + 1);
+      return;
+    }
+
+    // End of main questions: enter retry mode if any unresolved retries exist.
+    const pending = Array.from(new Set(
+      (retryQuestionIds.includes(activeQuestion.id) || queuedRetryForCurrent
+        ? [...retryQuestionIds, activeQuestion.id]
+        : retryQuestionIds
+      ).filter((id) => requeuedQuestionIdsRef.current.has(id))
+    ));
+    if (pending.length > 0) {
+      setRetryQuestionIds(pending);
+      setInRetryMode(true);
+      setRetryCursor(0);
+      const nextIndex = questions.findIndex((q) => q.id === pending[0]);
+      if (nextIndex >= 0) {
+        navigateToQuestion(nextIndex);
+      }
+    }
+  };
+
   const handleSubmit = async () => {
     if (!nodeId || !canSubmit || isSubmitting) return;
     try {
@@ -468,6 +769,8 @@ export function QuizArena({
       setGradingAnswers({ ...answersRef.current });
       setIsComplete(true);
       dirtyRef.current = false;
+      setAnswerFeedback(null);
+      void finalizeCompletionRewards(result);
       onToast(
         result.passed
           ? "Quiz passed. Progress updated."
@@ -490,6 +793,19 @@ export function QuizArena({
       setIsComplete(false);
       dirtyRef.current = false;
       setAnswerVersion((version) => version + 1);
+      setSessionXpGained(0);
+      setComboCount(0);
+      setCompletedQuestTitles([]);
+      setPayoffSnapshot(null);
+      setAnswerFeedback(null);
+      awardedQuestionXpRef.current.clear();
+      awardedComboMilestonesRef.current.clear();
+      xpAwardInFlightRef.current.clear();
+      requeuedQuestionIdsRef.current.clear();
+      setRetryQuestionIds([]);
+      setRetryCursor(0);
+      setInRetryMode(false);
+      completionAwardedRef.current = false;
     } catch (error) {
       onToast(error instanceof Error ? error.message : String(error));
     }
@@ -769,13 +1085,13 @@ export function QuizArena({
       {isLoading ? (
         <div className="flex flex-1 flex-col items-center justify-center">
           <GenerationStatus
-            label="Preparing quizâ€¦"
+            label="Preparing quiz…"
             detail={
               generationProgress && generationProgress.total > 1
                 ? `Writing questions ${Math.min(
                     generationProgress.completed + 1,
                     generationProgress.total
-                  )} of ${generationProgress.total}â€¦`
+                  )} of ${generationProgress.total}…`
                 : "Making questions from your lesson."
             }
             progress={
@@ -867,7 +1183,7 @@ export function QuizArena({
                   </p>
                   <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
                     {config.count}{" "}
-                    {isAppendingQuestions ? "questions to add" : "questions"} Â·{" "}
+                    {isAppendingQuestions ? "questions to add" : "questions"} ·{" "}
                     {config.formats
                       .map(
                         (format) =>
@@ -1060,7 +1376,7 @@ export function QuizArena({
               <button
                 onClick={handleGenerate}
                 disabled={!nodeId || config.formats.length === 0}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--color-accent-button)] px-5 py-2.5 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 hover:shadow-md disabled:translate-y-0 disabled:opacity-50"
+                className="btn-tactile inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--color-accent-button)] px-5 py-2.5 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 hover:shadow-md disabled:translate-y-0 disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5" />
                 {isAppendingQuestions
@@ -1096,6 +1412,13 @@ export function QuizArena({
                 gradingResults={gradingResults}
                 score={score}
                 passThreshold={passThreshold}
+                payoff={{
+                  xpGained: sessionXpGained,
+                  accuracyPercent: Math.round(score * 100),
+                  dailyXp: payoffSnapshot?.dailyXp ?? 0,
+                  dailyGoal: payoffSnapshot?.dailyGoal ?? 50,
+                  completedQuestTitles,
+                }}
                 onRetake={() => void handleRetake()}
                 onDrillWeakConcepts={() => {
                   if (nodeId) onConfigure(nodeId);
@@ -1126,7 +1449,7 @@ export function QuizArena({
                         </h2>
                       </div>
                       <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)]">
-                        {activeAnswered ? "Answered" : "In progress"}
+                        {inRetryMode ? "Retry round" : activeAnswered ? "Answered" : "In progress"}
                       </span>
                     </div>
                     <div className="space-y-5">
@@ -1209,7 +1532,7 @@ export function QuizArena({
                                           }}
                                           className="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs"
                                         >
-                                          <option value="">Choose a matchâ€¦</option>
+                                          <option value="">Choose a match…</option>
                                           {(question.matchingOptions ?? []).map(
                                             (option, optionIndex) => (
                                               <option
@@ -1352,6 +1675,41 @@ export function QuizArena({
                                   {question.explanation}
                                 </RichContent>
                               )}
+                              {!isComplete && answerFeedback?.questionId === question.id && (
+                                <div
+                                  className={`mt-4 rounded-xl border px-3 py-2 text-xs ${
+                                    answerFeedback.kind === "correct"
+                                      ? "border-[var(--color-success)]/40 bg-[var(--color-success)]/10 text-[var(--color-ink)]"
+                                      : "border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 text-[var(--color-ink)]"
+                                  }`}
+                                  role="status"
+                                  aria-live="polite"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="font-semibold">{answerFeedback.message}</p>
+                                    {answerFeedback.kind === "incorrect" && onAskTutorWhy && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onAskTutorWhy({
+                                            nodeId,
+                                            question,
+                                            userAnswer: answersRef.current[question.id],
+                                          })
+                                        }
+                                        className="btn-tactile inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
+                                      >
+                                        Ask Tutor why
+                                      </button>
+                                    )}
+                                  </div>
+                                  {answerFeedback.kind === "incorrect" && (
+                                    <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                                      This question will come back before you finish.
+                                    </p>
+                                  )}
+                                </div>
+                              )}
                             </article>
                           );
                         }
@@ -1385,7 +1743,7 @@ export function QuizArena({
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1 text-[10px] font-semibold text-[var(--color-ink)]">
-                        {activeAnswered ? "Answered" : "In progress"}
+                        {inRetryMode ? "Retry round" : activeAnswered ? "Answered" : "In progress"}
                       </span>
                     </div>
                   </div>
@@ -1506,6 +1864,41 @@ export function QuizArena({
                     activeQuestion.type === "diagram" ? "max-w-none" : "max-w-4xl"
                   }`}
                 >
+                  {!isComplete && answerFeedback?.questionId === activeQuestion.id && (
+                    <div
+                      className={`mb-3 rounded-xl border px-3 py-2 text-xs ${
+                        answerFeedback.kind === "correct"
+                          ? "border-[var(--color-success)]/40 bg-[var(--color-success)]/10 text-[var(--color-ink)]"
+                          : "border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 text-[var(--color-ink)]"
+                      }`}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold">{answerFeedback.message}</p>
+                        {answerFeedback.kind === "incorrect" && onAskTutorWhy && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAskTutorWhy({
+                                nodeId,
+                                question: activeQuestion,
+                                userAnswer: answersRef.current[activeQuestion.id],
+                              })
+                            }
+                            className="btn-tactile inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
+                          >
+                            Ask Tutor why
+                          </button>
+                        )}
+                      </div>
+                      {answerFeedback.kind === "incorrect" && (
+                        <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                          This question will come back before you finish.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {activeQuestion.type === "diagram" ? (
                     <div className="flex min-h-0 flex-1 flex-col">
                       <Suspense
@@ -1571,7 +1964,7 @@ export function QuizArena({
                           ) : (
                             <Mic className="h-3.5 w-3.5" />
                           )}
-                          {isListeningAnswer ? "Listeningâ€¦" : "Speak"}
+                          {isListeningAnswer ? "Listening…" : "Speak"}
                           </button>
                         )}
                       </div>
@@ -1590,7 +1983,7 @@ export function QuizArena({
                           onChange={(event) =>
                             updateAnswer(activeQuestion.id, event.target.value)
                           }
-                          placeholder="Type your answerâ€¦"
+                          placeholder="Type your answer…"
                           className="min-h-12 w-full min-w-0 max-w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 text-sm outline-none focus:border-[var(--color-accent)]"
                         />
                       ) : (
@@ -1602,12 +1995,12 @@ export function QuizArena({
                           onChange={(event) =>
                             updateAnswer(activeQuestion.id, event.target.value)
                           }
-                          placeholder="Explain your reasoning clearlyâ€¦"
+                          placeholder="Explain your reasoning clearly…"
                           className="min-h-60 w-full min-w-0 max-w-full flex-1 resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-sm leading-6 outline-none focus:border-[var(--color-accent)]"
                         />
                       )}
                       <p className="mt-2 text-right text-[10px] text-[var(--color-muted)]">
-                        {(answersRef.current[activeQuestion.id] as string ?? "").trim().split(/\s+/).filter(Boolean).length} words Â· {(answersRef.current[activeQuestion.id] as string ?? "").length} characters
+                        {(answersRef.current[activeQuestion.id] as string ?? "").trim().split(/\s+/).filter(Boolean).length} words · {(answersRef.current[activeQuestion.id] as string ?? "").length} characters
                       </p>
                       {subjectiveResults.get(activeQuestion.id) && (
                         <div className="mt-3">
@@ -1656,7 +2049,7 @@ export function QuizArena({
                         <Suspense
                           fallback={
                             <div className="p-5 text-xs text-[var(--color-muted)]">
-                              Loading editorâ€¦
+                              Loading editor…
                             </div>
                           }
                         >
@@ -1788,11 +2181,11 @@ export function QuizArena({
                       : "text-[var(--color-warning)]"
                   }`}
                 >
-                  Score: {Math.round(score * 100)}% Â·{" "}
+                  Score: {Math.round(score * 100)}% ·{" "}
                   {score >= passThreshold / 100
                     ? "Mastery achieved"
                     : `Pass score ${passThreshold}%`}
-                  {" Â· "}
+                  {" · "}
                   {(["easy", "medium", "hard"] as const)
                     .map(
                       (difficulty) =>
@@ -1818,9 +2211,13 @@ export function QuizArena({
                 {currentItemIndex + 1} / {quizItems.length}
               </span>
               <button
-                disabled={currentItemIndex >= quizItems.length - 1}
-                onClick={() => navigateToItem(currentItemIndex + 1)}
-                className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
+                disabled={
+                  !inRetryMode &&
+                  currentItemIndex >= quizItems.length - 1 &&
+                  retryQuestionIds.filter((id) => requeuedQuestionIdsRef.current.has(id)).length === 0
+                }
+                onClick={() => void handleAdvance()}
+                className="btn-tactile inline-flex min-w-0 items-center gap-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
                 <span className="quiz-compact-label">Next</span>
                 <span className="quiz-full-label">Next question</span>
@@ -1832,7 +2229,7 @@ export function QuizArena({
                 className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-hover)] disabled:opacity-40"
               >
                 <Save className="h-3.5 w-3.5" />
-                {isSaving ? "Savingâ€¦" : (
+                {isSaving ? "Saving…" : (
                   <>
                     <span className="quiz-compact-label">Save</span>
                     <span className="quiz-full-label">Save draft</span>
@@ -1843,7 +2240,7 @@ export function QuizArena({
                 <button
                   disabled={!canSubmit || isSubmitting}
                   onClick={() => void handleSubmit()}
-                  className="inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 disabled:translate-y-0 disabled:opacity-40"
+                  className="btn-tactile inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:-translate-y-0.5 hover:brightness-95 disabled:translate-y-0 disabled:opacity-40"
                 >
                   {isSubmitting ? (
                     <span className="h-3.5 w-3.5 animate-spin rounded-full border border-current border-t-transparent" />
@@ -1859,7 +2256,7 @@ export function QuizArena({
                 score < passThreshold / 100 && (
                   <button
                     onClick={() => void handleRetake()}
-                    className="rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:brightness-95"
+                    className="btn-tactile rounded-xl bg-[var(--color-accent-button)] px-4 py-2 text-xs font-bold text-[var(--color-accent-foreground)] shadow-sm transition hover:brightness-95"
                   >
                     Try again
                   </button>
@@ -1933,6 +2330,7 @@ function QuizExamReview({
   gradingResults,
   score,
   passThreshold,
+  payoff,
   onRetake,
   onDrillWeakConcepts,
 }: {
@@ -1941,6 +2339,13 @@ function QuizExamReview({
   gradingResults: QuizGradingResult[];
   score: number;
   passThreshold: number;
+  payoff?: {
+    xpGained: number;
+    accuracyPercent: number;
+    dailyXp: number;
+    dailyGoal: number;
+    completedQuestTitles: string[];
+  };
   onRetake: () => void;
   onDrillWeakConcepts: () => void;
 }) {
@@ -2003,7 +2408,7 @@ function QuizExamReview({
                 <span className="font-semibold text-[var(--color-ink)]">
                   {correctCount} / {questions.length}
                 </span>{" "}
-                correct Â· Quiz review
+                correct · Quiz review
               </p>
             </div>
 
@@ -2011,7 +2416,7 @@ function QuizExamReview({
               <button
                 type="button"
                 onClick={onRetake}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors duration-150 hover:border-[var(--color-accent)] hover:bg-[var(--color-hover)]"
+                className="btn-tactile inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors duration-150 hover:border-[var(--color-accent)] hover:bg-[var(--color-hover)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Retake quiz
@@ -2019,7 +2424,7 @@ function QuizExamReview({
               <button
                 type="button"
                 onClick={onDrillWeakConcepts}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] shadow-sm transition hover:brightness-95"
+                className="btn-tactile inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] shadow-sm transition hover:brightness-95"
               >
                 <Target className="h-3.5 w-3.5" aria-hidden="true" />
                 Practice weak topics
@@ -2027,6 +2432,13 @@ function QuizExamReview({
             </div>
           </div>
         </div>
+
+        {payoff && (
+          <SessionPayoffPanel
+            summary={payoff}
+            title="Quiz complete"
+          />
+        )}
 
         <div className="space-y-4">
           {evaluatedQuestions.map(
@@ -2173,7 +2585,7 @@ function GradingFeedback({
       }
     >
       <p className="font-semibold">
-        Score: {Math.round(result.score * 100)}% Â·{" "}
+        Score: {Math.round(result.score * 100)}% ·{" "}
         {result.passed ? "Meets rubric" : "Needs revision"}
       </p>
       <RichContent className="prose prose-xs mt-1 max-w-none text-[var(--color-muted)]">

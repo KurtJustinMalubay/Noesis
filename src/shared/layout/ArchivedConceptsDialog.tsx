@@ -160,7 +160,7 @@ export function ArchivedConceptsDialog({
             {isLoading ? (
               <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-muted)]">
                 <LoaderCircle className="h-4 w-4 animate-spin" />
-                Loading archiveâ€¦
+                Loading archive…
               </div>
             ) : loadError ? (
               <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">

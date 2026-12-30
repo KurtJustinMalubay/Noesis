@@ -221,7 +221,7 @@ export function Modals({
         motion="modal"
         exitDuration={170}
         onBackdropClick={handleBackdropClick}
-        className={`motion-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#253641]/25 p-4 ${
+        className={`motion-modal-overlay fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[#253641]/45 p-4 backdrop-blur-[2px] ${
           activeModal === "settings" || activeModal === "quick_setup"
             ? "settings-modal-overlay"
             : ""

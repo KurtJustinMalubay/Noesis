@@ -159,7 +159,7 @@ export function AppSidebar({
       <MobileAppHeader
         title={
           mainView === "dashboard"
-            ? "Dashboard"
+            ? "Home"
             : mainView === "calendar"
               ? "Calendar"
               : mainView === "curriculum"

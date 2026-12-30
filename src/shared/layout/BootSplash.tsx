@@ -82,7 +82,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
           role="status"
           aria-live="polite"
         >
-          {status ?? (ready ? "Ready" : "Opening Noesisâ€¦")}
+          {status ?? (ready ? "Ready" : "Opening Noesis…")}
         </p>
       </div>
     </div>

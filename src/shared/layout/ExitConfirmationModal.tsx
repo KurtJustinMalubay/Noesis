@@ -149,7 +149,7 @@ export function ExitConfirmationModal({
                 aria-hidden="true"
               />
             )}
-            <span>{isExiting ? "Exitingâ€¦" : "Exit"}</span>
+            <span>{isExiting ? "Exiting…" : "Exit"}</span>
           </button>
         </div>
       </div>

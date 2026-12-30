@@ -873,11 +873,12 @@ export function DagCanvas({
       graphWidth,
       graphHeight
     );
+    const topOffset = width < 760 ? 124 : 96;
     const nextPan = {
       x:
         (width - graphWidth * boundedScale) / 2 -
         graphIndexes.minX * boundedScale,
-      y: 58 - graphIndexes.minY * boundedScale,
+      y: topOffset - graphIndexes.minY * boundedScale,
     };
     panRef.current = nextPan;
     scaleRef.current = boundedScale;
@@ -2931,7 +2932,7 @@ export function DagCanvas({
               className="rounded-lg bg-[var(--color-accent-button)] px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-60"
             >
               {isSavingEditor
-                ? "Savingâ€¦"
+                ? "Saving…"
                 : editor.mode === "add"
                   ? isAddingExistingWorkspace
                     ? "Add study space"

@@ -280,7 +280,7 @@ export function KokoroVoiceSettings({
                   }`}
                 >
                   {status?.modelReady && selectedVoiceDownloaded
-                    ? `Ready Â· ${formatBytes(status.modelSizeBytes)}`
+                    ? `Ready · ${formatBytes(status.modelSizeBytes)}`
                     : "Model download required"}
                 </span>
               </div>
@@ -310,7 +310,7 @@ export function KokoroVoiceSettings({
               >
                 <Download className="h-3.5 w-3.5" />
                 {isDownloading
-                  ? "Downloadingâ€¦"
+                  ? "Downloading…"
                   : !status?.modelReady
                     ? "Download model (~95 MB)"
                     : !selectedVoiceDownloaded
@@ -324,7 +324,7 @@ export function KokoroVoiceSettings({
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] text-slate-600">
                 <span>
-                  Downloading {downloadProgress?.stage ?? "files"}â€¦
+                  Downloading {downloadProgress?.stage ?? "files"}…
                 </span>
                 <span>{downloadProgress?.percent ?? 0}%</span>
               </div>

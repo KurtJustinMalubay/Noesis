@@ -1,5 +1,11 @@
 import { invokeCommand } from "../../services/tauri/invoke";
-import { getDb } from "../client";
+import { getDb, isBrowserDevPreview } from "../client";
+import {
+  PREVIEW_CURRICULUM_EDGES,
+  PREVIEW_CURRICULUM_NODES,
+  PREVIEW_CURRICULUM_TREE,
+  PREVIEW_CURRICULUM_TREE_ID,
+} from "../previewData";
 import { serializeDbWrite } from "../writeQueue";
 import type {
   CanvasLayoutMode,
@@ -16,6 +22,9 @@ export interface CurriculumTreeGraph {
 }
 
 export async function listCurriculumTrees(): Promise<CurriculumTree[]> {
+  if (isBrowserDevPreview()) {
+    return [PREVIEW_CURRICULUM_TREE];
+  }
   const db = await getDb();
   return db.select<CurriculumTree[]>(
     "SELECT * FROM curriculum_trees WHERE archived_at IS NULL ORDER BY updated_at DESC"
@@ -50,6 +59,14 @@ export async function listArchivedCurriculumTrees(): Promise<CurriculumTree[]> {
 export async function getCurriculumTreeGraph(
   treeId: string
 ): Promise<CurriculumTreeGraph | null> {
+  if (isBrowserDevPreview()) {
+    if (treeId !== PREVIEW_CURRICULUM_TREE_ID) return null;
+    return {
+      tree: PREVIEW_CURRICULUM_TREE,
+      nodes: PREVIEW_CURRICULUM_NODES,
+      edges: PREVIEW_CURRICULUM_EDGES,
+    };
+  }
   const db = await getDb();
   const [trees, nodes, edges] = await Promise.all([
     db.select<CurriculumTree[]>(
@@ -352,6 +369,16 @@ export interface CurriculumTreeProgressSummary {
 export async function getCurriculumTreeProgressSummaries(): Promise<
   Record<string, CurriculumTreeProgressSummary>
 > {
+  if (isBrowserDevPreview()) {
+    return {
+      [PREVIEW_CURRICULUM_TREE_ID]: {
+        linkedSubjectCount: 2,
+        totalSubjectCount: 4,
+        nodeCount: 10,
+        masteredCount: 3,
+      },
+    };
+  }
   const db = await getDb();
   const rows = await db.select<
     Array<{

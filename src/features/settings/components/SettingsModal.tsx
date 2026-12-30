@@ -13,15 +13,18 @@ import {
   Download,
   Eye,
   EyeOff,
+  Flame,
   GraduationCap,
   HardDrive,
   KeyRound,
   Monitor,
   Puzzle,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Trophy,
   User,
   Volume2,
   X,
@@ -73,6 +76,19 @@ import {
   KOKORO_TTS_PLUGIN_ID,
 } from "../../../components/../plugins/registry";
 import { useDrawioRuntimeStore } from "../../../components/../plugins/drawioRuntimeStore";
+import { useGamification } from "../../../hooks/useGamification";
+import { getLevelProgress } from "../../../lib/gamification";
+import {
+  isSoundEnabled,
+  playCorrectCue,
+  setSoundEnabled,
+} from "../../../lib/sound";
+import {
+  hapticTap,
+  isHapticsEnabled,
+  isHapticsSupported,
+  setHapticsEnabled,
+} from "../../../lib/haptics";
 import { DRAWIO_DOWNLOAD_SIZE_BYTES } from "../../../components/../services/tauri/drawioIpc";
 import { KokoroVoiceSettings } from "./KokoroVoiceSettings";
 import {
@@ -125,6 +141,28 @@ export function SettingsModal({
   } | null;
   closeRequest: number;
 }) {
+  const {
+    progress: gamificationProgress,
+    quests: gamificationQuests,
+    updateDailyGoal,
+  } = useGamification();
+  const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(() =>
+    isSoundEnabled()
+  );
+  const handleToggleSoundEffects = (enabled: boolean) => {
+    setSoundEffectsEnabled(enabled);
+    setSoundEnabled(enabled);
+    if (enabled) playCorrectCue();
+  };
+  const [hapticFeedbackEnabled, setHapticFeedbackEnabled] = useState(() =>
+    isHapticsEnabled()
+  );
+  const hapticsSupported = isHapticsSupported();
+  const handleToggleHapticFeedback = (enabled: boolean) => {
+    setHapticFeedbackEnabled(enabled);
+    setHapticsEnabled(enabled);
+    if (enabled) hapticTap();
+  };
   type Section =
     | "profile"
     | "ai"
@@ -848,7 +886,7 @@ export function SettingsModal({
         CURRENT_SCHEMA_VERSION
       );
       restoreStaged = true;
-      setBackupStatus("Restore staged. Restarting NoesisÂ·");
+      setBackupStatus("Restore staged. Restarting Noesis…");
       await relaunch();
     } catch (error) {
       const detail = toUserErrorMessage(error, "Couldn't restore backup.");
@@ -1093,13 +1131,118 @@ export function SettingsModal({
                 : "Review AI setup here. You can skip this step and set it up later."}
             </div>
           )}
-          {section === "profile" && (
+          {section === "profile" && (() => {
+            const levelInfo = getLevelProgress(gamificationProgress?.xp ?? 0);
+            const dailyXp = gamificationProgress?.dailyXp ?? 0;
+            const dailyGoal = gamificationProgress?.dailyGoal ?? 50;
+            const dailyPercent = Math.min(
+              100,
+              Math.round((dailyXp / Math.max(1, dailyGoal)) * 100)
+            );
+            const completedQuests = gamificationQuests.filter(
+              (q) => q.completed
+            ).length;
+            return (
             <section className="space-y-4">
-              <div className="rounded-[var(--radius-card)] border border-[#e7e7e1] bg-[#fbfaf8] p-4">
-                <h3 className="text-xs font-semibold text-slate-800">
+              {gamificationProgress && (
+                <div className="rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--color-accent-soft)] px-2.5 font-mono text-[11px] font-bold text-[var(--color-accent)]">
+                        <Trophy className="h-3 w-3" aria-hidden="true" />
+                        Lv. {levelInfo.level}
+                      </span>
+                      <div>
+                        <p className="text-xs font-semibold text-[var(--color-ink)]">
+                          Study progress
+                        </p>
+                        <p className="font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
+                          {gamificationProgress.xp} total XP
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-[var(--color-ink)]">
+                        <Flame className="h-3.5 w-3.5 text-[var(--color-accent)]" aria-hidden="true" />
+                        {gamificationProgress.streakCount}d
+                      </span>
+                      {gamificationProgress.streakFreezes > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 font-mono text-[10px] font-semibold tabular-nums text-[var(--color-muted)]"
+                          title="Streak freeze available"
+                        >
+                          <Shield className="h-3 w-3 text-[var(--color-accent)]" aria-hidden="true" />
+                          {gamificationProgress.streakFreezes}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
+                        <span>Next level</span>
+                        <span className="font-mono tabular-nums">
+                          {levelInfo.xpInLevel} / {levelInfo.xpNeeded} XP
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-300"
+                          style={{ width: `${levelInfo.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
+                        <span>Today's goal</span>
+                        <span className="font-mono tabular-nums">
+                          {dailyXp} / {dailyGoal} XP
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--color-success)] transition-[width] duration-300"
+                          style={{ width: `${dailyPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
+                    <span className="text-[11px] text-[var(--color-muted)]">
+                      Daily quests:{" "}
+                      <span className="font-mono font-semibold tabular-nums text-[var(--color-ink)]">
+                        {completedQuests} / {gamificationQuests.length}
+                      </span>{" "}
+                      completed
+                    </span>
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-[var(--color-ink)]">
+                      <span className="text-[var(--color-muted)]">Daily goal</span>
+                      <select
+                        value={dailyGoal}
+                        onChange={(event) => {
+                          const nextGoal = Number(event.target.value);
+                          void updateDailyGoal(nextGoal).then(() => {
+                            onToast(`Daily XP goal set to ${nextGoal} XP.`);
+                          });
+                        }}
+                        className="settings-dropdown rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                      >
+                        <option value={20}>Casual · 20 XP</option>
+                        <option value={50}>Regular · 50 XP</option>
+                        <option value={100}>Intense · 100 XP</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
+                <h3 className="text-xs font-semibold text-[var(--color-ink)]">
                   Profile
                 </h3>
-                <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                <p className="mt-1 text-[11px] leading-5 text-[var(--color-muted)]">
                   Saved on this device. Your name, focus, and learning level may
                   be sent to your AI provider when needed.
                 </p>
@@ -1119,9 +1262,9 @@ export function SettingsModal({
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] font-semibold text-slate-700">
+                      <p className="text-[11px] font-semibold text-[var(--color-ink)]">
                         Profile picture{" "}
-                        <span className="font-normal text-slate-400">
+                        <span className="font-normal text-[var(--color-muted)]">
                           (optional)
                         </span>
                       </p>
@@ -1165,7 +1308,7 @@ export function SettingsModal({
                                 profileAvatar: "",
                               }))
                             }
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-[var(--color-muted)] transition hover:bg-rose-500/10 hover:text-rose-600"
                           >
                             <Trash2 className="h-3 w-3" />
                             Remove
@@ -1175,7 +1318,7 @@ export function SettingsModal({
                     </div>
                   </div>
                   <label className="block">
-                    <span className="text-[11px] font-semibold text-slate-700">
+                    <span className="text-[11px] font-semibold text-[var(--color-ink)]">
                       Your name
                     </span>
                     <input
@@ -1194,7 +1337,7 @@ export function SettingsModal({
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] font-semibold text-slate-700">
+                    <span className="text-[11px] font-semibold text-[var(--color-ink)]">
                       What are you studying? (optional)
                     </span>
                     <input
@@ -1213,7 +1356,7 @@ export function SettingsModal({
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] font-semibold text-slate-700">
+                    <span className="text-[11px] font-semibold text-[var(--color-ink)]">
                       Learning level (optional)
                     </span>
                     <input
@@ -1229,14 +1372,15 @@ export function SettingsModal({
                       placeholder="e.g. introductory, high school, university"
                       className={settingsSelectClass}
                     />
-                    <span className="mt-1 block text-[10px] leading-4 text-slate-500">
+                    <span className="mt-1 block text-[10px] leading-4 text-[var(--color-muted)]">
                       Noesis won't guess your age or grade.
                     </span>
                   </label>
                 </div>
               </div>
             </section>
-          )}
+            );
+          })()}
 
           {section === "ai" && (
             <>
@@ -1288,7 +1432,7 @@ export function SettingsModal({
                         onClick={() => void handleConnectionTest()}
                         className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                       >
-                        {isTestingConnection ? "TestingÂ·" : "Test"}
+                        {isTestingConnection ? "Testing…" : "Test"}
                       </button>
                     </div>
                     <a
@@ -1317,7 +1461,7 @@ export function SettingsModal({
                       {MODEL_OPTIONS.map((model) => (
                         <option key={model.id} value={model.id}>{model.label}</option>
                       ))}
-                      <option value="custom">Custom model IDÂ·</option>
+                      <option value="custom">Custom model ID…</option>
                     </select>
                     {fastModelSelection === "custom" && (
                       <input
@@ -1339,7 +1483,7 @@ export function SettingsModal({
                       {MODEL_OPTIONS.map((model) => (
                         <option key={model.id} value={model.id}>{model.label}</option>
                       ))}
-                      <option value="custom">Custom model IDÂ·</option>
+                      <option value="custom">Custom model ID…</option>
                     </select>
                     {synthesisModelSelection === "custom" && (
                       <input
@@ -1411,7 +1555,7 @@ export function SettingsModal({
                         className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                         aria-busy={isFetchingOpenCodeModels}
                       >
-                        {isFetchingOpenCodeModels ? "LoadingÂ·" : "Fetch models"}
+                        {isFetchingOpenCodeModels ? "Loading…" : "Fetch models"}
                       </button>
                       <span role="status" className="sr-only">
                         {isFetchingOpenCodeModels
@@ -1467,7 +1611,7 @@ export function SettingsModal({
                       onClick={() => void handleConnectionTest()}
                       className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                     >
-                      {isTestingConnection ? "TestingÂ·" : "Test"}
+                      {isTestingConnection ? "Testing…" : "Test"}
                     </button>
                   </div>
                   <details className="disclosure-chevron settings-disclosure rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4">
@@ -1615,7 +1759,7 @@ export function SettingsModal({
                         onClick={() => void handleConnectionTest()}
                         className="rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                       >
-                        {isTestingConnection ? "TestingÂ·" : "Test"}
+                        {isTestingConnection ? "Testing…" : "Test"}
                       </button>
                     </div>
                     {currentOpenAiPreset.keyUrl && (
@@ -1669,7 +1813,7 @@ export function SettingsModal({
                           onClick={() => void handleFetchLocalModels()}
                           className="shrink-0 rounded-lg border border-[#d7e3e5] bg-[#f4f8f7] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[#eaf2f0] disabled:opacity-50"
                         >
-                          {isFetchingModels ? "FetchingÂ·" : "Detect models"}
+                          {isFetchingModels ? "Fetching…" : "Detect models"}
                         </button>
                       </div>
 
@@ -1694,7 +1838,7 @@ export function SettingsModal({
                             }
                             className={`${settingsDropdownClass} mt-2`}
                           >
-                            <option value="">Choose a detected modelÂ·</option>
+                            <option value="">Choose a detected model…</option>
                             {availableLocalModels.map((model) => (
                               <option key={model} value={model}>
                                 {model}
@@ -1729,7 +1873,7 @@ export function SettingsModal({
                             }
                             className={`${settingsDropdownClass} mt-2`}
                           >
-                            <option value="">Choose a detected modelÂ·</option>
+                            <option value="">Choose a detected model…</option>
                             {availableLocalModels.map((model) => (
                               <option key={model} value={model}>
                                 {model}
@@ -1777,7 +1921,7 @@ export function SettingsModal({
                           className={settingsSelectClass}
                         />
                       </SettingsField>
-                      <SettingsField label="Temperature (0Â·2)">
+                      <SettingsField label="Temperature (0-2)">
                         <input
                           type="number"
                           min={0}
@@ -1790,7 +1934,7 @@ export function SettingsModal({
                           className={settingsSelectClass}
                         />
                       </SettingsField>
-                      <SettingsField label="Top-p (0Â·1)">
+                      <SettingsField label="Top-p (0-1)">
                         <input
                           type="number"
                           min={0}
@@ -2001,9 +2145,9 @@ export function SettingsModal({
                     className="mt-3 w-full cursor-pointer accent-[var(--color-accent)]"
                   />
                   <div className="mt-1 flex justify-between text-[9px] text-[var(--color-muted)]">
-                    <span>85% Â· Compact</span>
-                    <span>100% Â· Default</span>
-                    <span>120% Â· Large</span>
+                    <span>85% · Compact</span>
+                    <span>100% · Default</span>
+                    <span>120% · Large</span>
                   </div>
                   <div className="mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2">
                     <p className="text-[10px] text-[var(--color-muted)]">
@@ -2019,7 +2163,7 @@ export function SettingsModal({
                     </p>
                   </div>
                   <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
-                    Adjusts lesson and Tutor text. Limited to 85%Â·120%.
+                    Adjusts lesson and Tutor text. Limited to 85%-120%.
                   </p>
                 </div>
               </SettingsField>
@@ -2213,10 +2357,10 @@ export function SettingsModal({
                               }`}
                             >
                               {drawioRuntime.isChecking
-                                ? "Checking editorÂ·"
+                                ? "Checking editor…"
                                 : drawioRuntime.status?.installed
-                                  ? `Ready Â· ${formatPluginSize(drawioRuntime.status.installedSizeBytes)}`
-                                  : `Optional download Â· ${formatPluginSize(drawioRuntime.status?.downloadSizeBytes ?? DRAWIO_DOWNLOAD_SIZE_BYTES)}`}
+                                  ? `Ready · ${formatPluginSize(drawioRuntime.status.installedSizeBytes)}`
+                                  : `Optional download · ${formatPluginSize(drawioRuntime.status?.downloadSizeBytes ?? DRAWIO_DOWNLOAD_SIZE_BYTES)}`}
                             </span>
                             <button
                               type="button"
@@ -2233,7 +2377,7 @@ export function SettingsModal({
                             >
                               <Download className="h-3 w-3" />
                               {drawioRuntime.isDownloading
-                                ? "DownloadingÂ·"
+                                ? "Downloading·"
                                 : drawioRuntime.status?.installed
                                   ? "Downloaded"
                                   : "Download full editor"}
@@ -2367,6 +2511,35 @@ export function SettingsModal({
                   </p>
                 </SettingsField>
               )}
+              <label className="flex items-center justify-between rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-3 text-xs text-[var(--color-ink)]">
+                <span>Sound effects</span>
+                <input
+                  type="checkbox"
+                  checked={soundEffectsEnabled}
+                  onChange={(event) =>
+                    handleToggleSoundEffects(event.target.checked)
+                  }
+                  className="h-4 w-4 accent-[var(--color-accent-button)]"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-3 text-xs text-[var(--color-ink)]">
+                <div className="min-w-0">
+                  <span className="block">Haptic feedback</span>
+                  {!hapticsSupported && (
+                    <span className="mt-0.5 block text-[10px] text-[var(--color-muted)]">
+                      Uses subtle vibration on supported mobile devices.
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hapticFeedbackEnabled}
+                  onChange={(event) =>
+                    handleToggleHapticFeedback(event.target.checked)
+                  }
+                  className="h-4 w-4 shrink-0 accent-[var(--color-accent-button)]"
+                />
+              </label>
               <label className="flex items-center justify-between rounded-[var(--radius-card)] border border-[#e7e7e1] bg-[#fbfaf8] px-3 py-3 text-xs text-slate-700">
                 <span>Show guide on startup</span>
                 <input
@@ -2423,7 +2596,7 @@ export function SettingsModal({
                     className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    {isCreatingBackup ? "Creating backupÂ·" : "Create backup"}
+                    {isCreatingBackup ? "Creating backup·" : "Create backup"}
                   </button>
                   <button
                     type="button"
@@ -2434,7 +2607,7 @@ export function SettingsModal({
                     className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
                   >
                     <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                    {isCheckingBackup ? "Checking backupÂ·" : "Choose backup"}
+                    {isCheckingBackup ? "Checking backup·" : "Choose backup"}
                   </button>
                 </div>
                 {restoreCandidate && (
@@ -2462,7 +2635,7 @@ export function SettingsModal({
                         onClick={() => void handleRestoreBackup()}
                         className="min-h-9 rounded-lg bg-amber-900 px-3 py-1.5 text-[10px] font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
                       >
-                        {isRestoringBackup ? "RestoringÂ·" : "Restore and restart"}
+                        {isRestoringBackup ? "Restoring·" : "Restore and restart"}
                       </button>
                     </div>
                   </div>
@@ -2547,7 +2720,7 @@ export function SettingsModal({
               {[
                 ["Ctrl + J", "Show or hide the Tutor"],
                 ["Ctrl + Shift + J", "Toggle expanded Tutor"],
-                ["Ctrl + 1Â·5", "Switch between Dashboard, Calendar, Curriculum, Study space, Excalidraw"],
+                ["Ctrl + 1-5", "Switch between Home, Calendar, Learn, Study, and Excalidraw (when enabled)"],
                 ["Ctrl + \\", "Show or hide the sidebar"],
                 ["Ctrl + Shift + D", "Toggle light / dark mode"],
                 ["Ctrl + N", "Create study space"],
@@ -2559,7 +2732,7 @@ export function SettingsModal({
                 ["Ctrl + Y / Ctrl + Shift + Z", "Redo a study space edit"],
                 ["Esc", "Close the topmost popup or dialog"],
                 ["Space", "Reveal a flashcard answer"],
-                ["1Â·4", "Rate a revealed flashcard"],
+                ["1-4", "Rate a revealed flashcard"],
               ].map(([shortcut, action]) => (
                 <div
                   key={shortcut}

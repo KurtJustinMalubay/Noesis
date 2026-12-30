@@ -142,7 +142,7 @@ export function PrivacyNoticeModal({
               : "hover:brightness-95"
           }`}
         >
-          {isSaving ? "Savingâ€¦" : "Accept and continue"}
+          {isSaving ? "Saving…" : "Accept and continue"}
         </button>
       </footer>
     </section>

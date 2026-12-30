@@ -396,10 +396,10 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
           <GenerationStatus
             label={
               streamStage === "gathering_context"
-                ? "Gathering contextâ€¦"
+                ? "Gathering context…"
                 : streamStage === "thinking"
-                  ? "Thinkingâ€¦"
-                  : "Writingâ€¦"
+                  ? "Thinking…"
+                  : "Writing…"
             }
             className="my-1 px-2.5 py-2"
           />
@@ -509,7 +509,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
               className="mt-2 rounded-md bg-[var(--color-accent-button)] px-3 py-1.5 text-[10px] font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isAddingStudyPlan
-                ? "Addingâ€¦"
+                ? "Adding…"
                 : "Add selected to calendar"}
             </button>
           )}
@@ -1765,8 +1765,8 @@ export function TutorDrawer({
             <p className="truncate text-[10px] text-[var(--color-muted)]">
               {activeThread?.title ??
                 (chatSettings.interactionStyle === "tutor"
-                  ? "Guided learning Â· study materials"
-                  : "Direct answers Â· study materials")}
+                  ? "Guided learning · study materials"
+                  : "Direct answers · study materials")}
             </p>
           </div>
         </div>
@@ -1784,7 +1784,7 @@ export function TutorDrawer({
             type="button"
             onClick={() => setIsExpanded((e) => !e)}
             data-panel-expand="true"
-            className="panel-expand-toggle grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            className="panel-expand-toggle hidden h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] shell:grid"
             aria-label={isExpanded ? "Collapse tutor panel" : "Expand tutor panel"}
             aria-pressed={isExpanded}
             title={isExpanded ? "Collapse" : "Expand"}
@@ -2100,7 +2100,7 @@ export function TutorDrawer({
             aria-live="polite"
             className="sticky top-1 z-10 mx-auto -mb-6 flex h-6 w-fit items-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[10px] text-[var(--color-muted)] shadow-sm"
           >
-            Loading earlier messagesâ€¦
+            Loading earlier messages…
           </div>
         )}
         {isLoadingThread ? (
@@ -2313,7 +2313,7 @@ export function TutorDrawer({
                   </span>
                   {isHighlighted && (
                     <span className="ml-auto shrink-0 font-mono text-[9px] text-[var(--color-muted)]">
-                      {item.takesArg ? "Tab / â†µ" : "Tab Â· â†µ run"}
+                      {item.takesArg ? "Tab / â†µ" : "Tab · â†µ run"}
                     </span>
                   )}
                 </button>
@@ -2387,8 +2387,8 @@ export function TutorDrawer({
             }}
             placeholder={
               chatSettings.interactionStyle === "tutor"
-                ? "Ask about a conceptâ€¦"
-                  : "Ask anythingâ€¦"
+                ? "Ask about a concept…"
+                  : "Ask anything…"
             }
             disabled={isLoadingThread}
             aria-label={
@@ -2443,7 +2443,7 @@ export function TutorDrawer({
             className="mt-1.5 text-right font-mono text-[9px] text-[var(--color-muted)]"
             aria-label={`Tutor prompt uses about ${payloadMetrics.totalTokens} tokens, ${payloadMetrics.savedPercent}% saved`}
           >
-            ~{payloadMetrics.totalTokens} tok Â· {payloadMetrics.savedPercent}% saved
+            ~{payloadMetrics.totalTokens} tok · {payloadMetrics.savedPercent}% saved
           </div>
         )}
         </div>

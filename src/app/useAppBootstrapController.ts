@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { getDb } from "../db/client";
+import { getDb, isBrowserDevPreview } from "../db/client";
+import {
+  PREVIEW_DUE_CARDS,
+  PREVIEW_EDGES,
+  PREVIEW_LESSON_PAGES,
+  PREVIEW_NODES,
+  PREVIEW_WORKSPACE_ID,
+  PREVIEW_WORKSPACES,
+} from "../db/previewData";
+import { useNoesisStore } from "../store/useNoesisStore";
 import { initializeAiSettingsCredentials } from "../ai/keyStore";
 import { getStartupOnboardingStep } from "../utils/onboarding";
 import { toUserErrorMessage } from "../utils/errors";
@@ -41,6 +50,25 @@ export function useAppBootstrapController({
     let active = true;
     let credentialMigrationError: string | null = null;
     setBootError(null);
+    if (isBrowserDevPreview()) {
+      console.info("[Noesis] Browser dev preview mode active — loading sample study data.");
+      useNoesisStore.setState({
+        workspaces: PREVIEW_WORKSPACES,
+        activeWorkspaceId: PREVIEW_WORKSPACE_ID,
+        nodes: PREVIEW_NODES,
+        edges: PREVIEW_EDGES,
+        lessonPages: PREVIEW_LESSON_PAGES,
+        dueCards: PREVIEW_DUE_CARDS,
+        workspaceProgress: {
+          [PREVIEW_WORKSPACE_ID]: { nodeCount: 6, masteredCount: 2 },
+          "preview-ws-quant": { nodeCount: 4, masteredCount: 1 },
+        },
+      });
+      setDbReady(true);
+      return () => {
+        active = false;
+      };
+    }
     initializeAiSettingsCredentials()
       .catch((error) => {
         credentialMigrationError = toUserErrorMessage(
@@ -77,6 +105,7 @@ export function useAppBootstrapController({
   useEffect(() => {
     if (
       !dbReady ||
+      isBrowserDevPreview() ||
       startupOnboardingEvaluated.current ||
       activeModal !== "none"
     ) {

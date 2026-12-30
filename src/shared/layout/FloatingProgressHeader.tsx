@@ -69,7 +69,7 @@ export function FloatingProgressHeader({
   }
 
   return (
-    <div className="floating-progress-header pointer-events-none absolute left-4 top-4 z-20 max-w-[calc(100%-2rem)]">
+    <div className="floating-progress-header pointer-events-none absolute left-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-20 max-w-[calc(100%-9.5rem)] shell:left-4 shell:top-4 shell:max-w-[calc(100%-11rem)]">
       <div
         role="group"
         aria-label={`${title} ${label} progress`}

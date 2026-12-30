@@ -3,6 +3,8 @@ import {
   getDashboardSnapshot,
   type DashboardSnapshot,
 } from "../db/repositories/dashboardRepo";
+import { isBrowserDevPreview } from "../db/client";
+import { PREVIEW_DASHBOARD_SNAPSHOT } from "../db/previewData";
 import {
   AI_USAGE_UPDATED_EVENT,
   getAiUsageSummary,
@@ -53,6 +55,11 @@ export function useDashboardController({
 
   useEffect(() => {
     if (!dbReady || mainView !== "dashboard") return;
+    if (isBrowserDevPreview()) {
+      setDashboardSnapshot(PREVIEW_DASHBOARD_SNAPSHOT);
+      setIsDashboardLoading(false);
+      return;
+    }
     let cancelled = false;
     setIsDashboardLoading(true);
     void getDashboardSnapshot()
