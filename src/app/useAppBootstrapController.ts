@@ -39,7 +39,6 @@ export function useAppBootstrapController({
   activeModal,
   setActiveModal,
   preferences,
-  setIsGuideOpen,
 }: UseAppBootstrapControllerArgs): UseAppBootstrapControllerResult {
   const [dbReady, setDbReady] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -123,8 +122,6 @@ export function useAppBootstrapController({
     startupOnboardingEvaluated.current = true;
     if (onboardingStep === "quick_setup") {
       setActiveModal("quick_setup");
-    } else if (onboardingStep === "guide") {
-      setIsGuideOpen(true);
     }
   }, [
     dbReady,

@@ -52,7 +52,7 @@ assert.equal(
   "explicit controls never start a canvas gesture"
 );
 
-// Mouse keeps its old behavior.
+// Mouse allows drag-to-pan on movement; Free Place node drag triggers on long press.
 assert.equal(
   getCanvasGestureIntent({
     pointerType: "mouse",
@@ -61,8 +61,8 @@ assert.equal(
     button: 0,
     activeTouchCount: 0,
   }),
-  "node-drag",
-  "left mouse on a node still drags in Free Place"
+  "pending",
+  "left mouse on a node waits for movement (pan) or long press (node-drag in Free Place)"
 );
 assert.equal(
   getCanvasGestureIntent({
@@ -72,8 +72,8 @@ assert.equal(
     button: 0,
     activeTouchCount: 0,
   }),
-  "tap",
-  "left mouse on a node in Auto layout is a tap"
+  "pending",
+  "left mouse on a node in Auto layout waits for movement (pan) or release (tap)"
 );
 assert.equal(
   getCanvasGestureIntent({

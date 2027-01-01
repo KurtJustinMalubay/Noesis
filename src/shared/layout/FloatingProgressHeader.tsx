@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft } from "lucide-react";
+import { SHELL_BREAKPOINT } from "../../utils/platform";
+import { ICON_STROKE_WIDTH } from "../ui/Icon";
+import { ProgressBar } from "../ui/ProgressBar";
 
 interface FloatingProgressHeaderProps {
   title: string;
   masteredCount: number;
   totalCount: number;
   label: string;
-  variant?: "floating" | "header";
 }
 
 export function FloatingProgressHeader({
@@ -14,11 +16,12 @@ export function FloatingProgressHeader({
   masteredCount,
   totalCount,
   label,
-  variant = "floating",
 }: FloatingProgressHeaderProps) {
   const [isMinimized, setIsMinimized] = useState(false);
   useEffect(() => {
-    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const mobileViewport = window.matchMedia(
+      `(max-width: ${SHELL_BREAKPOINT - 0.02}px)`
+    );
     const keepHeaderVisible = () => {
       if (mobileViewport.matches) setIsMinimized(false);
     };
@@ -34,51 +37,17 @@ export function FloatingProgressHeader({
     : 0;
   const toggleLabel = `${isMinimized ? "Expand" : "Minimize"} ${label.toLowerCase()} progress`;
 
-  if (variant === "header") {
-    return (
-      <div
-        className="flex min-w-0 items-center gap-2"
-        aria-label={`${title} ${label} progress`}
-      >
-        <span
-          title={title}
-          className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--color-ink)]"
-        >
-          {title}
-        </span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div
-            role="progressbar"
-            aria-label={`${label} progress`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress}
-            className="h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-[var(--color-panel-subtle)]"
-          >
-            <div
-              className="h-full rounded-full bg-[var(--color-success)]"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-            {masteredCount}/{totalCount}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="floating-progress-header pointer-events-none absolute left-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-20 max-w-[calc(100%-9.5rem)] shell:left-4 shell:top-4 shell:max-w-[calc(100%-11rem)]">
+    <div className="floating-progress-header pointer-events-none absolute left-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-20 max-w-[calc(100%-9.5rem)] shell:left-4 shell:top-4 shell:max-w-[calc(100%-13rem)]">
       <div
         role="group"
         aria-label={`${title} ${label} progress`}
         data-minimized={isMinimized}
-        className="floating-progress-header-content pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[var(--color-ink)] shadow-[var(--shadow-floating)] motion-safe:transition-[padding,box-shadow] motion-safe:duration-200 motion-reduce:transition-none"
+        className="floating-progress-header-content pointer-events-auto flex w-fit max-w-full items-center gap-2.5 rounded-control border border-hairline bg-[color-mix(in_srgb,var(--surface-raised)_95%,transparent)] px-3 py-1.5 text-ink-1 shadow-card backdrop-blur-sm motion-safe:transition-[padding,border-color,box-shadow] motion-safe:duration-150 motion-reduce:transition-none"
       >
         <span
           title={title}
-          className="min-w-0 max-w-[32rem] flex-1 whitespace-normal break-words text-xs font-semibold"
+          className="min-w-0 max-w-[30rem] flex-1 whitespace-normal break-words font-serif text-[15px] font-medium leading-tight tracking-[-0.015em] text-ink-1"
         >
           {title}
         </span>
@@ -86,24 +55,21 @@ export function FloatingProgressHeader({
           aria-hidden={isMinimized}
           className={`floating-progress-header-details flex shrink-0 items-center overflow-hidden motion-safe:transition-[max-width,opacity,margin] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none ${
             isMinimized
-              ? "pointer-events-none -ml-2 max-w-0 opacity-0"
-              : "max-w-[11rem] gap-2 opacity-100"
+              ? "pointer-events-none -ml-2.5 max-w-0 opacity-0"
+              : "max-w-[13rem] gap-2.5 opacity-100"
           }`}
         >
-          <div
-            role="progressbar"
-            aria-label={`${label} progress`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress}
-            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[var(--color-panel-subtle)]"
-          >
-            <div
-              className="h-full rounded-full bg-[var(--color-success)] motion-safe:transition-[width] motion-safe:duration-300 motion-reduce:transition-none"
-              style={{ width: `${progress}%` }}
+          <span className="h-3.5 w-px shrink-0 bg-hairline" aria-hidden="true" />
+          <div className="w-14 shrink-0">
+            <ProgressBar
+              value={masteredCount}
+              max={Math.max(1, totalCount)}
+              size="md"
+              tone={progress >= 100 ? "success" : "accent"}
+              ariaLabel={`${label} progress`}
             />
           </div>
-          <span className="max-w-[9rem] shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
+          <span className="max-w-[9rem] shrink-0 font-mono text-[12px] tabular-nums text-ink-3">
             {masteredCount}/{totalCount} mastered
           </span>
         </div>
@@ -113,10 +79,11 @@ export function FloatingProgressHeader({
           aria-label={toggleLabel}
           aria-expanded={!isMinimized}
           title={toggleLabel}
-          className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+          className="hidden h-6 w-6 items-center justify-center rounded-[4px] text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:inline-flex"
         >
           <ChevronLeft
-            className={`h-4 w-4 motion-safe:transition-transform motion-safe:duration-200 motion-reduce:transition-none ${
+            strokeWidth={ICON_STROKE_WIDTH}
+            className={`h-3.5 w-3.5 motion-safe:transition-transform motion-safe:duration-200 motion-reduce:transition-none ${
               isMinimized ? "rotate-180" : "rotate-0"
             }`}
             aria-hidden="true"
@@ -126,5 +93,3 @@ export function FloatingProgressHeader({
     </div>
   );
 }
-
-

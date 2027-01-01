@@ -959,6 +959,9 @@ async function run(): Promise<void> {
         properties: { repaired: { type: "BOOLEAN" } },
       },
     });
+    const primaryMessages = structuredLocalBodies[0].messages as
+      | Array<{ role: string; content: string }>
+      | undefined;
     const fallbackMessages = structuredLocalBodies[1].messages as
       | Array<{ role: string; content: string }>
       | undefined;
@@ -967,6 +970,10 @@ async function run(): Promise<void> {
         structuredLocalBodies.length === 2 &&
         structuredLocalBodies[0].temperature === 0.25 &&
         structuredLocalBodies[0].response_format !== undefined &&
+        !primaryMessages?.some(
+          (message) =>
+            message.role === "system" && message.content.includes('"repaired"')
+        ) &&
         structuredLocalBodies[1].response_format === undefined &&
         fallbackMessages?.some(
           (message) =>
@@ -974,7 +981,7 @@ async function run(): Promise<void> {
             message.content.includes('"repaired"') &&
             message.content.includes("valid JSON")
         ),
-      "structured local requests should clamp temperature and retry unsupported JSON schema mode with JSON instructions preserved"
+      "structured local requests should avoid double schema injection on primary request and add schema text only on fallback"
     );
 
     storedAiSettings = JSON.stringify({
@@ -1129,7 +1136,7 @@ async function run(): Promise<void> {
       openCodePromptText.includes("Teach the concept clearly.") &&
         openCodePromptText.includes("Explain fractions.") &&
         openCodePromptText.includes('"answer"') &&
-        openCodePromptText.includes("approximately 128 tokens") &&
+        openCodePromptText.includes("<=128 output tokens") &&
           openCodePrompt?.headers.get("Authorization")?.startsWith("Basic ") &&
           openCodeSelectedModel?.providerID === "google" &&
           openCodeSelectedModel.id === "gemini-2.0-flash",

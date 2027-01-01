@@ -42,7 +42,7 @@ export function Dialog({
     if (!open) return;
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (initialFocusRef?.current ?? panelRef.current)?.focus?.();
+    (initialFocusRef?.current ?? panelRef.current)?.focus?.({ preventScroll: true });
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -72,7 +72,7 @@ export function Dialog({
     document.addEventListener("keydown", handleKeyDown, true);
     return () => {
       document.removeEventListener("keydown", handleKeyDown, true);
-      if (previousFocus?.isConnected) previousFocus.focus();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, [open, initialFocusRef]);
 

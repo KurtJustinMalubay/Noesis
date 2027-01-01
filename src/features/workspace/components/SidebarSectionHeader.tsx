@@ -16,11 +16,11 @@ export function SidebarSectionHeader({
       type="button"
       onClick={onToggle}
       aria-expanded={expanded}
-      className="flex w-[calc(100%+16px)] -mx-2 shrink-0 items-center gap-1 rounded-none px-[18px] py-1.5 text-left font-mono text-[11px] font-semibold text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+      className="flex w-full shrink-0 items-center gap-1 rounded-control px-2.5 py-1.5 text-left text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
     >
       <span>{label}</span>
       <ChevronDown
-        className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+        className={`h-3 w-3 shrink-0 text-ink-4 transition-transform duration-150 ${
           expanded ? "" : "-rotate-90"
         }`}
         aria-hidden="true"

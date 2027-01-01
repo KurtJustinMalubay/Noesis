@@ -5,7 +5,7 @@ import {
   shouldReduceMotion,
 } from "../../utils/motionProfile";
 
-const MINIMUM_DISPLAY_MS = 550;
+const MINIMUM_DISPLAY_MS = 250;
 const EXIT_FALLBACK_MS = 320;
 
 interface BootSplashProps {
@@ -78,7 +78,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
           <div className="boot-splash-progress-indicator rounded-full" />
         </div>
         <p
-          className="mt-3 font-mono text-[11px] tracking-wide text-[var(--text-muted)]"
+          className="mt-3 font-mono text-[11px] tracking-wide text-ink-3"
           role="status"
           aria-live="polite"
         >

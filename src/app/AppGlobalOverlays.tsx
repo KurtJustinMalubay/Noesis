@@ -2,6 +2,7 @@ import { AnimatedPresence } from "../shared/layout/AnimatedPresence";
 import { BootSplash } from "../shared/layout/BootSplash";
 import { ExitConfirmationModal } from "../shared/layout/ExitConfirmationModal";
 import { NotificationConsentModal } from "../shared/layout/NotificationConsentModal";
+import { FloatingFocusTimer } from "../features/gamification/components/FloatingFocusTimer";
 
 export interface AppGlobalOverlaysProps {
   isExitConfirmationOpen: boolean;
@@ -47,17 +48,18 @@ export function AppGlobalOverlays({
         onEnable={onEnableNativeNotifications}
         onDismiss={onDismissNotificationConsent}
       />
+      <FloatingFocusTimer />
       <AnimatedPresence
         present={Boolean(toastMessage)}
         motion="toast"
-        className="app-toast pointer-events-none fixed bottom-[5.25rem] right-5 z-[var(--z-toast)] shell:bottom-16"
+        className="app-toast pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[var(--z-toast)] flex justify-center px-4 shell:bottom-6"
         exitDuration={170}
       >
         {toastMessage ? (
           <div
             role="status"
             aria-live="polite"
-            className="max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-2.5 text-xs font-medium text-[var(--color-ink)] shadow-[0_12px_36px_rgba(31,43,51,0.18)]"
+            className="max-w-md rounded-card border border-hairline bg-overlay px-4 py-2.5 text-[13px] font-medium text-ink-1 shadow-overlay"
           >
             {toastMessage}
           </div>

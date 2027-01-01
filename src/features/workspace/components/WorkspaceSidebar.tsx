@@ -9,16 +9,16 @@ import {
   FolderKanban,
   GitBranch,
   GraduationCap,
-  LayoutDashboard,
+  Home,
+  Layers,
   LoaderCircle,
-  MessageSquare,
+  MessageSquareText,
   Moon,
   Pin,
   PanelLeftClose,
   Pencil,
   Plus,
   RotateCcw,
-  Route,
   Search,
   Settings,
   SquarePen,
@@ -29,6 +29,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ExcalidrawIcon } from "../../../shared/ui/ExcalidrawIcon";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
 import { SHELL_BREAKPOINT } from "../../../utils/platform";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { SidebarRecentList } from "./SidebarRecentList";
@@ -514,21 +515,27 @@ export function WorkspaceSidebar({
   const renderTutorThreadRow = (thread: TutorThread, isPinned: boolean) => (
     <div
       key={thread.id}
-      className={`group relative -mx-2 flex h-8 w-[calc(100%+16px)] items-center rounded-none text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
-        collapsed ? "mb-0.5 justify-center" : "gap-1 px-[18px]"
+      className={`group relative flex w-full items-center rounded-control text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 ${
+        collapsed ? "mb-0.5 justify-center" : "min-h-11 gap-1 px-1 shell:min-h-8"
       }`}
     >
       <button
         type="button"
         onClick={() => onSelectTutorThread(thread)}
         title={thread.title}
-        className={`flex h-full min-w-0 flex-1 items-center text-left ${
-          collapsed ? "justify-center px-0" : "gap-2.5 px-1.5"
+        className={`flex min-w-0 items-center rounded-control text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
+          collapsed
+            ? "mx-auto h-9 w-9 justify-center"
+            : "min-h-11 flex-1 gap-2 px-1.5 shell:min-h-8"
         }`}
       >
-        <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <MessageSquareText
+          className="h-3.5 w-3.5 shrink-0 text-ink-3"
+          strokeWidth={ICON_STROKE_WIDTH}
+          aria-hidden="true"
+        />
         {!collapsed && (
-          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--color-ink)]">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-1">
             {thread.title}
           </span>
         )}
@@ -540,9 +547,9 @@ export function WorkspaceSidebar({
           disabled={updatingPinnedThreadId !== null}
           title={isPinned ? "Unpin chat" : "Pin chat"}
           aria-label={`${isPinned ? "Unpin" : "Pin"} chat ${thread.title}`}
-          className={`mobile-action-control grid h-7 w-7 shrink-0 place-items-center rounded-md transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+          className={`mobile-action-control grid h-7 w-7 shrink-0 place-items-center rounded-control transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
             isPinned
-              ? "text-[var(--color-accent)]"
+              ? "text-accent"
               : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
           }`}
         >
@@ -558,7 +565,7 @@ export function WorkspaceSidebar({
       )}
       {collapsed && isPinned && (
         <Pin
-          className="absolute right-0.5 top-0.5 h-2.5 w-2.5 text-[var(--color-accent)]"
+          className="absolute right-0.5 top-0.5 h-2.5 w-2.5 text-accent"
           aria-label="Pinned chat"
         />
       )}
@@ -689,15 +696,15 @@ export function WorkspaceSidebar({
       aria-label={mobileOpen ? "Navigation menu" : "App sidebar"}
       data-collapsed={collapsed}
       data-locked-view={isLockedView}
-      className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-sidebar)] ${
+      className={`relative z-20 flex h-full shrink-0 flex-col overflow-hidden border-r border-hairline bg-rail ${
         collapsed ? "w-16" : "w-[280px]"
       }`}
     >
       {/* Brand header */}
-      <header className="relative h-16 shrink-0">
+      <header className="relative h-14 shrink-0">
         <div
           className={`absolute top-1/2 flex -translate-y-1/2 items-center gap-2.5 ${
-            isLockedView ? "left-1/2 -translate-x-1/2" : "left-[18px]"
+            isLockedView ? "left-1/2 -translate-x-1/2" : "left-3.5"
           }`}
         >
           {!isLockedView && collapsed ? (
@@ -706,56 +713,40 @@ export function WorkspaceSidebar({
               onClick={onToggle}
               title="Expand sidebar (Ctrl + \\)"
               aria-label="Expand sidebar"
-              className="group/expand flex h-8 w-8 items-center justify-center rounded-lg transition hover:ring-2 hover:ring-[var(--color-accent)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+              className="group/expand flex h-8 w-8 items-center justify-center rounded-control transition hover:ring-2 hover:ring-[var(--color-focus-ring)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
             >
               <img
                 src={noesisLogo}
                 alt=""
-                className="h-8 w-8 rounded-lg object-cover motion-safe:transition-transform motion-safe:duration-150 group-hover/expand:scale-105 motion-reduce:transform-none"
+                className="h-7 w-7 rounded-control object-cover motion-safe:transition-transform motion-safe:duration-150 group-hover/expand:scale-105 motion-reduce:transform-none"
               />
             </button>
           ) : (
             <img
               src={noesisLogo}
               alt=""
-              className="h-8 w-8 shrink-0 rounded-lg object-cover"
+              className="h-7 w-7 shrink-0 rounded-control object-cover"
             />
           )}
           <span
             aria-hidden={collapsed || isLockedView}
-            className={`sidebar-crossfade sidebar-mobile-slim-hide text-xs font-bold tracking-[0.14em] text-[var(--color-ink)] ${
+            className={`sidebar-crossfade sidebar-mobile-slim-hide text-[14px] font-semibold tracking-[-0.015em] text-ink-1 ${
               collapsed || isLockedView
                 ? "pointer-events-none -translate-x-2 opacity-0"
                 : "translate-x-0 opacity-100"
             }`}
           >
-            NOESIS
+            Noesis
           </span>
         </div>
         {!isLockedView && (
-          <button
-            type="button"
-            onClick={onToggle}
-            className={`group/collapse absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
+          <div
+            className={`absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
               collapsed
                 ? "pointer-events-none translate-x-2 opacity-0"
                 : "translate-x-0 opacity-100"
             }`}
-            title={
-              mobileOpen ? "Close navigation menu" : "Collapse sidebar (Ctrl + \\)"
-            }
-            aria-label={mobileOpen ? "Close navigation menu" : "Collapse sidebar"}
-            tabIndex={collapsed ? -1 : 0}
-            aria-hidden={collapsed}
           >
-            <PanelLeftClose
-              className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/collapse:-translate-x-px motion-reduce:transform-none motion-reduce:transition-none"
-              aria-hidden="true"
-            />
-          </button>
-        )}
-        {!isLockedView && (
-          <>
             <button
               type="button"
               onClick={onToggleAppearanceMode}
@@ -771,16 +762,12 @@ export function WorkspaceSidebar({
               }
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
-              className={`absolute right-[4.75rem] top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
-                collapsed
-                  ? "pointer-events-none translate-x-2 opacity-0"
-                  : "translate-x-0 opacity-100"
-              }`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
             >
               {appearanceMode === "dark" ? (
-                <Sun className="h-4 w-4" aria-hidden="true" />
+                <Sun className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               ) : (
-                <Moon className="h-4 w-4" aria-hidden="true" />
+                <Moon className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               )}
             </button>
             <button
@@ -791,19 +778,32 @@ export function WorkspaceSidebar({
               aria-pressed={isSearchOpen}
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
-              className={`absolute right-11 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[var(--color-muted)] motion-safe:transition-[opacity,transform,background-color,color] motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none ${
-                collapsed
-                  ? "pointer-events-none translate-x-2 opacity-0"
-                  : "translate-x-0 opacity-100"
-              } ${
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-control transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
                 isSearchOpen
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                  : ""
+                  ? "bg-[var(--color-selected)] text-accent"
+                  : "text-ink-3"
               }`}
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
+              <Search className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             </button>
-          </>
+            <button
+              type="button"
+              onClick={onToggle}
+              className="group/collapse inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
+              title={
+                mobileOpen ? "Close navigation menu" : "Collapse sidebar (Ctrl + \\)"
+              }
+              aria-label={mobileOpen ? "Close navigation menu" : "Collapse sidebar"}
+              tabIndex={collapsed ? -1 : 0}
+              aria-hidden={collapsed}
+            >
+              <PanelLeftClose
+                strokeWidth={ICON_STROKE_WIDTH}
+                className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/collapse:-translate-x-px motion-reduce:transform-none motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         )}
       </header>
 
@@ -823,100 +823,125 @@ export function WorkspaceSidebar({
           />
         </div>
         {collapsed && (
-          <div className="px-2 pt-1.5">
+          <div className="px-2 pt-1">
             <button
               type="button"
               onClick={toggleSidebarSearch}
               aria-label={isSearchOpen ? "Close search" : "Search"}
               aria-pressed={isSearchOpen}
               title={isSearchOpen ? "Close search" : "Search"}
-              className={`-mx-2 flex h-9 w-[calc(100%+16px)] items-center justify-center rounded-none text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
+              className={`mx-auto flex h-9 w-9 items-center justify-center rounded-control transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
                 isSearchOpen
-                  ? "bg-[var(--color-selected)] font-semibold text-[var(--color-accent)]"
-                  : ""
+                  ? "bg-[var(--color-selected)] text-accent"
+                  : "text-ink-2"
               }`}
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
+              <Search className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             </button>
           </div>
         )}
         <>
           <div
             aria-hidden="true"
-            className={`my-1.5 border-t border-[var(--color-border)] ${
+            className={`my-2 border-t border-hairline ${
               collapsed ? "mx-2" : "mx-3"
             }`}
           />
           <nav
             aria-label="Main navigation"
-              className="shrink-0 space-y-1 px-2 py-1"
-            >
+            className="shrink-0 space-y-0.5 px-2 py-0.5"
+          >
+            <SidebarAction
+              collapsed={collapsed}
+              icon={Home}
+              label="Home"
+              guide="dashboard-tab"
+              active={currentView === "dashboard"}
+              ariaPressed={currentView === "dashboard"}
+              onClick={() => onNavigate("dashboard")}
+            />
+            <SidebarAction
+              collapsed={collapsed}
+              icon={BookOpen}
+              label="Study"
+              guide="workspace-tab"
+              active={currentView === "graph"}
+              ariaPressed={currentView === "graph"}
+              onClick={() => onNavigate("graph")}
+            />
+            <SidebarAction
+              collapsed={collapsed}
+              icon={GraduationCap}
+              label="Learn"
+              guide="curriculum-tab"
+              active={currentView === "curriculum"}
+              ariaPressed={currentView === "curriculum"}
+              onClick={() => onNavigate("curriculum")}
+            />
+            {flashcardsEnabled && (
               <SidebarAction
                 collapsed={collapsed}
-                icon={LayoutDashboard}
-                label="Home"
-                guide="dashboard-tab"
-                active={currentView === "dashboard"}
-                ariaPressed={currentView === "dashboard"}
-                onClick={() => onNavigate("dashboard")}
+                icon={Layers}
+                label="Review"
+                onClick={onReview}
               />
-              {studyCalendarEnabled && (
-                <SidebarAction
-                  collapsed={collapsed}
-                  icon={CalendarDays}
-                  label="Calendar"
-                  guide="calendar-tab"
-                  active={currentView === "calendar"}
-                  ariaPressed={currentView === "calendar"}
-                  onClick={() => onNavigate("calendar")}
-                />
-              )}
+            )}
+            {studyCalendarEnabled && (
               <SidebarAction
                 collapsed={collapsed}
-                icon={Route}
-                label="Learn"
-                guide="curriculum-tab"
-                active={currentView === "curriculum"}
-                ariaPressed={currentView === "curriculum"}
-                onClick={() => onNavigate("curriculum")}
+                icon={CalendarDays}
+                label="Calendar"
+                guide="calendar-tab"
+                active={currentView === "calendar"}
+                ariaPressed={currentView === "calendar"}
+                onClick={() => onNavigate("calendar")}
               />
+            )}
+            {excalidrawEnabled && (
               <SidebarAction
                 collapsed={collapsed}
-                icon={BookOpen}
-                label="Study"
-                guide="workspace-tab"
-                active={currentView === "graph"}
-                ariaPressed={currentView === "graph"}
-                onClick={() => onNavigate("graph")}
+                icon={ExcalidrawIcon}
+                label="Excalidraw"
+                guide="excalidraw-tab"
+                active={currentView === "excalidraw"}
+                ariaPressed={currentView === "excalidraw"}
+                onClick={() => onNavigate("excalidraw")}
               />
-              {excalidrawEnabled && (
-                <SidebarAction
-                  collapsed={collapsed}
-                  icon={ExcalidrawIcon}
-                  label="Excalidraw"
-                  guide="excalidraw-tab"
-                  active={currentView === "excalidraw"}
-                  ariaPressed={currentView === "excalidraw"}
-                  onClick={() => onNavigate("excalidraw")}
-                />
-              )}
-              {flashcardsEnabled && (
-                <SidebarAction
-                  collapsed={collapsed}
-                  icon={RotateCcw}
-                  label="Review"
-                  onClick={onReview}
-                />
-              )}
-            </nav>
+            )}
+          </nav>
+          <div
+            aria-hidden="true"
+            className={`my-2 border-t border-hairline ${
+              collapsed ? "mx-2" : "mx-3"
+            }`}
+          />
+          <div className="space-y-0.5 px-2 py-0.5">
+            {!collapsed && (
+              <div className="px-2.5 pb-1 pt-0.5 text-[12px] font-medium text-ink-3">
+                Tools
+              </div>
+            )}
+            <SidebarAction
+              collapsed={collapsed}
+              icon={Database}
+              label="Document vault"
+              badge={documentCount || undefined}
+              guide="vault"
+              onClick={onVault}
+            />
+          </div>
+          {(!isDashboardActive || !collapsed || filteredTutorThreads.length > 0) && (
             <div
               aria-hidden="true"
-              className="mx-0 my-1.5 border-t border-[var(--color-border)]"
+              className={`my-2 border-t border-hairline ${
+                collapsed ? "mx-2" : "mx-3"
+              }`}
             />
+          )}
         </>
         {!isDashboardActive && !collapsed && (
           <div
-            className="mx-2 mb-1 flex h-7 items-center gap-2 px-2.5 text-[var(--color-muted)]"
+            className="mx-2 mb-1 flex h-7 items-center gap-2 px-2.5 text-ink-3"
             title={
               isCurriculumActive
                 ? "Curriculum maps"
@@ -932,7 +957,7 @@ export function WorkspaceSidebar({
             ) : (
               <FolderKanban className="h-3.5 w-3.5 shrink-0" />
             )}
-            <span className="truncate font-mono text-[11px] font-semibold">
+            <span className="truncate text-[12px] font-medium text-ink-3">
               {isCurriculumActive
                 ? "Curriculum maps"
                 : isExcalidrawActive
@@ -969,22 +994,6 @@ export function WorkspaceSidebar({
                     : onNewWorkspace
               }
             />
-            <SidebarAction
-              collapsed={collapsed}
-              icon={Database}
-              label="Document vault"
-              badge={documentCount || undefined}
-              guide="vault"
-              onClick={onVault}
-            />
-            {flashcardsEnabled && (
-              <SidebarAction
-                collapsed={collapsed}
-                icon={BookOpen}
-                label="Flashcards"
-                onClick={onReview}
-              />
-            )}
             {!isLockedView && isExcalidrawActive && hasExcalidrawLesson && (
               <SidebarAction
                 collapsed={collapsed}
@@ -999,8 +1008,8 @@ export function WorkspaceSidebar({
         )}
 
         {isSearchOpen && !collapsed && (
-          <div className="px-3 pt-3">
-            <div className="flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[var(--color-muted)] outline-none transition focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_2px_var(--color-accent-soft)]">
+          <div className="px-2 pt-2">
+            <div className="flex h-9 items-center gap-2 rounded-control border border-hairline bg-well px-2.5 text-ink-3 outline-none transition-colors focus-within:border-accent">
               <Search className="h-3.5 w-3.5 shrink-0" />
               <input
                 ref={searchInputRef}
@@ -1040,14 +1049,14 @@ export function WorkspaceSidebar({
                         ? "Search archive"
                         : "Search study spaces"
                 }
-                className="min-w-0 flex-1 select-text bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
+                className="min-w-0 flex-1 select-text bg-transparent text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
               />
               <button
                 type="button"
                 onClick={toggleSidebarSearch}
                 aria-label="Close search"
                 title="Close search"
-                className="rounded-md p-1 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                className="rounded-xs p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -1065,12 +1074,12 @@ export function WorkspaceSidebar({
                     type="button"
                     onClick={() => setIsPinnedCollapsed((prev) => !prev)}
                     aria-expanded={!isPinnedCollapsed}
-                    className="flex w-[calc(100%+16px)] -mx-2 shrink-0 items-center gap-1 rounded-none px-[18px] py-1.5 text-left font-mono text-[11px] font-semibold text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    className="flex w-full shrink-0 items-center gap-1 rounded-control px-2.5 py-1.5 text-left text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
                   >
                     <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>Pinned</span>
                     <ChevronDown
-                      className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                      className={`h-3 w-3 shrink-0 text-ink-4 transition-transform duration-150 ${
                         isPinnedCollapsed ? "-rotate-90" : ""
                       }`}
                     />
@@ -1104,7 +1113,7 @@ export function WorkspaceSidebar({
                         <button
                           type="button"
                           onClick={() => setIsRecentExpanded((prev) => !prev)}
-                          className="mt-0.5 -mx-2 flex h-7 w-[calc(100%+16px)] items-center gap-1.5 rounded-none px-[18px] text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                          className="mt-0.5 flex min-h-11 w-full items-center gap-1.5 rounded-control px-2.5 text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-8"
                         >
                           <ChevronDown
                             className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
@@ -1119,10 +1128,10 @@ export function WorkspaceSidebar({
                     {!collapsed &&
                       filteredRecentTutorThreads.length === 0 &&
                       pinnedTutorThreads.length === 0 && (
-                        <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
+                        <p className="px-2.5 py-3 text-[12px] leading-5 text-ink-3">
                           {recentTutorThreads.length
                             ? "No recent chats match"
-                            : "Start a new chat with the tutor."}
+                            : "No tutor chats yet."}
                         </p>
                       )}
                   </>
@@ -1138,11 +1147,14 @@ export function WorkspaceSidebar({
         ) : isCurriculumActive ? (
           <>
             {!collapsed && showArchivedCurriculumTrees && (
-              <div className="mb-1 shrink-0 px-2.5 py-1">
-                <p className="font-mono text-[9.5px] font-semibold text-[var(--color-muted)]">
-                  Archive
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowArchivedCurriculumTrees(false)}
+                className="mb-1.5 flex min-h-11 w-full shrink-0 items-center gap-1.5 rounded-control px-2.5 py-1.5 text-left text-[12px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-8"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                Back to recent
+              </button>
             )}
             <div>
             {!showArchivedCurriculumTrees && (
@@ -1166,10 +1178,10 @@ export function WorkspaceSidebar({
                   if (isEditingThis && !collapsed) {
                     return (
                       <div
-                        className={`group relative -mx-2 flex min-h-11 w-[calc(100%+16px)] items-center rounded-none px-[18px] py-2 ${
+                        className={`group relative flex min-h-11 w-full items-center rounded-control px-2.5 py-1.5 shell:min-h-8 ${
                           isSelected
-                            ? "bg-[var(--color-selected)] text-[var(--color-ink)]"
-                            : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                            ? "bg-[var(--color-selected)] text-ink-1"
+                            : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
                         }`}
                       >
                         <form
@@ -1210,7 +1222,7 @@ export function WorkspaceSidebar({
                             }}
                             maxLength={120}
                             aria-label="Curriculum map title"
-                            className="min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                            className="min-w-0 flex-1 rounded-control border border-hairline bg-well px-2 py-1 text-[12px] font-medium text-ink-1 outline-none focus:border-accent"
                           />
                           <button
                             type="submit"
@@ -1218,7 +1230,7 @@ export function WorkspaceSidebar({
                               isSavingCurriculumAction ||
                               !curriculumTitleDraft.trim()
                             }
-                            className="shrink-0 rounded-md bg-[var(--color-accent-button)] px-2 py-1 text-[10px] font-semibold text-[var(--color-accent-foreground)] disabled:opacity-50"
+                            className="shrink-0 rounded-control bg-accent-btn px-2 py-1 text-[12px] font-medium text-accent-fg disabled:opacity-50"
                           >
                             Save
                           </button>
@@ -1252,10 +1264,10 @@ export function WorkspaceSidebar({
                             }
                             title={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
                             aria-label={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
-                            className={`mobile-action-control rounded p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+                            className={`mobile-action-control rounded-control p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
                               isPinned
-                                ? "text-[var(--color-accent)]"
-                                : "text-[var(--color-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                ? "text-accent"
+                                : "text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                             }`}
                           >
                             {updatingPinnedCurriculumTreeId === tree.id ? (
@@ -1273,7 +1285,7 @@ export function WorkspaceSidebar({
                             }}
                             title={`Edit curriculum map ${tree.title}`}
                             aria-label={`Edit curriculum map ${tree.title}`}
-                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
+                            className="mobile-action-control rounded-control p-1 text-ink-3 opacity-0 hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -1282,7 +1294,7 @@ export function WorkspaceSidebar({
                             onClick={() => setCurriculumTreeToArchive(tree)}
                             title={`Archive curriculum map ${tree.title}`}
                             aria-label={`Archive curriculum map ${tree.title}`}
-                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100"
+                            className="mobile-action-control rounded-control p-1 text-ink-3 opacity-0 hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Archive className="h-3.5 w-3.5" />
                           </button>
@@ -1297,21 +1309,21 @@ export function WorkspaceSidebar({
               filteredArchivedCurriculumTrees.map((tree) => (
                 <div
                   key={tree.id}
-                  className={`group relative -mx-2 flex min-h-10 w-[calc(100%+16px)] items-center rounded-none text-[var(--color-muted)] hover:bg-[var(--color-hover)] ${
-                    collapsed ? "mb-1 justify-center" : "mb-0.5 px-[18px]"
+                  className={`group relative flex min-h-11 w-full items-center rounded-control text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-8 ${
+                    collapsed ? "mb-1 justify-center" : "mb-0.5 px-2.5"
                   }`}
                 >
-                  <Archive className="h-4 w-4 shrink-0" />
+                  <Archive className="h-3.5 w-3.5 shrink-0 text-ink-3" />
                   {!collapsed && tree.pinned_at !== null && (
                     <Pin
-                      className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
+                      className="ml-1 h-3 w-3 shrink-0 text-accent"
                       aria-label="Pinned. Restoring keeps it pinned."
                     />
                   )}
                   {!collapsed && (
                     <span
                       title={tree.title}
-                      className="min-w-0 flex-1 truncate pl-2.5 text-[11px]"
+                      className="min-w-0 flex-1 truncate pl-2 text-[13px] font-medium"
                     >
                       {tree.title}
                     </span>
@@ -1323,7 +1335,7 @@ export function WorkspaceSidebar({
                         onClick={() => void restoreArchivedCurriculumTree(tree)}
                         title={`Restore curriculum map ${tree.title}`}
                         aria-label={`Restore curriculum map ${tree.title}`}
-                        className="rounded p-1 hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
+                        className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-selected)] hover:text-ink-1"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                       </button>
@@ -1332,7 +1344,7 @@ export function WorkspaceSidebar({
                         onClick={() => setCurriculumTreeToDelete(tree)}
                         title={`Delete curriculum map "${tree.title}" permanently`}
                         aria-label={`Delete curriculum map "${tree.title}" permanently`}
-                        className="rounded p-1 hover:bg-red-100 hover:text-red-700"
+                        className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-danger"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1344,14 +1356,14 @@ export function WorkspaceSidebar({
               (showArchivedCurriculumTrees
                 ? filteredArchivedCurriculumTrees.length === 0
                 : filteredCurriculumTrees.length === 0) && (
-              <p className="px-2 py-4 text-[11px] leading-5 text-[var(--color-muted)]">
+              <p className="px-2.5 py-3 text-[12px] leading-5 text-ink-3">
                 {showArchivedCurriculumTrees
                   ? archivedCurriculumTrees.length
                     ? "No archived curriculum maps match"
                     : "No archived curriculum maps"
                   : curriculumTrees.length
                     ? "No curriculum maps match"
-                    : "Create a curriculum map to organize subjects."}
+                    : "No curriculum maps yet."}
               </p>
             )}
             </div>
@@ -1362,7 +1374,7 @@ export function WorkspaceSidebar({
               <button
                 type="button"
                 onClick={() => setShowArchivedWorkspaces(false)}
-                className="mb-2 -mx-2 flex w-[calc(100%+16px)] shrink-0 items-center gap-1.5 rounded-none px-[18px] py-1.5 text-left font-mono text-[11px] font-semibold text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                className="mb-1.5 flex min-h-11 w-full shrink-0 items-center gap-1.5 rounded-control px-2.5 py-1.5 text-left text-[12px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-8"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Back to recent
@@ -1372,31 +1384,31 @@ export function WorkspaceSidebar({
             {filteredArchivedWorkspaces.map((workspace) => (
               <div
                 key={workspace.id}
-                className={`group relative -mx-2 flex w-[calc(100%+16px)] items-center rounded-none text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] ${
+                className={`group relative flex w-full items-center rounded-control text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 ${
                   collapsed ? "mb-1 justify-center" : "mb-0.5"
                 }`}
               >
                 <div
                   title={collapsed ? workspace.title : undefined}
-                  className={`flex min-w-0 items-center gap-2.5 overflow-hidden py-2 ${
+                  className={`flex min-w-0 items-center gap-2 overflow-hidden py-1.5 ${
                     collapsed
-                      ? "h-10 w-10 justify-center px-0"
-                      : "min-h-10 flex-1 px-[18px]"
+                      ? "h-9 w-9 justify-center px-0"
+                      : "min-h-11 flex-1 px-2.5 shell:min-h-8"
                   }`}
                 >
-                  <Archive className="h-4 w-4 shrink-0" />
+                  <Archive className="h-3.5 w-3.5 shrink-0 text-ink-3" />
                   {!collapsed && workspace.pinned_at !== null && (
                     <Pin
-                      className="ml-1 h-3 w-3 shrink-0 text-[var(--color-accent)]"
+                      className="ml-1 h-3 w-3 shrink-0 text-accent"
                       aria-label="Pinned. Restoring keeps it pinned."
                     />
                   )}
                   {!collapsed && (
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[11px] font-medium">
+                      <span className="block truncate text-[13px] font-medium text-ink-1">
                         {workspace.title}
                       </span>
-                      <span className="mt-0.5 block truncate text-[9px] text-[var(--color-muted)]">
+                      <span className="mt-0.5 block truncate text-[12px] text-ink-3">
                         {workspace.root_domain}
                       </span>
                     </span>
@@ -1408,7 +1420,7 @@ export function WorkspaceSidebar({
                       type="button"
                       disabled={loadingWorkspaceAction !== null}
                       onClick={() => void restoreArchivedWorkspace(workspace)}
-                      className="rounded p-1 text-[var(--color-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] disabled:opacity-50"
+                      className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-selected)] hover:text-ink-1 disabled:opacity-50"
                       title={`Restore study space ${workspace.title}`}
                       aria-label={`Restore study space ${workspace.title}`}
                     >
@@ -1425,7 +1437,7 @@ export function WorkspaceSidebar({
                       onClick={() =>
                         void requestWorkspaceAction(workspace, "delete")
                       }
-                      className="rounded p-1 text-[var(--color-muted)] hover:bg-red-100 hover:text-red-700 disabled:opacity-50"
+                      className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-danger disabled:opacity-50"
                       title={`Delete study space "${workspace.title}" permanently`}
                       aria-label={`Delete study space "${workspace.title}" permanently`}
                     >
@@ -1441,7 +1453,7 @@ export function WorkspaceSidebar({
               </div>
             ))}
             {!collapsed && filteredArchivedWorkspaces.length === 0 && (
-              <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
+              <p className="px-2.5 py-3 text-[12px] text-ink-3">
                 {archivedWorkspaces.length
                   ? "No archived study spaces match"
                   : "No archived study spaces"}
@@ -1454,12 +1466,12 @@ export function WorkspaceSidebar({
             {isWorkspaceProgressVisible && loadingWorkspaceId && (
               <div
                 role="status"
-                className={`mb-3 shrink-0 rounded-lg bg-[var(--color-panel)] px-2.5 py-2 ${
-                  collapsed ? "mx-1" : "mx-1.5"
+                className={`mb-2 shrink-0 rounded-control border border-hairline bg-well px-2.5 py-2 ${
+                  collapsed ? "mx-1" : "mx-0.5"
                 }`}
               >
                 {!collapsed && (
-                  <p className="mb-1.5 truncate text-[10px] font-medium text-[var(--color-muted)]">
+                  <p className="mb-1.5 truncate text-[12px] font-medium text-ink-2">
                     Opening{" "}
                     {workspaces.find(
                       (workspace) => workspace.id === loadingWorkspaceId
@@ -1469,9 +1481,9 @@ export function WorkspaceSidebar({
                 <div
                   role="progressbar"
                   aria-label="Opening study space"
-                  className="workspace-loading-track h-1 overflow-hidden rounded-full bg-[var(--color-border)]"
+                  className="workspace-loading-track h-[2px] overflow-hidden rounded-full bg-canvas"
                 >
-                  <span className="workspace-loading-indicator block h-full w-[38%] rounded-full bg-[var(--color-accent)]" />
+                  <span className="workspace-loading-indicator block h-full w-[38%] rounded-full bg-accent" />
                 </div>
               </div>
             )}
@@ -1489,7 +1501,7 @@ export function WorkspaceSidebar({
                       <button
                         type="button"
                         onClick={() => setIsRecentExpanded((prev) => !prev)}
-                        className="mt-0.5 -mx-2 flex h-7 w-[calc(100%+16px)] items-center gap-1.5 rounded-none px-[18px] text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                        className="mt-0.5 flex min-h-11 w-full items-center gap-1.5 rounded-control px-2.5 text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-8"
                       >
                         <ChevronDown
                           className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
@@ -1504,7 +1516,7 @@ export function WorkspaceSidebar({
                   }
                   emptyState={
                     filteredWorkspaces.length === 0 ? (
-                      <p className="px-2 py-4 text-[11px] text-[var(--color-muted)]">
+                      <p className="px-2.5 py-3 text-[12px] text-ink-3">
                         {workspaces.length ? "No matches" : "No study spaces yet"}
                       </p>
                     ) : null
@@ -1553,10 +1565,10 @@ export function WorkspaceSidebar({
                               onClick={() =>
                                 void toggleWorkspacePin(workspace, !isPinned)
                               }
-                              className={`mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+                              className={`mobile-action-control rounded-control p-1 opacity-0 transition hover:bg-[var(--color-selected)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
                                 isPinned
-                                  ? "opacity-100 text-[var(--color-accent)]"
-                                  : ""
+                                  ? "opacity-100 text-accent"
+                                  : "text-ink-3 hover:text-ink-1"
                               }`}
                               title={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
                               aria-label={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
@@ -1576,7 +1588,7 @@ export function WorkspaceSidebar({
                                   "archive"
                                 )
                               }
-                              className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
+                              className="mobile-action-control rounded-control p-1 text-ink-3 opacity-0 transition hover:bg-[var(--color-selected)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
                               title={`Archive study space ${workspace.title}`}
                               aria-label={`Archive study space ${workspace.title}`}
                             >
@@ -1601,31 +1613,32 @@ export function WorkspaceSidebar({
         </>
       )}
 
-      <SidebarMomentumCard
-        collapsed={collapsed}
-        onNavigateHome={() => onNavigate("dashboard")}
-      />
+      <div className="mt-auto shrink-0 border-t border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)]">
+        <SidebarMomentumCard
+          collapsed={collapsed}
+          onNavigateHome={() => onNavigate("dashboard")}
+        />
 
-      <div
-        role="group"
-        aria-label="Account"
-        className={`flex shrink-0 items-center border-t border-[var(--color-border)] py-2 ${
-          collapsed ? "flex-col-reverse gap-1.5 px-2" : "gap-2 px-3"
-        }`}
-      >
+        <div
+          role="group"
+          aria-label="Account"
+          className={`flex shrink-0 items-center py-2 ${
+            collapsed ? "flex-col-reverse gap-1.5 px-2" : "gap-1.5 px-2"
+          }`}
+        >
         <button
           type="button"
           data-guide="profile"
           onClick={onEditProfile}
           title={collapsed ? profileName || "Profile" : undefined}
           aria-label={collapsed ? profileName || "Profile" : "Edit profile"}
-          className={`flex min-w-0 items-center overflow-hidden rounded-[var(--radius-control)] text-left text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
+          className={`flex min-w-0 items-center overflow-hidden rounded-control text-left transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
             collapsed
               ? "h-9 w-9 justify-center"
-              : "h-10 flex-1 gap-2.5 px-2.5"
+              : "min-h-11 flex-1 gap-2.5 px-2 py-1.5 shell:min-h-9"
           }`}
         >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent-soft)] text-[10px] font-semibold text-[var(--color-accent)]">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent-soft)] text-[11px] font-medium text-accent">
             {profileAvatar ? (
               <img
                 src={profileAvatar}
@@ -1640,11 +1653,11 @@ export function WorkspaceSidebar({
           </span>
           {!collapsed && (
             <span className="min-w-0 flex-1">
-              <span className="block truncate">
+              <span className="block truncate text-[13px] font-medium leading-tight text-ink-1">
                 {profileName.trim() || "Your profile"}
               </span>
-              <span className="mt-0.5 block truncate text-[10px] text-[var(--color-muted)]">
-                {profileFocus.trim() || "Personalize your study space"}
+              <span className="mt-0.5 block truncate text-[12px] leading-tight text-ink-3">
+                {profileFocus.trim() || "Profile"}
               </span>
             </span>
           )}
@@ -1655,12 +1668,13 @@ export function WorkspaceSidebar({
           onClick={onSettings}
           title="Settings"
           aria-label="Settings"
-          className={`flex shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
-            collapsed ? "h-9 w-9" : "h-10 w-10"
+          className={`flex shrink-0 items-center justify-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
+            collapsed ? "h-9 w-9" : "h-11 w-11 shell:h-9 shell:w-9"
           }`}
         >
-          <Settings className="h-4 w-4" aria-hidden="true" />
+          <Settings className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
         </button>
+      </div>
       </div>
 
     </aside>
@@ -1781,17 +1795,23 @@ function SidebarAction({
       aria-current={active ? "page" : undefined}
       title={collapsed ? label : undefined}
       aria-label={collapsed ? label : undefined}
-      className={`relative -mx-2 flex h-9 w-[calc(100%+16px)] items-center overflow-hidden rounded-none text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
+      className={`relative flex items-center overflow-hidden rounded-control text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] ${
         danger
-          ? "text-rose-700 hover:bg-rose-50"
+          ? "text-danger hover:bg-[var(--color-hover)]"
           : active
-            ? "bg-[var(--color-selected)] font-semibold text-[var(--color-accent)]"
-            : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            ? "bg-[var(--color-selected)] text-ink-1"
+            : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
       } ${
-        collapsed ? "justify-center" : "gap-2.5 rounded-none px-[18px]"
+        collapsed
+          ? "mx-auto h-9 w-9 justify-center"
+          : "min-h-11 w-full gap-2.5 px-2.5 shell:min-h-8"
       }`}
     >
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+      <span
+        className={`flex h-4 w-4 shrink-0 items-center justify-center ${
+          active && !danger ? "text-accent" : ""
+        }`}
+      >
         <Icon className="h-4 w-4" />
       </span>
       <span
@@ -1806,8 +1826,10 @@ function SidebarAction({
       </span>
       {badge !== undefined && (
         <span
-          className={`rounded-full bg-[var(--color-accent-soft)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--color-accent)] ${
-            collapsed ? "absolute right-0 top-0" : ""
+          className={`font-mono tabular-nums ${
+            collapsed
+              ? "absolute right-0.5 top-0.5 rounded-xs bg-well px-1 text-[10px] leading-tight text-ink-2"
+              : "text-[11px] font-normal text-ink-3"
           }`}
         >
           {badge}

@@ -4,6 +4,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { Download, LoaderCircle, RefreshCw } from "lucide-react";
 import { isMicrosoftStoreInstall as checkMicrosoftStoreInstall } from "../../services/tauri/appIpc";
+import { ICON_STROKE_WIDTH } from "../ui/Icon";
 import { isAndroidApp } from "../../utils/platform";
 
 interface UpdateIndicatorProps {
@@ -136,8 +137,8 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
       : "Check for updates";
 
   return (
-    <div className="border-t border-[var(--color-border)] pt-3">
-      <p className="px-2.5 pb-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+    <div className="border-t border-hairline pt-3">
+      <p className="px-2.5 pb-1.5 font-mono text-[12px] font-medium text-ink-3">
         App updates
       </p>
       <button
@@ -148,10 +149,10 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
             : void checkForUpdate(true)
         }
         disabled={isChecking || isInstalling}
-        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition disabled:cursor-wait disabled:opacity-70 ${
+        className={`flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-[12px] font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
           update
-            ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-            : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            ? "bg-accent-soft text-accent"
+            : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
         }`}
         aria-label={update ? `Install Noesis ${update.version}` : "Check for updates"}
         title={
@@ -164,16 +165,21 @@ export function UpdateIndicator({ onToast }: UpdateIndicatorProps) {
         }
       >
         {isChecking || isInstalling ? (
-          <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
         ) : update ? (
-          <Download className="h-3.5 w-3.5 shrink-0" />
+          <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
         ) : (
-          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+          <RefreshCw className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
         )}
         <span aria-hidden="true" className="truncate">
           {label}
         </span>
       </button>
+      {checkError && !update && (
+        <p role="status" className="mt-1 px-2.5 text-[12px] leading-4 text-danger">
+          {checkError}
+        </p>
+      )}
     </div>
   );
 }

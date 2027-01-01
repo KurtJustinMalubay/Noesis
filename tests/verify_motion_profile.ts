@@ -18,17 +18,17 @@ assert.equal(
 );
 assert.equal(
   getMotionProfile({}),
-  "efficient",
-  "devices that do not report capability metrics should use conservative motion"
+  "standard",
+  "devices that do not report capability metrics (e.g. Safari/Firefox) should default to standard motion"
 );
 assert.equal(
   getMotionProfile({ hardwareConcurrency: 8 }),
-  "efficient",
-  "a missing memory metric should keep the device in the conservative profile"
+  "standard",
+  "a missing memory metric (undefined navigator.deviceMemory) should keep capable devices in standard profile"
 );
 assert.equal(
   getMotionProfile({ deviceMemory: 0, hardwareConcurrency: Number.NaN }),
-  "efficient"
+  "standard"
 );
 assert.equal(getMotionDuration(200), 200);
 assert.equal(getMotionDuration(200, "efficient"), 150);

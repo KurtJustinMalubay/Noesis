@@ -6,6 +6,15 @@ import {
   getDueCalendarReminders,
 } from "../calendar/reminders";
 import { sendNativeNotification } from "../utils/nativeNotifications";
+import { getUserProgress } from "../db/repositories/gamificationRepo";
+import { getLocalDateKey } from "../lib/gamification";
+import {
+  buildHabitReminderMessage,
+  loadHabitReminderSettings,
+  markHabitReminderSentForDate,
+  shouldSendHabitReminder,
+  wasHabitReminderSentForDate,
+} from "../utils/habitReminders";
 
 const REMINDER_SENT_STORAGE_KEY = "noesis.calendar.reminder-sent.v1";
 
@@ -27,7 +36,7 @@ export function useCalendarReminderChecker({
   const checkingCalendarReminders = useRef(false);
 
   useEffect(() => {
-    if (!dbReady || !studyCalendarEnabled || calendarEvents.length === 0) {
+    if (!dbReady) {
       return;
     }
 
@@ -36,6 +45,39 @@ export function useCalendarReminderChecker({
       if (checkingCalendarReminders.current) return;
       checkingCalendarReminders.current = true;
       try {
+        // Opt-in daily study habit reminder (fires at most once per day if goal unmet).
+        const habitSettings = loadHabitReminderSettings();
+        const todayKey = getLocalDateKey();
+        if (habitSettings.enabled && !wasHabitReminderSentForDate(todayKey)) {
+          const progress = await getUserProgress().catch(() => null);
+          if (
+            progress &&
+            shouldSendHabitReminder({
+              enabled: habitSettings.enabled,
+              targetTime: habitSettings.time,
+              now: new Date(),
+              todayKey,
+              alreadySentDate: null,
+              dailyXp: progress.dailyXp,
+              dailyGoal: progress.dailyGoal,
+            })
+          ) {
+            const msg = buildHabitReminderMessage({
+              streakCount: progress.streakCount,
+              streakFreezes: progress.streakFreezes,
+              dailyXp: progress.dailyXp,
+              dailyGoal: progress.dailyGoal,
+            });
+            if (await sendNativeNotification(msg.title, msg.body)) {
+              markHabitReminderSentForDate(todayKey);
+            }
+          }
+        }
+
+        if (!studyCalendarEnabled || calendarEvents.length === 0) {
+          return;
+        }
+
         let sentKeys = new Set<string>();
         try {
           const serialized = localStorage.getItem(REMINDER_SENT_STORAGE_KEY);

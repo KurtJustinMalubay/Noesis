@@ -5,13 +5,21 @@ import {
   generateNodeQuiz,
   loadQuizPreferences,
   gradeSubjectiveBatch,
-  parseQuizPayload,
 } from "../src/ai/quizService.ts";
 import {
   gradeObjectiveQuizAnswer,
   normalizeQuizQuestions,
 } from "../src/ai/diagnosticQuiz.ts";
+import { parseSafeJson } from "../src/ai/jsonSafeParser.ts";
 import type { GraphNode } from "../src/types/domain.ts";
+
+function parseQuizPayloadForTest(raw: string, nodeId: string) {
+  const parsed = parseSafeJson<unknown>(raw);
+  return normalizeQuizQuestions(
+    Array.isArray(parsed) ? { questions: parsed } : parsed,
+    nodeId
+  );
+}
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
@@ -54,7 +62,7 @@ async function run(): Promise<void> {
     "cancelled quiz generation should stop before making a model request"
   );
 
-  const parsed = parseQuizPayload(
+  const parsed = parseQuizPayloadForTest(
     '```json\n[{"id":"q1","type":"mcq","prompt":"Which is $2 + 2$?","options":["3","4","5","6"],"answerIndex":1,"explanation":"Four."},{"id":"bad","type":"mcq","prompt":"bad","options":["A"],"answerIndex":0,"explanation":"invalid"}]\n```',
     "node-1"
   );
@@ -68,7 +76,7 @@ async function run(): Promise<void> {
     "fenced root arrays should coerce into safe quiz questions with four MCQ options"
   );
 
-  const normalizedFallbacks = parseQuizPayload(
+  const normalizedFallbacks = parseQuizPayloadForTest(
     '{"questions":[{"type":"coding","prompt":"Return two lines.","starterCode":"first\\\\nsecond","sampleCases":{"input":1,"output":2},"hints":["Check each line"]},{"type":"open_ended","expectedKeyPoints":["Name the invariant"],"sampleAnswer":"It stays true."}]}',
     "node-fallbacks"
   );
@@ -82,7 +90,7 @@ async function run(): Promise<void> {
     "coding and open-ended questions should receive safe field defaults and normalized sample data"
   );
 
-  const tolerantParsed = parseQuizPayload(
+  const tolerantParsed = parseQuizPayloadForTest(
     JSON.stringify({
       questions: [
         {
@@ -119,7 +127,7 @@ async function run(): Promise<void> {
 
   let invalidPayloadThrew = false;
   try {
-    parseQuizPayload('{"questions":[]}', "node-1");
+    parseQuizPayloadForTest('{"questions":[]}', "node-1");
   } catch (error) {
     invalidPayloadThrew =
       error instanceof Error && error.message.includes("no valid questions");
@@ -748,22 +756,22 @@ async function run(): Promise<void> {
       generationPrompts[0].includes(
         "Required questions: 1 mcq, 1 open_ended, 1 coding"
       ) &&
-      generationPrompts[0].includes("Learner context:") &&
+      generationPrompts[0].includes("General level") &&
       generationPrompts[0].includes(
-        "Difficulty order: easy, medium, hard"
+        "Difficulty order (by position): easy, medium, hard"
       ) &&
-      generationPrompts[0].includes("Source lesson diagram (Mermaid)") &&
+      generationPrompts[0].includes("Source lesson diagram (Mermaid") &&
       generationPrompts[0].includes("optional visual stimulus") &&
-      generationPrompts[0].includes("never diagram") &&
-      generationSystemInstructions[0].includes(
-        "Diagram questions must ask the learner to create"
-      ) &&
-      generationSystemInstructions[0].includes(
-        "those belong to open_ended"
-      ) &&
+      generationPrompts[0].includes("never type diagram") &&
+      !generationSystemInstructions[0].includes("matching:") &&
+      !generationSystemInstructions[0].includes("ordering:") &&
+      generationSystemInstructions[0].includes("coding:") &&
+      !generationSystemInstructions[1].includes("mcq:") &&
+      generationSystemInstructions[1].includes("coding:") &&
       generationPrompts[1].includes("Missing question counts: 1 coding") &&
+      !generationPrompts[1].includes("1 mcq, 1 open_ended") &&
       generationBudgets[0] >= 1300,
-    "quiz generation should use a concise format request, then merge valid missing questions"
+    "quiz generation should dynamically scope format rules and avoid contradictory retry counts"
   );
 
   const existingQuizQuestion = {
@@ -816,9 +824,7 @@ async function run(): Promise<void> {
       appendedQuestions.length === 1 &&
       appendedQuestions[0].prompt !== existingQuizQuestion.prompt &&
       appendedQuestions[0].id !== existingQuizQuestion.id &&
-      appendGenerationPrompts[0].includes(
-        "Questions already in this quiz (do not repeat or paraphrase)"
-      ),
+      appendGenerationPrompts[0].includes("Do not repeat or paraphrase"),
     "append generation should exclude existing prompts and produce unique question ids"
   );
 
@@ -972,7 +978,7 @@ async function run(): Promise<void> {
   assert(
     hostedProviderQuestions.length === 12 &&
       hostedProviderCalls === 1 &&
-      !hostedProviderPrompt.includes("Batch 1 of"),
+      !hostedProviderPrompt.includes("Batch 1/"),
     "hosted OpenAI-compatible providers should generate a quiz in one request instead of local-model batches"
   );
 
@@ -1047,14 +1053,14 @@ async function run(): Promise<void> {
         };
         return (
           format.type === "json_schema" &&
-          format.json_schema?.strict === true &&
+          format.json_schema?.strict === false &&
           format.json_schema.schema?.type === "object" &&
           format.json_schema.schema?.additionalProperties === false &&
           Array.isArray(format.json_schema.schema?.required) &&
           format.json_schema.schema.required.includes("questions")
         );
       }),
-    "each local quiz batch should request a strict JSON object with a required questions array"
+    "each local quiz batch should preserve optional question properties instead of forcing strict all-keys required"
   );
 
   let localMcqCalls = 0;

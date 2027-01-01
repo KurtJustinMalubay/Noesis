@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ChevronUp, Compass, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Compass, X } from "lucide-react";
 import { useDelayedUnmount } from "../../../shared/layout/AnimatedPresence";
+import { Button } from "../../../shared/ui/Button";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ToggleSwitch } from "../../../shared/ui/ToggleSwitch";
+import { SHELL_BREAKPOINT } from "../../../utils/platform";
+import { scrollWithinContainer } from "../../../utils/scrollWithinContainer";
 
 type GuideView = "dashboard" | "graph" | "curriculum" | "excalidraw" | "calendar";
 type GuideNavView = "dashboard" | "graph" | "curriculum" | "calendar";
@@ -147,14 +152,16 @@ interface AppGuideProps {
   onComplete: () => void;
 }
 
+const MOBILE_MEDIA_QUERY = `(max-width: ${SHELL_BREAKPOINT - 0.02}px)`;
+
 function useIsMobileLayout() {
   const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === "undefined") return false;
-    return window.matchMedia("(max-width: 760px)").matches;
+    return window.matchMedia(MOBILE_MEDIA_QUERY).matches;
   });
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 760px)");
+    const media = window.matchMedia(MOBILE_MEDIA_QUERY);
     const update = () => setIsMobile(media.matches);
     update();
     media.addEventListener("change", update);
@@ -314,9 +321,9 @@ export function AppGuide({
     return () => {
       const opener = previousFocus.current;
       if (opener?.isConnected && !opener.closest("[inert]")) {
-        opener.focus();
+        opener.focus({ preventScroll: true });
       } else if (!isGuideOpenRef.current) {
-        findVisibleGuideTarget("dashboard-tab")?.focus();
+        findVisibleGuideTarget("dashboard-tab")?.focus({ preventScroll: true });
       }
     };
   }, [isOpen, mounted]);
@@ -326,10 +333,10 @@ export function AppGuide({
     const frameId = window.requestAnimationFrame(() => {
       const target = findVisibleGuideTarget(step.target);
       if (target) {
-        target.scrollIntoView({ block: "center", inline: "nearest" });
+        scrollWithinContainer(target, { block: "center" });
         target.focus({ preventScroll: true });
       } else {
-        dialogRef.current?.focus();
+        dialogRef.current?.focus({ preventScroll: true });
       }
     });
     return () => window.cancelAnimationFrame(frameId);
@@ -425,11 +432,36 @@ export function AppGuide({
     updateTarget();
     window.addEventListener("resize", updateTarget);
     window.addEventListener("scroll", updateTarget, true);
-    const interval = window.setInterval(updateTarget, 300);
+    let resizeObserver: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
+    let observedTarget: Element | null = findVisibleGuideTarget(step.target);
+    const syncObservedTarget = () => {
+      const nextTarget = findVisibleGuideTarget(step.target);
+      if (resizeObserver && nextTarget !== observedTarget) {
+        if (observedTarget) resizeObserver.unobserve(observedTarget);
+        if (nextTarget) resizeObserver.observe(nextTarget);
+        observedTarget = nextTarget;
+      }
+      updateTarget();
+    };
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(updateTarget);
+      if (observedTarget) resizeObserver.observe(observedTarget);
+    }
+    if (typeof MutationObserver !== "undefined") {
+      mutationObserver = new MutationObserver(syncObservedTarget);
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "style", "hidden", "aria-hidden", "data-guide-target"],
+      });
+    }
     return () => {
       window.removeEventListener("resize", updateTarget);
       window.removeEventListener("scroll", updateTarget, true);
-      window.clearInterval(interval);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
     };
   }, [currentView, isOpen, step, pausedForModal, isMobileMenuOpen, activeModal]);
 
@@ -501,7 +533,7 @@ export function AppGuide({
     >
       {showSpotlight && targetRect && (
         <div
-          className="app-guide-spotlight motion-spotlight fixed rounded-xl border-2 border-[var(--accent-primary)]"
+          className="app-guide-spotlight motion-spotlight fixed rounded-card border-2 border-[var(--color-accent)]"
           style={{
             left: targetRect.left - 6,
             top: targetRect.top - 6,
@@ -520,29 +552,29 @@ export function AppGuide({
         aria-describedby="app-guide-task"
         data-motion="popover"
         tabIndex={-1}
-        className={`motion-popover pointer-events-auto fixed ${cardPositionClass} overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 font-[var(--font-ui)] text-[var(--text-primary)] shadow-[0_16px_48px_rgba(0,0,0,0.28)] sm:p-5`}
+        className={`motion-popover pointer-events-auto fixed ${cardPositionClass} overflow-y-auto rounded-modal border border-hairline bg-overlay p-4 font-sans text-ink-1 shadow-overlay sm:p-5`}
       >
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-secondary)] sm:text-[11px]">
-              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-              Guide
-            </p>
-            <p className="mt-1 text-[11px] text-[var(--text-secondary)] sm:text-xs">
-              Step {safeIndex + 1} of {steps.length}
+            <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink-3">
+              <Compass className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              <span>Guide</span>
+              <span className="font-mono tabular-nums text-ink-3">
+                · {safeIndex + 1}/{steps.length}
+              </span>
             </p>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             aria-label="Close guide"
           >
-            <X className="h-4 w-4" />
-          </button>
+            <X className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+          </Button>
         </header>
 
-        <div className="mt-3 flex gap-1.5" aria-label="Guide progress">
+        <div className="mt-2 flex gap-1" aria-label="Guide progress">
           {steps.map((item, index) => (
             <button
               key={item.id}
@@ -550,25 +582,28 @@ export function AppGuide({
               onClick={() => navigateToStep(index)}
               aria-label={`Go to step ${index + 1}: ${item.title}`}
               aria-current={index === safeIndex ? "step" : undefined}
-              className="group flex min-h-11 min-w-0 flex-1 items-center"
+              className="group flex min-h-11 min-w-0 flex-1 items-center shell:min-h-6"
             >
               <span
-                className={`h-1.5 w-full rounded-full transition-colors ${
+                className={`h-[2px] w-full rounded-xs transition-colors ${
                   index === safeIndex
-                    ? "bg-[var(--accent-primary)]"
+                    ? "bg-accent"
                     : index < safeIndex
-                      ? "bg-[var(--accent-soft)]"
-                      : "bg-[var(--border-subtle)] group-hover:bg-[var(--accent-soft)]"
+                      ? "bg-[color-mix(in_srgb,var(--color-accent)_40%,transparent)]"
+                      : "bg-hairline group-hover:bg-strong-line"
                 }`}
               />
             </button>
           ))}
         </div>
 
-        <h2 aria-live="polite" className="mt-3 text-base font-semibold tracking-tight">
+        <h2
+          aria-live="polite"
+          className="mt-2 font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-ink-1"
+        >
           {step.title}
         </h2>
-        <p id="app-guide-task" role="status" className="mt-1.5 text-sm leading-6 text-[var(--text-secondary)]">
+        <p id="app-guide-task" role="status" className="mt-1.5 text-[13px] leading-5 text-ink-2">
           {pausedForModal
             ? "Finish the open dialog, then this guide will continue here."
             : modalOwnedStepActive
@@ -577,75 +612,66 @@ export function AppGuide({
         </p>
 
         {targetMissing && !pausedForModal && (
-          <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
+          <div className="mt-3 rounded-card border border-hairline bg-well px-3 py-2 text-[12px] leading-5 text-ink-2">
             {showMenuHint ? (
               <div className="flex items-center justify-between gap-3">
                 <span>This control is in the menu on mobile.</span>
-                <button
-                  type="button"
-                  onClick={onOpenMobileMenu}
-                  className="min-h-11 shrink-0 rounded-lg bg-[var(--accent-primary)] px-3 text-xs font-semibold text-[var(--bg-surface)]"
-                >
+                <Button variant="primary" size="sm" onClick={onOpenMobileMenu}>
                   Open menu
-                </button>
+                </Button>
               </div>
             ) : (
               <span>
-                Canâ€™t find this control right now. You can skip this step or go back.
+                Can’t find this control right now. You can skip this step or go back.
               </span>
             )}
           </div>
         )}
 
         {pausedForMobileMenu && !pausedForModal && (
-          <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
+          <div className="mt-3 rounded-card border border-hairline bg-well px-3 py-2 text-[12px] leading-5 text-ink-2">
             Pick an item from the menu, then the guide will continue.
           </div>
         )}
 
-        <label className="mt-4 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs sm:text-sm">
-          <span>Show guide on startup</span>
-          <input
-            type="checkbox"
+        <div className="mt-4 flex min-h-11 items-center justify-between gap-3 border-t border-hairline pt-3">
+          <span id="app-guide-startup-label" className="text-[13px] text-ink-2">
+            Show guide on startup
+          </span>
+          <ToggleSwitch
             checked={showOnStartup}
-            onChange={(event) => onShowOnStartupChange(event.target.checked)}
-            className="h-4 w-4 accent-[var(--accent-primary)]"
+            onChange={onShowOnStartupChange}
+            aria-labelledby="app-guide-startup-label"
           />
-        </label>
+        </div>
 
-        <footer className="mt-4 flex items-center justify-between gap-3">
-          <button
-            type="button"
+        <footer className="mt-3 flex items-center justify-between gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => {
               onComplete();
               onClose();
             }}
-            className="min-h-11 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] sm:text-sm"
           >
             Skip guide
-          </button>
+          </Button>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="icon"
               onClick={() => navigateToStep(safeIndex - 1)}
               disabled={safeIndex === 0}
-              className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
               aria-label="Previous step"
             >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={completeCurrentStep}
-              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 text-xs font-semibold text-[var(--bg-surface)] transition hover:brightness-95 sm:text-sm"
-            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            </Button>
+            <Button variant="primary" size="sm" onClick={completeCurrentStep}>
               {safeIndex === steps.length - 1 ? "Finish" : "Next"}
-              {safeIndex < steps.length - 1 ? (
-                <ArrowRight className="h-4 w-4" />
-              ) : (
-                <ChevronUp className="h-4 w-4 rotate-45 opacity-0" aria-hidden="true" />
+              {safeIndex < steps.length - 1 && (
+                <ArrowRight className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               )}
-            </button>
+            </Button>
           </div>
         </footer>
       </section>

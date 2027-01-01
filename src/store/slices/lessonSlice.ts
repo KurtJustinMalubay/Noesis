@@ -6,6 +6,8 @@ import {
   type LessonGenerationStageState,
 } from "../../ai/curriculumService";
 import { serializeLessonGeneration } from "../../ai/lessonGenerationQueue";
+import { hapticTap } from "../../lib/haptics";
+import { playBlockedCue, playReadyCue } from "../../lib/sound";
 import { isBrowserDevPreview } from "../../db/client";
 import {
   getDueFlashcards,
@@ -267,6 +269,24 @@ async function ensureLessonPagesLoaded(
   return [];
 }
 
+function mergeCitationLists(
+  existingJson: string | null | undefined,
+  incoming: string[]
+): string[] {
+  let existing: string[] = [];
+  if (existingJson) {
+    try {
+      const parsed = JSON.parse(existingJson) as unknown;
+      if (Array.isArray(parsed)) {
+        existing = parsed.filter((item): item is string => typeof item === "string");
+      }
+    } catch {
+      existing = [];
+    }
+  }
+  return Array.from(new Set([...existing, ...incoming]));
+}
+
 async function generateFirstLessonPage(
   set: SetState,
   get: GetState,
@@ -274,9 +294,9 @@ async function generateFirstLessonPage(
   mode: "start" | "regenerateLesson"
 ) {
   const workspaceTitle = getWorkspaceTitle(get, node.workspace_id);
-  const context = await buildLessonContext(node);
   const onStage = (stage: LessonGenerationStageState) =>
     setNodeStage(set, get, node.id, stage);
+  const context = await buildLessonContext(node, onStage);
 
   const outline = await generateLessonOutline(
     node,
@@ -312,7 +332,9 @@ async function generateFirstLessonPage(
   };
 
   const agg = await replaceLessonPages(node.id, [firstPage]);
-  const citationsJson = JSON.stringify(context.citations);
+  const citationsJson = JSON.stringify(
+    Array.from(new Set([...context.citations, ...generated.citations]))
+  );
   if (mode === "start") {
     await hydrateNodeBatch(
       node.id,
@@ -377,6 +399,8 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
     if (!node) return;
 
     if (node.status === "locked") {
+      playBlockedCue();
+      hapticTap();
       get().showToast("Complete prerequisite nodes first to unlock this concept.");
       return;
     }
@@ -449,10 +473,12 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
     if (!node) return;
 
     setNodeHydrating(set, get, nodeId, { type: "start" });
+    const startedAt = Date.now();
     try {
       await serializeLessonGeneration(() =>
         generateFirstLessonPage(set, get, node, "start")
       );
+      if (Date.now() - startedAt >= 3000) playReadyCue();
     } catch (err) {
       setNodeError(
         set,
@@ -485,10 +511,13 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
     }
 
     setNodeHydrating(set, get, nodeId, { type: "generateNext" });
+    const startedAt = Date.now();
     try {
       await serializeLessonGeneration(async () => {
         const workspaceTitle = getWorkspaceTitle(get, node.workspace_id);
-        const context = await buildLessonContext(node);
+        const onStage = (stage: LessonGenerationStageState) =>
+          setNodeStage(set, get, nodeId, stage);
+        const context = await buildLessonContext(node, onStage);
         const generated = await generateLessonPage(
           node,
           workspaceTitle,
@@ -496,7 +525,7 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
           nextIndex,
           existingPages,
           context,
-          (stage) => setNodeStage(set, get, nodeId, stage)
+          onStage
         );
         const newPage: LessonPage = {
           node_id: nodeId,
@@ -507,8 +536,18 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
           created_at: Date.now(),
         };
         const agg = await saveLessonPage(newPage);
+        const mergedCitations = JSON.stringify(
+          mergeCitationLists(node.source_citations, generated.citations)
+        );
+        await updateNodeLessonContent(
+          nodeId,
+          agg.lessonMarkdown ?? generated.markdown,
+          agg.mermaidDiagram,
+          mergedCitations,
+          node.quiz_blueprint_json ?? null
+        );
         setNodeLessonPages(set, get, nodeId, [...existingPages, newPage]);
-        set((state) => ({
+          set((state) => ({
           nodes: state.nodes.map((item) =>
             item.id === nodeId
               ? {
@@ -516,11 +555,13 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
                   is_hydrated: 1,
                   lesson_markdown: agg.lessonMarkdown,
                   mermaid_diagram: agg.mermaidDiagram,
+                  source_citations: mergedCitations,
                 }
               : item
           ),
         }));
       });
+      if (Date.now() - startedAt >= 3000) playReadyCue();
     } catch (err) {
       setNodeError(
         set,
@@ -540,11 +581,14 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
     if (!node) return;
 
     setNodeHydrating(set, get, nodeId, { type: "generateMore" });
+    const startedAt = Date.now();
     try {
       await serializeLessonGeneration(async () => {
         const existingPages = await ensureLessonPagesLoaded(set, get, nodeId);
         const workspaceTitle = getWorkspaceTitle(get, node.workspace_id);
-        const context = await buildLessonContext(node);
+        const onStage = (stage: LessonGenerationStageState) =>
+          setNodeStage(set, get, nodeId, stage);
+        const context = await buildLessonContext(node, onStage);
         const baseOutline: LessonOutline = parseLessonOutline(
           node.lesson_outline_json
         ) ?? {
@@ -602,6 +646,16 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
           created_at: Date.now(),
         };
         const agg = await saveLessonPage(newPage);
+        const mergedCitations = JSON.stringify(
+          mergeCitationLists(node.source_citations, generated.citations)
+        );
+        await updateNodeLessonContent(
+          nodeId,
+          agg.lessonMarkdown ?? generated.markdown,
+          agg.mermaidDiagram,
+          mergedCitations,
+          node.quiz_blueprint_json ?? null
+        );
         setNodeLessonPages(set, get, nodeId, [...existingPages, newPage]);
         set((state) => ({
           nodes: state.nodes.map((item) =>
@@ -612,11 +666,13 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
                   lesson_markdown: agg.lessonMarkdown,
                   mermaid_diagram: agg.mermaidDiagram,
                   lesson_outline_json: outlineJson,
+                  source_citations: mergedCitations,
                 }
               : item
           ),
         }));
       });
+      if (Date.now() - startedAt >= 3000) playReadyCue();
     } catch (err) {
       setNodeError(
         set,
@@ -642,11 +698,14 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
     if (!node) return;
 
     setNodeHydrating(set, get, nodeId, { type: "regeneratePage", pageIndex });
+    const startedAt = Date.now();
     try {
       await serializeLessonGeneration(async () => {
         const existingPages = await ensureLessonPagesLoaded(set, get, nodeId);
         const workspaceTitle = getWorkspaceTitle(get, node.workspace_id);
-        const context = await buildLessonContext(node);
+        const onStage = (stage: LessonGenerationStageState) =>
+          setNodeStage(set, get, nodeId, stage);
+        const context = await buildLessonContext(node, onStage);
         const baseOutline: LessonOutline = parseLessonOutline(
           node.lesson_outline_json
         ) ?? {
@@ -684,6 +743,16 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
           created_at: Date.now(),
         };
         const agg = await saveLessonPage(updatedPage);
+        const mergedCitations = JSON.stringify(
+          mergeCitationLists(node.source_citations, generated.citations)
+        );
+        await updateNodeLessonContent(
+          nodeId,
+          agg.lessonMarkdown ?? generated.markdown,
+          agg.mermaidDiagram,
+          mergedCitations,
+          node.quiz_blueprint_json ?? null
+        );
         const nextPages = existingPages.some(
           (page) => page.page_index === pageIndex
         )
@@ -700,11 +769,13 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
                   is_hydrated: 1,
                   lesson_markdown: agg.lessonMarkdown,
                   mermaid_diagram: agg.mermaidDiagram,
+                  source_citations: mergedCitations,
                 }
               : item
           ),
         }));
       });
+      if (Date.now() - startedAt >= 3000) playReadyCue();
       get().showToast(`Page ${pageIndex + 1} regenerated.`);
     } catch (error) {
       setNodeError(
@@ -727,10 +798,12 @@ export const createLessonSlice = (set: SetState, get: GetState): LessonSlice => 
     if (!node) return;
 
     setNodeHydrating(set, get, nodeId, { type: "regenerateLesson" });
+    const startedAt = Date.now();
     try {
       await serializeLessonGeneration(() =>
         generateFirstLessonPage(set, get, node, "regenerateLesson")
       );
+      if (Date.now() - startedAt >= 3000) playReadyCue();
       get().showToast("Lesson regenerated.");
     } catch (error) {
       setNodeError(

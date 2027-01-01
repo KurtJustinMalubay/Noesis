@@ -7,6 +7,8 @@ import { PathMapToggle, type StudyViewMode } from "../features/canvas/components
 import { GuideDagPreview } from "../features/guide/components/GuideDagPreview";
 import StudyCalendarView from "../features/calendar/components/StudyCalendarView";
 import { FloatingProgressHeader } from "../shared/layout/FloatingProgressHeader";
+
+import { PATH_TOP_FADE_MASK, useScrolledPast } from "../hooks/useScrolledPast";
 import { LessonTutorPanels } from "./LessonTutorPanels";
 import type { DashboardSnapshot } from "../db/repositories/dashboardRepo";
 import type { AiUsageSummary } from "../ai/usage";
@@ -141,7 +143,7 @@ export interface MainWorkspaceContentProps {
   onSetSelectedCurriculumTreeId: (id: string | null) => void;
   onSetIsCreatingCurriculumTree: (creating: boolean) => void;
   onNewCurriculumMap: () => void;
-  onOpenReview: () => void | Promise<void>;
+  onOpenReview: (nodeId?: string | null) => void | Promise<void>;
   onResetDiagnosticAttempt: (nodeId: string) => Promise<void>;
 
   // Dag canvas handlers
@@ -191,7 +193,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
     } catch {
       // ignore storage read errors
     }
-    return window.matchMedia("(max-width: 767px)").matches ? "path" : "path";
+    return "path";
   });
   const handleStudyViewModeChange = (mode: StudyViewMode) => {
     setStudyViewMode(mode);
@@ -326,14 +328,19 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
     onOpenVault,
   } = props;
 
+  const {
+    isScrolledPast: isStudyPathScrolled,
+    onScroll: handleStudyPathScroll,
+  } = useScrolledPast(8, activeWorkspaceId);
+
   return (
-    <main className="relative flex min-h-0 flex-1 overflow-x-hidden overflow-y-hidden">
-      <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+    <main className="relative flex min-h-0 flex-1 overflow-clip">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-clip">
         <div
           aria-hidden={mainView !== "curriculum"}
           inert={mainView !== "curriculum"}
           data-active={mainView === "curriculum"}
-          className="app-page-panel absolute inset-0 flex h-full min-h-0 min-w-0"
+          className="app-page-panel absolute inset-0 flex h-full min-h-0 min-w-0 overflow-clip"
         >
           <CurriculumTreeDagView
             isActive={mainView === "curriculum"}
@@ -374,7 +381,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
           inert={mainView === "curriculum"}
           data-active={mainView !== "curriculum"}
           data-excalidraw-canvas={mainView === "excalidraw"}
-          className="app-page-panel absolute inset-0 flex h-full min-h-0 min-w-0"
+          className="app-page-panel absolute inset-0 flex h-full min-h-0 min-w-0 overflow-clip"
         >
           {mainView === "calendar" ? (
             <StudyCalendarView
@@ -383,6 +390,8 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
                 return {
                   id: workspace.id,
                   title: workspace.title,
+                  nodeCount: progress?.nodeCount ?? 0,
+                  masteredCount: progress?.masteredCount ?? 0,
                   unmasteredCount: Math.max(
                     0,
                     (progress?.nodeCount ?? 0) - (progress?.masteredCount ?? 0)
@@ -488,7 +497,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
               </div>
             ) : (
               <div className="view-crossfade flex flex-1 items-center justify-center p-8 text-center">
-                <p className="max-w-sm text-xs leading-5 text-[var(--color-muted)]">
+                <p className="max-w-sm text-[13px] leading-relaxed text-ink-2">
                   Select or create a study space before opening Excalidraw boards.
                 </p>
               </div>
@@ -506,24 +515,24 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
                 />
               ) : (
                 <>
-                  <p className="font-mono text-[10px] text-[var(--color-muted)]">
+                  <p className="text-[12px] text-ink-3">
                     Study space
                   </p>
-                  <h2 className="mt-3 text-xl font-semibold tracking-tight">
+                  <h2 className="mt-2 font-serif text-[24px] font-medium leading-tight tracking-[-0.02em] text-ink-1">
                     No study space selected
                   </h2>
                   <div className="mt-5 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onSetActiveModal("new_workspace")}
-                      className="rounded-lg bg-[var(--color-accent-button)] px-4 py-2.5 text-xs font-semibold text-white transition hover:brightness-95"
+                      className="rounded-control bg-accent-btn px-4 py-2 text-[13px] font-medium text-accent-fg transition hover:brightness-105"
                     >
                       Create study space
                     </button>
                     <button
                       type="button"
                       onClick={() => onSetActiveModal("vault")}
-                      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+                      className="rounded-control border border-hairline bg-raised px-4 py-2 text-[13px] font-medium text-ink-1 transition hover:bg-[var(--color-hover)]"
                     >
                       Add notes
                     </button>
@@ -535,16 +544,13 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
             <div
               key={activeWorkspace.id}
               data-guide="canvas"
-              className="view-crossfade relative flex min-w-0 flex-1 flex-col"
+              className="view-crossfade relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip"
             >
-              {/* Mobile in-flow sub-header (prevents floating pills from overlapping Trail progress) */}
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-canvas)] px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
+              {/* Mobile in-flow sub-header (prevents floating controls from overlapping syllabus header) */}
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate font-serif text-[16px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
                     {activeWorkspace.title}
-                  </span>
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                    {activeWorkspaceMasteredCount}/{nodes.length}
                   </span>
                 </div>
                 {!isLessonPanelOpen && (
@@ -552,20 +558,33 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
                 )}
               </div>
 
-              {/* Desktop floating pills */}
-              <div className="hidden shell:block">
-                <FloatingProgressHeader
-                  title={activeWorkspace.title}
-                  masteredCount={activeWorkspaceMasteredCount}
-                  totalCount={nodes.length}
-                  label="Study space"
-                />
-                {!isLessonPanelOpen && (
-                  <div className="absolute right-4 top-4 z-20">
-                    <PathMapToggle mode={studyViewMode} onChange={handleStudyViewModeChange} />
+              {/* Desktop header controls */}
+              {studyViewMode === "path" && !(isGuideOpen && nodes.length === 0) ? (
+                <div className="hidden shrink-0 items-center justify-between gap-4 border-b border-hairline bg-canvas px-6 py-3 shell:flex">
+                  <div className="flex min-w-0 items-center gap-4">
+                    <h1 className="truncate font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
+                      {activeWorkspace.title}
+                    </h1>
                   </div>
-                )}
-              </div>
+                  {!isLessonPanelOpen && (
+                    <PathMapToggle mode={studyViewMode} onChange={handleStudyViewModeChange} />
+                  )}
+                </div>
+              ) : (
+                <div className="hidden shell:block">
+                  <FloatingProgressHeader
+                    title={activeWorkspace.title}
+                    masteredCount={activeWorkspaceMasteredCount}
+                    totalCount={nodes.length}
+                    label="Study space"
+                  />
+                  {!isLessonPanelOpen && (
+                    <div className="absolute right-4 top-4 z-20">
+                      <PathMapToggle mode={studyViewMode} onChange={handleStudyViewModeChange} />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {isGuideOpen && nodes.length === 0 ? (
                 <GuideDagPreview
@@ -575,13 +594,16 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
                 />
               ) : studyViewMode === "path" ? (
                 <div
-                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-24 pt-4 shell:pt-16 sm:px-4 lg:pb-8"
-                  style={{
-                    maskImage:
-                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
-                    WebkitMaskImage:
-                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
-                  }}
+                  onScroll={handleStudyPathScroll}
+                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-10 pt-4 shell:px-6 shell:pb-16 shell:pt-5"
+                  style={
+                    isStudyPathScrolled
+                      ? {
+                          maskImage: PATH_TOP_FADE_MASK,
+                          WebkitMaskImage: PATH_TOP_FADE_MASK,
+                        }
+                      : undefined
+                  }
                 >
                   <StudyPathView
                     nodes={nodes}
@@ -592,11 +614,13 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
                     onStartNode={(id) => {
                       setPathPreviewNodeId(id);
                       if (dueNodeIds?.has(id) && flashcardsEnabled) {
-                        void onOpenReview();
+                        void onOpenReview(id);
                         return;
                       }
                       void onSelectNode(id);
                     }}
+                    onEmptyAction={() => handleStudyViewModeChange("map")}
+                    emptyActionLabel="Switch to Graph"
                   />
                 </div>
               ) : (
@@ -606,6 +630,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
                   isNativeFullscreen={isFullscreen}
                   nodes={nodes}
                   edges={edges}
+                  dueNodeIds={dueNodeIds}
                   layoutMode={activeWorkspace.layout_mode}
                   selectedNodeId={selectedNodeId}
                   showDots={showCanvasDots}

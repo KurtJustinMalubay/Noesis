@@ -10,19 +10,22 @@ function isNonTauriBrowser(): boolean {
 }
 
 export async function setNativeFullscreen(enabled: boolean): Promise<boolean> {
-  if (isAndroidApp() || isNonTauriBrowser()) return enabled;
+  if (isAndroidApp()) return true;
+  if (isNonTauriBrowser()) return enabled;
   const window = getCurrentWindow();
   await window.setFullscreen(enabled);
   return window.isFullscreen();
 }
 
 export async function getNativeFullscreen(): Promise<boolean> {
-  if (isAndroidApp() || isNonTauriBrowser()) return false;
+  if (isAndroidApp()) return true;
+  if (isNonTauriBrowser()) return false;
   return getCurrentWindow().isFullscreen();
 }
 
 export async function toggleNativeFullscreen(): Promise<boolean> {
-  if (isAndroidApp() || isNonTauriBrowser()) return false;
+  if (isAndroidApp()) return true;
+  if (isNonTauriBrowser()) return false;
   const window = getCurrentWindow();
   await window.setFullscreen(!(await window.isFullscreen()));
   return window.isFullscreen();

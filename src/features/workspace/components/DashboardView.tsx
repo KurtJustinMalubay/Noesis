@@ -1,23 +1,12 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
-  ChartNoAxesColumn,
-  CheckCircle2,
-  Circle,
+  Check,
+  ChevronRight,
   Flame,
-  GitBranch,
-  Layers,
-  Network,
+  Plus,
   RotateCcw,
-  Shapes,
   Shield,
-  Zap,
 } from "lucide-react";
 import type { DashboardSnapshot } from "../../../db/repositories/dashboardRepo";
 import {
@@ -29,10 +18,23 @@ import type { AiUsageSummary } from "../../../ai/usage";
 import type { CalendarEvent } from "../../../calendar/types";
 import { differenceInIsoDays, toLocalIsoDate } from "../../../calendar/dateUtils";
 import { useGamification } from "../../../hooks/useGamification";
-import { getLevelProgress } from "../../../lib/gamification";
-
-const MIN_WORKSPACE_LIMIT = 1;
-const MAX_WORKSPACE_LIMIT = 6;
+import { useCalmMode } from "../../../lib/calmMode";
+import {
+  STREAK_STITCH_INK_COST,
+  canStitchStreak,
+  getWarmupBoostRemainingMinutes,
+  isWarmupBoostActive,
+} from "../../../lib/gamification";
+import { computeExamReadiness } from "../../../lib/examReadiness";
+import { DailyWarmupModal } from "../../gamification/components/DailyWarmupModal";
+import { ScholarsFolioModal } from "../../gamification/components/ScholarsFolioModal";
+import { FocusSprintPill } from "../../gamification/components/FocusSprintPill";
+import { Button } from "../../../shared/ui/Button";
+import { ExcalidrawIcon } from "../../../shared/ui/ExcalidrawIcon";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ProgressBar } from "../../../shared/ui/ProgressBar";
+import { ProgressRing } from "../../../shared/ui/ProgressRing";
+import type { DailyQuest } from "../../../types/gamification";
 
 const EDITORIAL_ACCENTS = [
   "#4f7a65", // sage green
@@ -68,14 +70,7 @@ interface DashboardViewProps {
   onOpenActiveWorkspace: () => void;
   onNewWorkspace: () => void;
   onOpenReview: () => void;
-  onOpenVault: () => void;
-}
-
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
+  onOpenVault?: () => void;
 }
 
 function formatRelativeDay(timestampMs: number): string {
@@ -83,7 +78,7 @@ function formatRelativeDay(timestampMs: number): string {
   const diffDays = Math.floor((Date.now() - timestampMs) / 86_400_000);
   if (diffDays <= 0) return "Today";
   if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays} ${diffDays === 1 ? "day" : "days"} ago`;
+  if (diffDays < 7) return `${diffDays} days ago`;
   const diffWeeks = Math.floor(diffDays / 7);
   if (diffWeeks < 5) return `${diffWeeks} week${diffWeeks === 1 ? "" : "s"} ago`;
   return new Date(timestampMs).toLocaleDateString(undefined, {
@@ -108,72 +103,18 @@ function formatTokenCount(value: number): string {
   }).format(value);
 }
 
-function useFitItemCount(
-  containerRef: RefObject<HTMLElement | null>,
-  listRef: RefObject<HTMLDivElement | null>,
-  itemCount: number,
-  minItems: number,
-  maxItems: number
-): number {
-  const [visibleCount, setVisibleCount] = useState(Math.max(minItems, 1));
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const list = listRef.current;
-    if (!container || !list) return;
-
-    const updateCount = () => {
-      const style = window.getComputedStyle(container);
-      const bottomInset =
-        (Number.parseFloat(style.paddingBottom) || 0) +
-        (Number.parseFloat(style.borderBottomWidth) || 0);
-      const availableHeight =
-        container.getBoundingClientRect().bottom -
-        bottomInset -
-        list.getBoundingClientRect().top;
-      const rowHeight = Math.max(
-        1,
-        ...Array.from(list.children, (row) => row.getBoundingClientRect().height)
-      );
-      const fittedCount = Math.floor(availableHeight / rowHeight);
-      const upperLimit = Math.min(maxItems, itemCount);
-      const lowerLimit = Math.min(minItems, upperLimit);
-      const nextCount = Math.max(
-        lowerLimit,
-        Math.min(upperLimit, fittedCount)
-      );
-      setVisibleCount((current) =>
-        current === nextCount ? current : nextCount
-      );
-    };
-
-    if (typeof ResizeObserver === "undefined") {
-      setVisibleCount(Math.min(itemCount, Math.max(minItems, 4)));
-      return;
-    }
-
-    const observer = new ResizeObserver(() => {
-      for (const row of Array.from(list.children)) observer.observe(row);
-      updateCount();
-    });
-    observer.observe(container);
-    observer.observe(list);
-    for (const row of Array.from(list.children)) observer.observe(row);
-    updateCount();
-    return () => observer.disconnect();
-  }, [containerRef, itemCount, listRef, maxItems, minItems]);
-
-  return visibleCount;
+function formatDeadlineOffset(daysAway: number | null): string {
+  if (daysAway === 0) return "Today";
+  if (daysAway === 1) return "Tomorrow";
+  if (daysAway !== null && daysAway < 0) return `${Math.abs(daysAway)}d overdue`;
+  return `in ${daysAway} days`;
 }
 
-const AMBER_PILL_STYLE = {
-  backgroundColor: "color-mix(in srgb, var(--color-warning) 14%, var(--color-panel))",
-  borderColor: "color-mix(in srgb, var(--color-warning) 28%, transparent)",
-  color: "var(--color-warning)",
-} as const;
-
-const TACTILE_CARD_CLASSES =
+const ROW_HOVER_CLASS =
   "motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] motion-reduce:transition-none";
+
+const FOCUS_INSET_CLASS =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-focus-ring)]";
 
 export function DashboardView({
   snapshot,
@@ -189,7 +130,6 @@ export function DashboardView({
   weeklyConsistency,
   flashcardsEnabled,
   excalidrawEnabled,
-  profileName,
   onOpenWorkspace,
   onOpenWorkspaceView,
   onOpenConcept,
@@ -200,23 +140,29 @@ export function DashboardView({
   onNewWorkspace,
   onOpenReview,
 }: DashboardViewProps) {
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const [showProgressOverview, setShowProgressOverview] = useState(false);
-  const workspacesRef = useRef<HTMLElement | null>(null);
-  const workspaceListRef = useRef<HTMLDivElement | null>(null);
-  const { progress, quests, loading: gamificationLoading } = useGamification();
+  const [warmupOpen, setWarmupOpen] = useState(false);
+  const [folioOpen, setFolioOpen] = useState(false);
+  const [warmupDoneToday, setWarmupDoneToday] = useState(false);
+  const calmMode = useCalmMode();
+  const { progress, quests, loading: gamificationLoading, stitchStreak } = useGamification();
 
   const archivedWorkspaceIdSet = new Set(archivedWorkspaceIds);
   const workspaces = (snapshot?.workspaces ?? []).filter(
     (workspace) => !archivedWorkspaceIdSet.has(workspace.id)
   );
-  const upNextConcepts = snapshot?.upNextConcepts ?? [];
-  const workspaceLimit = useFitItemCount(
-    workspacesRef,
-    workspaceListRef,
-    workspaces.length,
-    MIN_WORKSPACE_LIMIT,
-    MAX_WORKSPACE_LIMIT
-  );
+  const activeWorkspaceFilter =
+    selectedWorkspaceId !== null
+      ? workspaces.find((ws) => ws.id === selectedWorkspaceId) ?? null
+      : null;
+
+  const allUpNextConcepts = snapshot?.upNextConcepts ?? [];
+  const filteredUpNextConcepts = activeWorkspaceFilter
+    ? allUpNextConcepts.filter(
+        (item) => item.workspace_id === activeWorkspaceFilter.id
+      )
+    : allUpNextConcepts;
 
   const aiSettings = useMemo(() => loadAiSettings(), [aiUsage]);
   const activeProviderLabel =
@@ -262,8 +208,10 @@ export function DashboardView({
   const getWorkspaceColor = (workspaceId: string) =>
     workspaceAccentMap.get(workspaceId) ?? hashWorkspaceAccent(workspaceId);
 
-  const topConcept = upNextConcepts[0] ?? null;
+  const topConcept = filteredUpNextConcepts[0] ?? null;
+  const upNextRows = filteredUpNextConcepts.slice(1, 4);
   const topWorkspace = workspaces[0] ?? null;
+
   const weakestQuiz =
     recentQuizzes.length > 0
       ? recentQuizzes.reduce((lowest, current) =>
@@ -279,24 +227,141 @@ export function DashboardView({
 
   const dailyXp = progress?.dailyXp ?? 0;
   const dailyGoal = progress?.dailyGoal ?? 50;
-  const dailyXpPercent =
-    dailyGoal > 0 ? Math.min(100, Math.round((dailyXp / dailyGoal) * 100)) : 0;
   const streakCount = progress?.streakCount ?? 0;
   const streakFreezes = progress?.streakFreezes ?? 0;
+  const inkBalance = progress?.inkBalance ?? 0;
   const totalXp = progress?.xp ?? 0;
-  const levelInfo = getLevelProgress(totalXp);
+  const boostActive = isWarmupBoostActive(progress?.warmupBoostUntil);
+  const boostMinutesLeft = getWarmupBoostRemainingMinutes(progress?.warmupBoostUntil);
   const showWelcomeBack =
     !gamificationLoading &&
     progress !== null &&
     streakCount === 0 &&
     totalXp > 0 &&
+    !warmupDoneToday &&
+    !boostActive &&
     !!topConcept;
-  const showReviewStrip = flashcardsEnabled && totals.dueFlashcardCount > 0;
+
+  const displayedDueCount = activeWorkspaceFilter
+    ? activeWorkspaceFilter.dueFlashcardCount
+    : totals.dueFlashcardCount;
+  const showReviewStrip = flashcardsEnabled && displayedDueCount > 0;
+  const showStrengthenStrip =
+    !showReviewStrip &&
+    weakestQuiz !== null &&
+    weakestQuizPercent !== null &&
+    weakestQuizPercent < 75;
+
+  const displayedQuests = quests.slice(0, 3);
+  const completedQuestCount = displayedQuests.filter((q) => q.completed).length;
+
+  const todayIso = toLocalIsoDate(new Date());
+  const formattedTodayDate = useMemo(
+    () =>
+      new Intl.DateTimeFormat(undefined, {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      }).format(new Date()),
+    [todayIso]
+  );
+
+  const deadlineDaysAway = nextDeadline
+    ? differenceInIsoDays(todayIso, nextDeadline.dueDate)
+    : null;
+  const deadlineWorkspaceId = nextDeadline?.workspaceId ?? null;
+  const deadlineConcept = deadlineWorkspaceId
+    ? allUpNextConcepts.find((item) => item.workspace_id === deadlineWorkspaceId) ??
+      null
+    : allUpNextConcepts[0] ?? null;
+  const canStudyForDeadline =
+    nextDeadline !== null &&
+    deadlineDaysAway !== null &&
+    deadlineDaysAway <= 7 &&
+    (deadlineConcept !== null ||
+      (deadlineWorkspaceId !== null &&
+        workspaces.some((ws) => ws.id === deadlineWorkspaceId)));
+
+  const examReadiness = useMemo(() => {
+    if (!nextDeadline || deadlineDaysAway === null || deadlineDaysAway < 0 || deadlineDaysAway > 14) {
+      return null;
+    }
+    const targetWs =
+      (deadlineWorkspaceId && workspaces.find((w) => w.id === deadlineWorkspaceId)) ||
+      (topConcept && workspaces.find((w) => w.id === topConcept.workspace_id)) ||
+      null;
+    if (!targetWs) return null;
+    return computeExamReadiness({
+      eventTitle: nextDeadline.title,
+      dueDate: nextDeadline.dueDate,
+      daysAway: deadlineDaysAway,
+      workspaceId: targetWs.id,
+      workspaceTitle: targetWs.title,
+      nodeCount: targetWs.nodeCount,
+      masteredCount: targetWs.masteredCount,
+      dueFlashcardCount: targetWs.dueFlashcardCount,
+      averageQuizScore: totals.averageQuizScore,
+    });
+  }, [deadlineDaysAway, deadlineWorkspaceId, nextDeadline, topConcept, totals.averageQuizScore, workspaces]);
+
+  const showStreakStitch =
+    !calmMode &&
+    progress !== null &&
+    canStitchStreak(progress, todayIso);
+
+  const handleQuestAction = (quest: DailyQuest) => {
+    if (quest.completed) return;
+    if (quest.type === "repair_or_cards") {
+      if (flashcardsEnabled) {
+        onOpenReview();
+      } else if (weakestQuiz) {
+        onRetakeQuiz(weakestQuiz.workspace_id, weakestQuiz.node_id);
+      } else if (topConcept) {
+        onOpenConcept(topConcept.workspace_id, topConcept.id);
+      } else if (activeWorkspaceTitle) {
+        onOpenActiveWorkspace();
+      } else {
+        onNewWorkspace();
+      }
+      return;
+    }
+
+    if (quest.type === "combo_streak") {
+      if (weakestQuiz) {
+        onRetakeQuiz(weakestQuiz.workspace_id, weakestQuiz.node_id);
+      } else if (topConcept) {
+        onOpenConcept(topConcept.workspace_id, topConcept.id);
+      } else if (activeWorkspaceTitle) {
+        onOpenActiveWorkspace();
+      } else {
+        onNewWorkspace();
+      }
+      return;
+    }
+
+    if (topConcept) {
+      onOpenConcept(topConcept.workspace_id, topConcept.id);
+    } else if (activeWorkspaceTitle) {
+      onOpenActiveWorkspace();
+    } else if (topWorkspace) {
+      onOpenWorkspace(topWorkspace.id);
+    } else {
+      onNewWorkspace();
+    }
+  };
+
+  const handleWarmUp = () => {
+    if (flashcardsEnabled && displayedDueCount > 0) {
+      onOpenReview();
+      return;
+    }
+    setWarmupOpen(true);
+  };
 
   if (isLoading && !snapshot) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-xs text-[var(--color-muted)]">
-        Loading study dashboard...
+      <div className="flex h-full items-center justify-center bg-canvas p-8 text-[13px] text-ink-3">
+        Loading…
       </div>
     );
   }
@@ -310,1067 +375,1512 @@ export function DashboardView({
       ? Math.min(100, Math.round((reviewsCompletedToday / dailyReviewLimit) * 100))
       : undefined;
 
-  const completedDaysThisWeek = weeklyConsistency.filter(
-    (day) => day.status === "completed"
+  const effectiveWeeklyConsistency = weeklyConsistency.map((day) => {
+    const isToday = day.dateKey === todayIso || day.status === "today_pending";
+    const effectiveStatus =
+      isToday && day.status !== "future" && dailyXp > 0
+        ? "completed"
+        : day.status;
+    return {
+      ...day,
+      effectiveStatus,
+    };
+  });
+  const activeDaysThisWeek = effectiveWeeklyConsistency.filter(
+    (day) => day.effectiveStatus === "completed"
   ).length;
 
+  const allInFilterMastered = activeWorkspaceFilter
+    ? activeWorkspaceFilter.nodeCount > 0 &&
+      activeWorkspaceFilter.masteredCount >= activeWorkspaceFilter.nodeCount
+    : totals.workspaceCount > 0 &&
+      totals.nodeCount > 0 &&
+      totals.masteredCount >= totals.nodeCount;
+
+  const dailyGoalMet = dailyXp >= dailyGoal;
+  const xpToDailyGoal = Math.max(0, dailyGoal - dailyXp);
+  const momentumCue = dailyGoalMet
+    ? `Daily goal met · ${streakCount}-day streak active`
+    : streakCount > 0
+      ? `${xpToDailyGoal} XP to lock in day ${streakCount + 1}`
+      : `${xpToDailyGoal} XP to today's goal`;
+
   return (
-    <div className="dashboard-content view-crossfade h-full min-w-0 w-full overflow-x-hidden overflow-y-auto px-6 py-6 select-text">
-      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-        <section
-          className="dashboard-settle flex flex-col gap-4 border-b border-[var(--color-border)] pb-5 shell:flex-row shell:items-end shell:justify-between"
+    <div className="dashboard-content view-crossfade h-full min-w-0 w-full overflow-x-hidden overflow-y-auto bg-canvas px-5 pb-16 pt-6 shell:px-8 shell:pb-24 shell:pt-8 select-text">
+      <div className="mx-auto flex w-full min-w-0 max-w-[740px] flex-col gap-7 shell:gap-8">
+        {/* Header: Date, mobile quiet summary, deadline line, underline workspace tabs */}
+        <header
+          className="dashboard-settle flex flex-col gap-3"
           style={{ animationDelay: "0ms" }}
         >
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
-                {profileName?.trim()
-                  ? `${getGreeting()}, ${profileName.trim()}`
-                  : getGreeting()}
-              </h2>
+          <div className="flex flex-col gap-3 shell:flex-row shell:items-center shell:justify-between shell:gap-4">
+            <h2 className="font-serif text-[26px] font-medium leading-[1.15] tracking-[-0.025em] text-ink-1">
+              {formattedTodayDate}
+            </h2>
+            {!calmMode && progress !== null && (
+              <button
+                type="button"
+                onClick={() => setFolioOpen(true)}
+                aria-label={`Open Scholar's Folio. ${dailyXp} of ${dailyGoal} XP, ${streakCount} day streak, ${inkBalance} Ink`}
+                title={`${momentumCue} · ${inkBalance} Ink`}
+                className="inline-flex min-w-0 items-center gap-2.5 rounded-card px-2 py-1.5 text-left transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+              >
+                <ProgressRing
+                  value={dailyXp}
+                  max={dailyGoal}
+                  size={28}
+                  strokeWidth={3}
+                  tone={dailyGoalMet ? "success" : "streak"}
+                  ariaLabel={`Daily goal ${dailyXp} of ${dailyGoal} XP`}
+                />
+                <span className="flex items-center gap-x-2 text-[13px] font-medium tabular-nums text-ink-1">
+                  <span>
+                    {dailyXp}/{dailyGoal} XP
+                  </span>
+                  <span className="text-ink-4" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      streakCount > 0 ? "text-streak" : "text-ink-3"
+                    }`}
+                  >
+                    <Flame
+                      className={`h-3.5 w-3.5 ${
+                        streakCount > 0 ? "text-streak" : "text-ink-4"
+                      }`}
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                    {streakCount}d
+                  </span>
+                  {boostActive && (
+                    <>
+                      <span className="text-ink-4" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono text-[12px] text-ink-3">
+                        1.25×
+                      </span>
+                    </>
+                  )}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {nextDeadline && onOpenCalendar && (
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-2">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                onClick={onOpenCalendar}
+                className={`inline-flex min-w-0 items-center gap-1.5 text-left text-ink-2 transition-colors hover:text-ink-1 ${FOCUS_INSET_CLASS}`}
+              >
+                <span className="max-w-[240px] truncate font-medium text-ink-1">
+                  {nextDeadline.title}
+                </span>
+                <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3">
+                  {formatDeadlineOffset(deadlineDaysAway)}
+                </span>
+              </button>
+              {canStudyForDeadline && (
+                <>
+                  <span className="text-ink-4" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (deadlineConcept) {
+                        onOpenConcept(
+                          deadlineConcept.workspace_id,
+                          deadlineConcept.id
+                        );
+                      } else if (deadlineWorkspaceId) {
+                        onOpenWorkspaceView(deadlineWorkspaceId, "graph");
+                      }
+                    }}
+                    className={`inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-accent transition-opacity hover:opacity-80 ${FOCUS_INSET_CLASS}`}
+                  >
+                    Study
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </>
+              )}
             </div>
-            <p className="mt-1 text-xs text-[var(--color-muted)]">
-              {totals.workspaceCount > 0 || totals.curriculumCount > 0
-                ? `${totals.workspaceCount} active study space${totals.workspaceCount === 1 ? "" : "s"} · ${totals.curriculumCount} curriculum map${totals.curriculumCount === 1 ? "" : "s"}`
-                : "Create a study space or add documents to get started."}
-            </p>
-            {workspaces.length > 0 && (
-              <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Quick study spaces">
-                {workspaces.slice(0, 4).map((ws) => (
+          )}
+
+          <div className="-mx-5 overflow-x-auto px-5 pb-px shell:mx-0 shell:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div
+              role="tablist"
+              aria-label="Study spaces"
+              className="flex min-w-full w-max items-center gap-5 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] pr-5 shell:pr-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeWorkspaceFilter === null}
+                onClick={() => setSelectedWorkspaceId(null)}
+                className={`-mb-px inline-flex min-h-11 shell:min-h-9 shrink-0 items-center border-b-2 pb-2 pt-1 text-[13px] font-medium whitespace-nowrap transition-colors ${FOCUS_INSET_CLASS} ${
+                  activeWorkspaceFilter === null
+                    ? "border-accent text-ink-1"
+                    : "border-transparent text-ink-3 hover:text-ink-1"
+                }`}
+              >
+                All spaces
+              </button>
+
+              {workspaces.map((ws) => {
+                const isSelected = activeWorkspaceFilter?.id === ws.id;
+                return (
                   <button
                     key={ws.id}
                     type="button"
-                    onClick={() => onOpenWorkspaceView(ws.id, "graph")}
-                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1 text-[11px] font-medium text-[var(--color-ink)] transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-hover)]"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedWorkspaceId(ws.id)}
+                    className={`-mb-px inline-flex min-h-11 shell:min-h-9 shrink-0 items-center border-b-2 pb-2 pt-1 text-[13px] font-medium whitespace-nowrap transition-colors ${FOCUS_INSET_CLASS} ${
+                      isSelected
+                        ? "border-accent text-ink-1"
+                        : "border-transparent text-ink-3 hover:text-ink-1"
+                    }`}
                   >
-                    <span
-                      aria-hidden="true"
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: getWorkspaceColor(ws.id) }}
-                    />
-                    <span className="max-w-[140px] truncate">{ws.title}</span>
-                    <span className="font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                      {ws.masteredCount}/{ws.nodeCount}
-                    </span>
+                    <span className="max-w-[180px] truncate">{ws.title}</span>
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={onNewWorkspace}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-dashed border-[var(--color-border)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-ink)]"
-                >
-                  + New space
-                </button>
-              </div>
-            )}
-            {nextDeadline && onOpenCalendar && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenCalendar}
-                  className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1 text-[10px] font-medium text-[var(--color-ink)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] motion-reduce:transition-none"
-                >
-                  <span className="font-semibold text-[var(--color-accent)]">
-                    Next deadline
-                  </span>
-                  <span className="max-w-[220px] truncate">{nextDeadline.title}</span>
-                  <span className="shrink-0 text-[var(--color-muted)]">
-                    {(() => {
-                      const days = differenceInIsoDays(
-                        toLocalIsoDate(new Date()),
-                        nextDeadline.dueDate
-                      );
-                      if (days === 0) return "Today";
-                      if (days === 1) return "Tomorrow";
-                      if (days < 0) return `${Math.abs(days)}d overdue`;
-                      return `in ${days} days`;
-                    })()}
-                  </span>
-                </button>
-                {topConcept &&
-                  differenceInIsoDays(
-                    toLocalIsoDate(new Date()),
-                    nextDeadline.dueDate
-                  ) <= 7 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenConcept(
-                          nextDeadline.workspaceId ?? topConcept.workspace_id,
-                          topConcept.id
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded-full bg-[var(--color-accent-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--color-accent)] transition-colors hover:brightness-95"
-                    >
-                      Study for deadline
-                      <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  )}
-              </div>
-            )}
-          </div>
+                );
+              })}
 
-          <div className="flex flex-wrap items-center gap-2" />
-        </section>
-
-        {showWelcomeBack && topConcept && (
-          <section
-            className="dashboard-settle flex flex-col gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-            style={{ animationDelay: "30ms" }}
-          >
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-[var(--color-ink)]">
-                Welcome back. We saved your place.
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
-                Your next step is ready below whenever you are.
-              </p>
-            </div>
-          </section>
-        )}
-
-        <div className="grid min-w-0 gap-5 lg:grid-cols-12 lg:items-start">
-          <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
-          <section
-            className="dashboard-settle relative overflow-hidden rounded-2xl border border-[var(--color-border)] border-l-4 border-l-[var(--color-accent)] bg-[var(--color-panel)] p-5 shadow-[var(--shadow-card)] sm:p-6"
-            style={{ animationDelay: "45ms" }}
-          >
-            <div className="flex h-full flex-col">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-accent)]">
-                    Next step
-                  </p>
-                  <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-[var(--color-ink)]">
-                    {topConcept ? topConcept.title : "Start your first quest"}
-                  </h3>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_25%,var(--color-border))] bg-[var(--color-accent-soft)] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[var(--color-accent)]">
-                  <Zap className="h-3 w-3" aria-hidden="true" />
-                  +20 XP
-                </span>
-              </div>
-
-              {topConcept ? (
-                <>
-                  <div className="mt-3 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex max-w-full items-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-muted)]">
-                        <span className="truncate">{topConcept.workspace_title}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-muted)]">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            topConcept.status === "in_progress"
-                              ? "bg-[var(--color-warning)]"
-                              : "bg-[var(--color-accent)]"
-                          }`}
-                          aria-hidden="true"
-                        />
-                        {topConcept.status === "in_progress" ? "In progress" : "Ready"}
-                      </span>
-                    </div>
-                    <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--color-muted)]">
-                      {topConcept.summary_hint || "Pick up where you left off and make one focused step forward."}
-                    </p>
-                  </div>
-
-                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => onOpenConcept(topConcept.workspace_id, topConcept.id)}
-                        className="btn-tactile btn-tactile-primary inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
-                      >
-                        Start session
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenWorkspaceView(topConcept.workspace_id, "graph")}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-transparent px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)]"
-                      >
-                        Open path
-                      </button>
-                    </div>
-                    <p className="text-[11px] font-medium text-[var(--color-muted)] tabular-nums">
-                      ~5–10 min · 1 concept
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <div className="mt-5 flex flex-1 flex-col justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)]/50 p-5">
-                  <p className="text-sm font-semibold text-[var(--color-ink)]">
-                    Your next step will appear here.
-                  </p>
-                  <p className="mt-1 max-w-md text-xs text-[var(--color-muted)]">
-                    Create a study space or open an active one to begin your trail.
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {activeWorkspaceTitle ? (
-                      <button
-                        type="button"
-                        onClick={onOpenActiveWorkspace}
-                        className="btn-tactile btn-tactile-primary inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
-                      >
-                        Open study space
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={onNewWorkspace}
-                        className="btn-tactile btn-tactile-primary inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
-                      >
-                        Create study space
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {upNextConcepts.length > 1 && (
-            <section
-              className="dashboard-settle rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-[var(--shadow-card)]"
-              style={{ animationDelay: "65ms" }}
-              aria-label="Up next on your trail"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-                  Up next on your trail
-                </p>
-                <span className="rounded-full bg-[var(--color-panel-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--color-muted)]">
-                  {upNextConcepts.length - 1} ready
-                </span>
-              </div>
-              <div className="mt-2.5 divide-y divide-[var(--color-border)]">
-                {upNextConcepts.slice(1, 4).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onOpenConcept(item.workspace_id, item.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 -mx-2 text-left transition-colors hover:bg-[var(--color-hover)]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-[var(--color-ink)]">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]">
-                        {item.workspace_title} · ~5 min · +20 XP
-                      </p>
-                    </div>
-                    <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-ink)]">
-                      {item.status === "in_progress" ? "Resume" : "Ready"}
-                      <ArrowRight className="h-3 w-3 text-[var(--color-muted)]" aria-hidden="true" />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
-            <section
-              className="dashboard-settle rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-[var(--shadow-card)]"
-              style={{ animationDelay: "60ms" }}
-              aria-label="Momentum"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-6 items-center rounded-md bg-[var(--color-accent-soft)] px-2 font-mono text-[11px] font-bold tabular-nums text-[var(--color-accent)]">
-                    LV {levelInfo.level}
-                  </span>
-                  <span className="text-xs font-medium tabular-nums text-[var(--color-muted)]">
-                    {totalXp} XP total
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {streakFreezes > 0 && (
-                    <span
-                      title={`${streakFreezes} streak freeze${streakFreezes === 1 ? "" : "s"} available`}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--color-muted)]"
-                    >
-                      <Shield className="h-3 w-3 text-[var(--color-accent)]" aria-hidden="true" />
-                      {streakFreezes}
-                    </span>
-                  )}
-                  <div className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
-                    <Flame
-                      className={`h-3.5 w-3.5 ${
-                        streakCount > 0 ? "text-[var(--color-warning)]" : "text-[var(--color-muted)]"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="tabular-nums">{streakCount}</span>
-                    <span className="text-[10px] font-medium text-[var(--color-muted)]">day{streakCount === 1 ? "" : "s"}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                <div className="rounded-xl bg-[color-mix(in_srgb,var(--color-panel-subtle)_85%,var(--color-panel))] px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-medium text-[var(--color-muted)]">Daily goal</span>
-                    <span className="font-semibold tabular-nums text-[var(--color-ink)]">
-                      {dailyXp}/{dailyGoal} XP
-                    </span>
-                  </div>
-                  <div
-                    className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--color-border)]"
-                    role="progressbar"
-                    aria-label="Daily XP goal"
-                    aria-valuemin={0}
-                    aria-valuemax={dailyGoal}
-                    aria-valuenow={Math.min(dailyXp, dailyGoal)}
-                  >
-                    <div
-                      className={`h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500 motion-reduce:transition-none ${
-                        dailyXpPercent >= 100
-                          ? "bg-[var(--color-success)]"
-                          : "bg-[var(--color-accent)]"
-                      }`}
-                      style={{ width: `${dailyXpPercent}%` }}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[10px] text-[var(--color-muted)]">
-                    {dailyXpPercent >= 100
-                      ? "Daily goal met — nice pace."
-                      : `${Math.max(0, dailyGoal - dailyXp)} XP left today`}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[color-mix(in_srgb,var(--color-panel-subtle)_85%,var(--color-panel))] px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-medium text-[var(--color-muted)]">Next level</span>
-                    <span className="font-semibold tabular-nums text-[var(--color-ink)]">
-                      {levelInfo.percent}%
-                    </span>
-                  </div>
-                  <div
-                    className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--color-border)]"
-                    role="progressbar"
-                    aria-label="Level progress"
-                    aria-valuemin={0}
-                    aria-valuemax={levelInfo.xpNeeded}
-                    aria-valuenow={levelInfo.xpInLevel}
-                  >
-                    <div
-                      className="h-full rounded-full bg-[color-mix(in_srgb,var(--color-ink)_72%,var(--color-panel))] motion-safe:transition-[width] motion-safe:duration-500 motion-reduce:transition-none"
-                      style={{ width: `${levelInfo.percent}%` }}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[10px] text-[var(--color-muted)] tabular-nums">
-                    {Math.max(0, levelInfo.xpNeeded - levelInfo.xpInLevel)} XP to LV {levelInfo.level + 1}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3">
-                <div className="flex items-center gap-2" aria-label="Weekly consistency">
-                  {weeklyConsistency.map((day) => {
-                    const effectiveStatus =
-                      day.status === "today_pending" && dailyXp >= dailyGoal
-                        ? "completed"
-                        : day.status;
-                    return (
-                      <div
-                        key={day.dateKey}
-                        title={`${day.dateKey}: ${day.count} review${day.count === 1 ? "" : "s"}`}
-                        className="flex flex-col items-center gap-1"
-                      >
-                        <span
-                          className={`h-2.5 w-2.5 rounded-full border ${
-                            effectiveStatus === "completed"
-                              ? "border-[var(--color-success)] bg-[var(--color-success)]"
-                              : effectiveStatus === "today_pending"
-                                ? "border-[var(--color-accent)] bg-transparent"
-                                : effectiveStatus === "missed"
-                                  ? "border-[var(--color-border-strong)] bg-[var(--color-panel-subtle)]"
-                                  : "border-[var(--color-border)] bg-transparent opacity-45"
-                          }`}
-                        />
-                        <span className="font-mono text-[9px] leading-none text-[var(--color-muted)]">
-                          {day.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <span className="text-[11px] font-medium tabular-nums text-[var(--color-muted)]">
-                  {completedDaysThisWeek + (dailyXp >= dailyGoal && weeklyConsistency.some((d) => d.status === "today_pending") ? 1 : 0)}/7 days
-                </span>
-              </div>
-            </section>
-
-            {showReviewStrip && (
-              <section
-                className="dashboard-settle flex items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--color-warning)_32%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-warning)_6%,var(--color-panel))] p-4"
-                style={{ animationDelay: "75ms" }}
+              <button
+                type="button"
+                onClick={onNewWorkspace}
+                className={`-mb-px inline-flex min-h-11 shell:min-h-9 shrink-0 items-center gap-1 border-b-2 border-transparent pb-2 pt-1 text-[13px] font-medium whitespace-nowrap text-ink-3 transition-colors hover:text-ink-1 ${FOCUS_INSET_CLASS}`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--color-warning)]">
-                      Review due
-                    </p>
-                    <span
-                      style={AMBER_PILL_STYLE}
-                      className="rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums"
-                    >
-                      {totals.dueFlashcardCount}
+                <Plus
+                  className="h-3.5 w-3.5"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+                New
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Focal Block — the single elevated surface on Home */}
+        <section
+          aria-label="Continue studying"
+          className="dashboard-settle rounded-card border border-[color-mix(in_srgb,var(--border-hairline)_75%,transparent)] bg-raised p-5 shadow-card transition-shadow duration-200 hover:shadow-card-hover shell:p-6"
+          style={{ animationDelay: "30ms" }}
+        >
+          {topConcept ? (
+            <div className="flex flex-col">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2 text-[12px] text-ink-3">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{topConcept.workspace_title}</span>
+                  <span className="text-ink-4" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="shrink-0">
+                    {showWelcomeBack
+                      ? "Welcome back"
+                      : topConcept.status === "in_progress"
+                        ? "In progress"
+                        : "Continue"}
+                  </span>
+                </div>
+                <span className="flex shrink-0 items-center gap-1.5 font-mono text-[12px] tabular-nums text-ink-3">
+                  <span>~5 min</span>
+                  {!calmMode && (
+                    <>
+                      <span className="text-ink-4" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-semibold text-streak">+20 XP</span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <h3 className="mt-2.5 font-serif text-[22px] shell:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1">
+                {topConcept.title}
+              </h3>
+
+              {topConcept.summary_hint.trim().length > 0 && (
+                <p className="mt-2 max-w-[62ch] line-clamp-2 text-[14px] leading-[1.55] text-ink-2">
+                  {topConcept.summary_hint.trim()}
+                </p>
+              )}
+
+              {examReadiness && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 text-[12px]">
+                  <span className="text-ink-2">
+                    <span className="font-medium text-ink-1">{examReadiness.eventTitle}</span>
+                    {" "}· {examReadiness.daysAway}d left
+                  </span>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-14">
+                      <ProgressBar
+                        value={examReadiness.readinessPercent}
+                        max={100}
+                        size="sm"
+                        tone={examReadiness.readinessPercent >= 80 ? "success" : "accent"}
+                        ariaLabel="Exam readiness"
+                      />
+                    </div>
+                    <span className="font-mono tabular-nums text-ink-3">
+                      {examReadiness.readinessPercent}%
+                      {examReadiness.dailyPaceConcepts > 0
+                        ? ` · ${examReadiness.dailyPaceConcepts}/d`
+                        : ""}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--color-muted)]">
-                    Quick refresh keeps mastered concepts solid.
-                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenReview}
-                  className="btn-tactile btn-tactile-secondary inline-flex shrink-0 min-h-10 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
-                >
-                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  Repair
-                </button>
-              </section>
-            )}
+              )}
 
-            <section
-              className="dashboard-settle rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-[var(--shadow-card)]"
-              style={{ animationDelay: "90ms" }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-                  Daily quests
+              {showWelcomeBack && (
+                <p className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-control bg-[var(--color-streak-soft)] px-3 py-2 text-[13px] leading-snug text-ink-2">
+                  <Flame
+                    className="h-3.5 w-3.5 shrink-0 text-streak"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Welcome back — we saved your place. Ease in with a quick
+                    review to rebuild momentum.
+                  </span>
                 </p>
-                <span className="rounded-full bg-[var(--color-panel-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--color-muted)]">
-                  {quests.filter((quest) => quest.completed).length}/{quests.length || 3} done
-                </span>
-              </div>
-
-              <div className="mt-3 space-y-2.5">
-                {(quests.length > 0
-                  ? quests
-                  : [
-                      { id: "placeholder-1", title: "Complete 1 study session", progress: 0, target: 1, rewardXp: 20, completed: false },
-                      { id: "placeholder-2", title: "Hit a 3-answer combo", progress: 0, target: 1, rewardXp: 15, completed: false },
-                      { id: "placeholder-3", title: "Repair a node or review 5 cards", progress: 0, target: 5, rewardXp: 25, completed: false },
-                    ]
-                ).slice(0, 3).map((quest) => {
-                  const completed = quest.completed;
-                  const ratio = Math.min(100, Math.round((Math.min(quest.progress, quest.target) / Math.max(1, quest.target)) * 100));
-                  return (
-                    <div
-                      key={quest.id}
-                      className={`rounded-xl border px-3 py-2.5 transition-colors ${
-                        completed
-                          ? "border-[color-mix(in_srgb,var(--color-success)_28%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-success)_6%,var(--color-panel))]"
-                          : "border-[var(--color-border)] bg-[var(--color-panel-subtle)]/40"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        {completed ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--color-success)]" aria-hidden="true" />
-                        ) : (
-                          <Circle className="h-4 w-4 shrink-0 text-[var(--color-muted)]" aria-hidden="true" />
-                        )}
-                        <p className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--color-ink)]">
-                          {quest.title}
-                        </p>
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                            completed
-                              ? "bg-[color-mix(in_srgb,var(--color-success)_14%,var(--color-panel))] text-[var(--color-success)]"
-                              : "bg-[var(--color-panel)] text-[var(--color-muted)]"
-                          }`}
-                        >
-                          {completed ? "Done" : `+${quest.rewardXp} XP`}
-                        </span>
-                      </div>
-                      <div className="mt-2 flex items-center gap-2 pl-6">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-border)]">
-                          <div
-                            className={`h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none ${
-                              completed ? "bg-[var(--color-success)]" : "bg-[var(--color-accent)]"
-                            }`}
-                            style={{ width: `${ratio}%` }}
-                          />
-                        </div>
-                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                          {Math.min(quest.progress, quest.target)}/{quest.target}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          </div>
-        </div>
-
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={() => setShowProgressOverview((prev) => !prev)}
-            className="flex w-full items-center justify-between rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3 text-left transition hover:bg-[var(--color-hover)]"
-            aria-expanded={showProgressOverview}
-            aria-controls="progress-overview-panel"
-          >
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                Progress overview
-              </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted)]">
-                {showProgressOverview ? "Hide detailed stats" : "Show detailed stats and history"}
-              </p>
-            </div>
-            <span className="text-[11px] font-semibold text-[var(--color-accent)]">
-              {showProgressOverview ? "Hide" : "Show"}
-            </span>
-          </button>
-        </div>
-        {showProgressOverview && (
-        <div id="progress-overview-panel" className="space-y-6">
-        <section className="dashboard-stats grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-border)] lg:grid-cols-4">
-          <StatCard
-            staggerMs={30}
-            label="Concepts mastered"
-            value={`${totals.masteredCount}/${totals.nodeCount}`}
-            badgeText={totals.nodeCount > 0 ? `${masteryPercent}%` : undefined}
-            hint={
-              totals.nodeCount > 0
-                ? `${totals.masteredCount} mastered · ${totals.inProgressCount} in progress · ${totals.unlockedCount} ready · ${totals.lockedCount} locked`
-                : "Create a study space to map concepts"
-            }
-            actionLabel="Open study space"
-            progress={totals.nodeCount > 0 ? masteryPercent : undefined}
-            progressColor="bg-[var(--color-success)]"
-            onClick={() => {
-              if (activeWorkspaceTitle) {
-                onOpenActiveWorkspace();
-              } else if (topWorkspace) {
-                onOpenWorkspace(topWorkspace.id);
-              } else {
-                onNewWorkspace();
-              }
-            }}
-          />
-
-          <StatCard
-            staggerMs={60}
-            label="Reviews today"
-            value={
-              dailyReviewLimit > 0
-                ? `${reviewsCompletedToday}/${dailyReviewLimit}`
-                : `${reviewsCompletedToday}`
-            }
-            badgeText={
-              completedDaysThisWeek > 0
-                ? `${completedDaysThisWeek}/7d`
-                : undefined
-            }
-            hint={
-              dailyReviewLimit > 0
-                ? `${Math.max(0, dailyReviewLimit - reviewsCompletedToday)} reviews left for daily goal`
-                : "Unlimited daily review goal"
-            }
-            actionLabel="Review flashcards"
-            progress={reviewGoalPercent}
-            progressColor="bg-[var(--color-accent)]"
-            onClick={flashcardsEnabled ? onOpenReview : onOpenActiveWorkspace}
-          />
-
-          <StatCard
-            staggerMs={90}
-            label="Due flashcards"
-            value={`${totals.dueFlashcardCount}`}
-            hint={
-              totals.dueFlashcardCount > 0
-                ? `${totals.overdueFlashcardCount} overdue · ${totals.dueTodayFlashcardCount} today · ${totals.flashcardCount} total`
-                : totals.flashcardCount > 0
-                  ? `All caught up · ${totals.flashcardCount} total cards`
-                  : "No flashcards created yet"
-            }
-            actionLabel={totals.flashcardCount > 0 ? "Review flashcards" : "Open flashcards"}
-            onClick={flashcardsEnabled ? onOpenReview : onOpenActiveWorkspace}
-          />
-
-          <StatCard
-            staggerMs={120}
-            label="Quiz average"
-            value={
-              totals.averageQuizScore !== null
-                ? `${totals.averageQuizScore}%`
-                : "—"
-            }
-            badgeText={
-              totals.quizCount > 0 ? `${totals.quizCount} done` : undefined
-            }
-            hint={
-              weakestQuiz && weakestQuizPercent !== null
-                ? `Lowest: ${weakestQuiz.node_title} (${weakestQuizPercent}%)`
-                : "No quizzes yet"
-            }
-            actionLabel={weakestQuiz ? "Practice weak topics" : "Practice"}
-            onClick={() => {
-              if (weakestQuiz) {
-                onRetakeQuiz(weakestQuiz.workspace_id, weakestQuiz.node_id);
-              } else if (topConcept) {
-                onOpenConcept(topConcept.workspace_id, topConcept.id);
-              } else if (topWorkspace) {
-                onOpenWorkspace(topWorkspace.id);
-              } else {
-                onNewWorkspace();
-              }
-            }}
-          />
-        </section>
-
-        <div className="dashboard-activity-grid grid min-w-0 gap-6 lg:grid-cols-12 lg:items-start">
-          {/* Left: Study Spaces & Curriculum Maps */}
-          <div className="flex min-w-0 flex-col gap-5 lg:col-span-6">
-            <section
-              ref={workspacesRef}
-              className="dashboard-settle flex flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5"
-              style={{ animationDelay: "90ms" }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                  Study spaces
-                </h3>
-                <span className="font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                  {workspaces.length} active
-                </span>
-              </div>
-              {workspaces.length > 0 ? (
-                <div
-                  ref={workspaceListRef}
-                  className="-mx-5 mt-2 divide-y divide-[var(--color-border)]"
-                >
-                  {workspaces.slice(0, Math.max(workspaceLimit, 6)).map((ws) => {
-                    const pct =
-                      ws.nodeCount > 0
-                        ? Math.round((ws.masteredCount / ws.nodeCount) * 100)
-                        : 0;
-                    const wsColor = getWorkspaceColor(ws.id);
-                    return (
-                      <div
-                        key={ws.id}
-                        className={`group px-5 py-3 ${TACTILE_CARD_CLASSES}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onOpenWorkspace(ws.id)}
-                          className="w-full text-left"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span
-                                aria-hidden="true"
-                                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                style={{ backgroundColor: wsColor }}
-                              />
-                              <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
-                                {ws.title}
-                              </span>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              {ws.dueFlashcardCount > 0 && (
-                                <span
-                                  style={AMBER_PILL_STYLE}
-                                  className="rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-semibold tabular-nums"
-                                >
-                                  {ws.dueFlashcardCount} card
-                                  {ws.dueFlashcardCount === 1 ? "" : "s"} due
-                                </span>
-                              )}
-                              <span className="font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                                {ws.masteredCount}/{ws.nodeCount}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="mt-1.5 flex items-center gap-2.5">
-                            <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--color-border)]">
-                              <div
-                                className="h-full rounded-full bg-[var(--color-success)] motion-safe:transition-[width] motion-safe:duration-[400ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <span className="shrink-0 text-[10px] text-[var(--color-muted)]">
-                              {formatRelativeDay(ws.updated_at)}
-                            </span>
-                          </div>
-                        </button>
-                        <div className="mt-1 flex flex-wrap items-center gap-3 opacity-100 motion-safe:transition-opacity motion-safe:duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 motion-reduce:transition-none">
-                          <button
-                            type="button"
-                            onClick={() => onOpenWorkspaceView(ws.id, "graph")}
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-muted)] motion-safe:transition-colors motion-safe:duration-150 hover:text-[var(--color-accent)] motion-reduce:transition-none"
-                          >
-                            <Network className="h-3 w-3" />
-                            Graph
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenWorkspaceView(ws.id, "curriculum")
-                            }
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-muted)] motion-safe:transition-colors motion-safe:duration-150 hover:text-[var(--color-accent)] motion-reduce:transition-none"
-                          >
-                            <GitBranch className="h-3 w-3" />
-                            Curriculum
-                          </button>
-                          {excalidrawEnabled && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenWorkspaceView(ws.id, "excalidraw")
-                              }
-                              className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-muted)] motion-safe:transition-colors motion-safe:duration-150 hover:text-[var(--color-accent)] motion-reduce:transition-none"
-                            >
-                              <Shapes className="h-3 w-3" />
-                              Excalidraw
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="mt-3.5 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-5 text-center">
-                  <p className="text-xs font-semibold text-[var(--color-ink)]">
-                    No study spaces yet
-                  </p>
-                  <p className="mt-1 text-[11px] text-[var(--color-muted)]">
-                    Create a study space to organize lessons and reviews.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onNewWorkspace}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 py-1.5 text-[11px] font-semibold text-white motion-safe:transition-[filter,transform] motion-safe:duration-150 hover:brightness-95 active:translate-y-[0.5px] motion-reduce:transition-none motion-reduce:transform-none"
-                  >
-                    Create study space
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
-                </div>
               )}
-            </section>
-          </div>
 
-          {/* Right: Curriculum Maps & Recent Quizzes */}
-          <div className="flex min-w-0 flex-col gap-5 lg:col-span-6">
-            <section
-              className="dashboard-settle overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5"
-              style={{ animationDelay: "105ms" }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <GitBranch className="h-4 w-4 text-[var(--color-accent)]" />
-                  <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                    Curriculum maps
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={onNewCurriculumMap}
-                  className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--color-accent)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-accent-soft)] motion-reduce:transition-none"
-                >
-                  + New curriculum map
-                </button>
-              </div>
-              {curriculums.length > 0 ? (
-                <div className="-mx-5 mt-2 divide-y divide-[var(--color-border)]">
-                  {curriculums.slice(0, 4).map((tree) => {
-                    const pct =
-                      tree.nodeCount > 0
-                        ? Math.round((tree.masteredCount / tree.nodeCount) * 100)
-                        : 0;
-                    const needsLinking = tree.linked_count === 0;
-                    return (
-                      <button
-                        key={tree.id}
-                        type="button"
-                        onClick={() => onOpenCurriculumTree(tree.id)}
-                        className={`group flex w-full items-center justify-between gap-3 px-5 py-3 text-left ${TACTILE_CARD_CLASSES}`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 items-center justify-between gap-3">
-                            <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
-                              {tree.title}
-                            </span>
-                            <span className="shrink-0 text-[10px] text-[var(--color-muted)]">
-                              {tree.linked_count}/{tree.subject_count} linked
-                            </span>
-                          </div>
-                          <div className="mt-1.5 flex items-center gap-2.5">
-                            <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--color-border)]">
-                              <div
-                                className="h-full rounded-full bg-[var(--color-success)] motion-safe:transition-[width] motion-safe:duration-[400ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <span className="shrink-0 text-[10px] text-[var(--color-muted)]">
-                              {formatRelativeDay(tree.updated_at)}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="flex shrink-0 items-center gap-1 text-[10px] font-semibold text-[var(--color-muted)] group-hover:text-[var(--color-accent)]">
-                          {needsLinking ? "Link subjects" : "Open"}
-                          <ArrowRight className="h-3.5 w-3.5" />
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                {showWelcomeBack ? (
+                  <>
+                    <Button variant="primary" size="md" onClick={handleWarmUp}>
+                      {flashcardsEnabled && displayedDueCount > 0
+                        ? `Quick Review (${displayedDueCount} due)`
+                        : "5-min Warm-Up"}
+                      {!calmMode && (
+                        <span className="rounded-xs bg-black/10 px-1.5 py-px text-[11px] font-semibold tabular-nums">
+                          {flashcardsEnabled && displayedDueCount > 0
+                            ? "+15 XP"
+                            : "+25 XP"}
                         </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="mt-3.5 flex items-center justify-between gap-3 rounded-[var(--radius-control)] bg-[var(--color-panel-subtle)]/60 px-4 py-3.5">
-                  <p className="text-xs text-[var(--color-muted)]">
-                    Link study spaces in a curriculum map.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onNewCurriculumMap}
-                    className="group flex shrink-0 items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-accent)] motion-safe:transition-[border-color,background-color] motion-safe:duration-150 hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] motion-reduce:transition-none"
-                  >
-                    Create curriculum map
-                    <ArrowRight className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none" />
-                  </button>
-                </div>
-              )}
-            </section>
-
-            <section
-              className="dashboard-settle overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5"
-              style={{ animationDelay: "120ms" }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                  Recent quizzes
-                </h3>
-                <span className="font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                  {totals.quizCount} completed
-                </span>
-              </div>
-              {recentQuizzes.length > 0 ? (
-                <div className="-mx-5 mt-2 divide-y divide-[var(--color-border)]">
-                  {recentQuizzes.slice(0, 4).map((quiz) => {
-                    const pct = Math.round(
-                      (quiz.score ?? quiz.best_score) * 100
-                    );
-                    const isStrong = pct >= 75;
-                    const wsColor = getWorkspaceColor(quiz.workspace_id);
-                    return (
-                      <div
-                        key={quiz.node_id}
-                        className={`group flex w-full items-center justify-between gap-2.5 px-5 py-2.5 ${TACTILE_CARD_CLASSES}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenConcept(quiz.workspace_id, quiz.node_id)
-                          }
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <p className="truncate text-xs font-semibold text-[var(--color-ink)]">
-                            {quiz.node_title}
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1.5 truncate text-[10px] text-[var(--color-muted)]">
-                            <span
-                              aria-hidden="true"
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: wsColor }}
-                            />
-                            <span className="truncate">
-                              {quiz.workspace_title} · {quiz.attempt_count}{" "}
-                              attempt{quiz.attempt_count === 1 ? "" : "s"} ·{" "}
-                              {formatRelativeDay(quiz.updated_at)}
-                            </span>
-                          </p>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span
-                            className={`font-mono text-[11px] font-semibold tabular-nums ${
-                              isStrong
-                                ? "text-[var(--color-success)]"
-                                : "text-[var(--color-warning)]"
-                            }`}
-                          >
-                            {pct}%
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onRetakeQuiz(quiz.workspace_id, quiz.node_id)
-                            }
-                            className={`group/retake inline-flex items-center gap-1 px-1 py-1 text-[10px] font-semibold motion-safe:transition-colors motion-safe:duration-150 motion-reduce:transition-none ${
-                              isStrong
-                                ? "text-[var(--color-muted)] hover:text-[var(--color-accent)]"
-                                : "text-[var(--color-warning)] hover:text-[var(--color-ink)]"
-                            }`}
-                            title={`Retake ${quiz.node_title} quiz`}
-                          >
-                            <RotateCcw className="h-2.5 w-2.5" />
-                            Retake
-                            <ArrowRight className="h-2.5 w-2.5 motion-safe:transition-transform motion-safe:duration-150 group-hover/retake:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3">
-                  <p className="text-xs text-[var(--color-muted)]">
-                    Complete a quiz to track your progress here.
-                  </p>
-                  {topConcept && (
-                    <button
-                      type="button"
+                      )}
+                      <ArrowRight
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="md"
                       onClick={() =>
                         onOpenConcept(topConcept.workspace_id, topConcept.id)
                       }
-                      className="group flex shrink-0 items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-accent)] motion-safe:transition-colors motion-safe:duration-150 hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] motion-reduce:transition-none"
                     >
-                      Study
-                      <ArrowRight className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none" />
-                    </button>
-                  )}
+                      Resume {topConcept.title.length > 22 ? "concept" : topConcept.title}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() =>
+                      onOpenConcept(topConcept.workspace_id, topConcept.id)
+                    }
+                  >
+                    {topConcept.status === "in_progress"
+                      ? "Continue"
+                      : "Start"}
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="md"
+                  className="px-2.5 sm:px-3.5"
+                  onClick={() =>
+                    onOpenWorkspaceView(topConcept.workspace_id, "graph")
+                  }
+                >
+                  Syllabus
+                </Button>
+                <div className="ml-auto shrink-0">
+                  <FocusSprintPill
+                    workspaceId={topConcept.workspace_id}
+                    nodeId={topConcept.id}
+                    label={topConcept.title}
+                  />
                 </div>
-              )}
-            </section>
-          </div>
-        </div>
-        {aiUsageEnabled && (
-          <section
-            aria-labelledby="dashboard-ai-usage-title"
-            className="dashboard-settle overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5"
-            style={{ animationDelay: "150ms" }}
-          >
-            <div className="flex flex-col gap-4 shell:flex-row shell:items-center shell:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <ChartNoAxesColumn
-                  className="h-4 w-4 shrink-0 text-[var(--color-accent)]"
+              </div>
+            </div>
+          ) : allInFilterMastered ? (
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2 text-[12px] text-ink-3">
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-success"
                   aria-hidden="true"
                 />
-                <div>
-                  <h3
-                    id="dashboard-ai-usage-title"
-                    className="text-sm font-semibold text-[var(--color-ink)]"
-                  >
-                    AI usage
-                  </h3>
-                  <p className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]">
-                    Active: {activeProviderLabel}
-                    {activeModelName ? ` · ${activeModelName}` : ""}
-                  </p>
-                </div>
+                <span className="truncate">
+                  {activeWorkspaceFilter
+                    ? activeWorkspaceFilter.title
+                    : "All spaces"}
+                </span>
+                <span className="text-ink-4" aria-hidden="true">
+                  ·
+                </span>
+                <span>Complete</span>
               </div>
-
-              <div className="grid grid-cols-2 gap-5 sm:gap-7">
-                <div>
-                  <p className="text-[10px] font-medium text-[var(--color-muted)]">
-                    This month
-                  </p>
-                  <p className="mt-0.5 flex items-baseline gap-1.5">
-                    <span className="text-2xl font-semibold tracking-tight tabular-nums text-[var(--color-ink)]">
-                      {aiUsage.thisMonth.requestCount}
-                    </span>
-                    <span className="text-[11px] text-[var(--color-muted)]">
-                      requests
-                    </span>
-                  </p>
-                </div>
-                <div className="border-l border-[var(--color-border)] pl-5 sm:pl-7">
-                  <p className="text-[10px] font-medium text-[var(--color-muted)]">
-                    Tokens used
-                  </p>
-                  <p className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--color-ink)]">
-                    {formatTokenCount(
-                      aiUsage.thisMonth.inputTokens +
-                        aiUsage.thisMonth.outputTokens
-                    )}
-                  </p>
-                  <p className="text-[10px] text-[var(--color-muted)]">
-                    {formatTokenCount(aiUsage.thisMonth.inputTokens)} in ·{" "}
-                    {formatTokenCount(aiUsage.thisMonth.outputTokens)} out
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-2 border-t border-[var(--color-border)] pt-3 sm:grid-cols-3">
-              {(
-                [
-                  { key: "lessons", label: "Lessons" },
-                  { key: "quizzes", label: "Quizzes" },
-                  { key: "tutor", label: "Tutor" },
-                ] as const
-              ).map(({ key, label }) => {
-                const featureStats = aiUsage.thisMonth.byFeature?.[key];
-                const reqs = featureStats?.requestCount ?? 0;
-                const tokens =
-                  (featureStats?.inputTokens ?? 0) +
-                  (featureStats?.outputTokens ?? 0);
-                return (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-[var(--color-panel-subtle)] px-3 py-2.5"
-                  >
-                    <span className="text-[11px] font-medium text-[var(--color-muted)]">
-                      {label}
-                    </span>
-                    <div className="text-right">
-                      <p className="text-xs font-semibold tabular-nums text-[var(--color-ink)]">
-                        {reqs} <span className="font-normal">req</span>
-                      </p>
-                      <p className="text-[10px] tabular-nums text-[var(--color-muted)]">
-                        {formatTokenCount(tokens)} tokens
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {aiUsage.thisMonth.requestCount === 0 && (
-              <p className="mt-2 text-[10px] text-[var(--color-muted)]">
-                Usage is saved locally on this device across cloud and local models.
+              <h3 className="mt-2.5 font-serif text-[22px] shell:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1">
+                All concepts mastered
+              </h3>
+              <p className="mt-2 max-w-[62ch] text-[14px] leading-[1.55] text-ink-2">
+                {activeWorkspaceFilter
+                  ? "Every concept in this space is mastered. Open the syllabus to revisit notes or add new topics."
+                  : "Every active concept is mastered. Review due cards or start a new study space."}
               </p>
-            )}
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                {activeWorkspaceFilter ? (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() =>
+                      onOpenWorkspaceView(activeWorkspaceFilter.id, "graph")
+                    }
+                  >
+                    Open syllabus
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={onNewWorkspace}
+                  >
+                    New study space
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                )}
+                {flashcardsEnabled && displayedDueCount > 0 && (
+                  <Button variant="ghost" size="md" onClick={onOpenReview}>
+                    Review cards
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col">
+              {(activeWorkspaceFilter || activeWorkspaceTitle) && (
+                <div className="flex items-center gap-2 text-[12px] text-ink-3">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {activeWorkspaceFilter?.title ?? activeWorkspaceTitle}
+                  </span>
+                </div>
+              )}
+              <h3 className="mt-2 font-serif text-[22px] shell:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1">
+                {activeWorkspaceFilter || activeWorkspaceTitle
+                  ? "No concepts ready"
+                  : "Start a study space"}
+              </h3>
+              <p className="mt-2 max-w-[62ch] text-[14px] leading-[1.55] text-ink-2">
+                {activeWorkspaceFilter || activeWorkspaceTitle
+                  ? "Open this space to review the syllabus or add concepts."
+                  : "Create a study space to organize concepts, notes, and reviews."}
+              </p>
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                {activeWorkspaceFilter ? (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() => onOpenWorkspace(activeWorkspaceFilter.id)}
+                  >
+                    Open space
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                ) : activeWorkspaceTitle ? (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={onOpenActiveWorkspace}
+                  >
+                    Open space
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={onNewWorkspace}
+                  >
+                    New study space
+                    <ArrowRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 24-hour forgiving Streak Stitch row */}
+        {showStreakStitch && progress && (
+          <section
+            aria-label="Recover streak"
+            className="dashboard-settle flex flex-col gap-2.5 border-b border-hairline pb-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="min-w-0 text-[13.5px] leading-snug text-ink-2">
+              Recover your{" "}
+              <span className="font-medium text-ink-1">
+                {progress.brokenStreakCount}-day streak
+              </span>{" "}
+              within today&apos;s grace window.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={inkBalance < STREAK_STITCH_INK_COST}
+              onClick={() => void stitchStreak(true)}
+            >
+              Restore · {STREAK_STITCH_INK_COST} Ink
+            </Button>
           </section>
         )}
-        </div>
+
+        {/* Daily Warm-Up — shown only when the hero card is not already hosting the warm-up CTA */}
+        {warmupDoneToday || boostActive ? (
+          <div className="flex items-center justify-between gap-2 px-1 text-[12.5px] text-ink-3">
+            <span className="inline-flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-success" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              <span>Daily review done</span>
+              {!calmMode && boostActive && (
+                <span className="font-mono tabular-nums text-ink-2">
+                  · 1.25× ({boostMinutesLeft}m)
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFolioOpen(true)}
+              className="text-ink-3 transition-colors hover:text-ink-1"
+            >
+              Journal
+            </button>
+          </div>
+        ) : !showWelcomeBack ? (
+          <button
+            type="button"
+            onClick={() => setWarmupOpen(true)}
+            className={`group flex min-h-11 w-full items-center justify-between gap-4 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-3.5 py-2.5 text-left transition-colors hover:bg-raised ${FOCUS_INSET_CLASS}`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-streak"
+                aria-hidden="true"
+              />
+              <span className="truncate text-[14px] font-medium text-ink-1">
+                {calmMode ? "Quick review" : "Daily warm-up"}
+              </span>
+              <span className="hidden truncate text-[12.5px] text-ink-3 sm:inline">
+                Mixed recall
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-3 font-mono text-[12px] tabular-nums text-ink-3">
+              <span>~2 min</span>
+              {!calmMode && <span className="text-ink-2">+25 XP</span>}
+              <ArrowRight
+                className="h-3.5 w-3.5 text-ink-4 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-1 group-hover:opacity-100"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+            </div>
+          </button>
+        ) : null}
+
+        {/* Urgent action strip (urgentStrip): at most one — due reviews take priority, otherwise the weakest quiz topic. */}
+        {showReviewStrip ? (
+          <section
+            aria-label="Due for review"
+            className="dashboard-settle flex flex-col gap-3 rounded-card border border-[color-mix(in_srgb,var(--color-warning)_28%,var(--border-hairline))] bg-[var(--color-warning-soft)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            style={{ animationDelay: "55ms" }}
+          >
+            <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+              <span
+                className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-warning sm:mt-0"
+                aria-hidden="true"
+              />
+              <p className="min-w-0 text-[13.5px] leading-snug text-ink-1 sm:text-[14px]">
+                <span className="font-semibold tabular-nums">
+                  {displayedDueCount}
+                </span>{" "}
+                concept{displayedDueCount === 1 ? " is" : "s are"} due for
+                review
+                <span className="text-ink-3"> · ~3 min</span>
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={onOpenReview}
+            >
+              Repair
+              {!calmMode && (
+                <span className="font-semibold tabular-nums text-streak">
+                  +15 XP
+                </span>
+              )}
+            </Button>
+          </section>
+        ) : showStrengthenStrip && weakestQuiz && weakestQuizPercent !== null ? (
+          <section
+            aria-label="Strengthen weak topic"
+            className="dashboard-settle flex flex-col gap-3 rounded-card border border-hairline bg-well px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            style={{ animationDelay: "55ms" }}
+          >
+            <p className="min-w-0 text-[13.5px] leading-snug text-ink-1 sm:text-[14px]">
+              <span className="font-semibold">Strengthen:</span>{" "}
+              <span className="font-medium">{weakestQuiz.node_title}</span>{" "}
+              <span className="tabular-nums text-ink-3">
+                ({weakestQuizPercent}%)
+              </span>
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={() =>
+                onRetakeQuiz(weakestQuiz.workspace_id, weakestQuiz.node_id)
+              }
+            >
+              Practice
+              <ArrowRight
+                className="h-3.5 w-3.5"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+            </Button>
+          </section>
+        ) : null}
+
+        {/* Up next — open-canvas hairline list */}
+        {upNextRows.length > 0 && (
+          <section
+            aria-label="Up next"
+            className="dashboard-settle flex flex-col"
+            style={{ animationDelay: "75ms" }}
+          >
+            <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-ink-1">
+              Up next
+            </h3>
+            <div className="mt-2.5 space-y-1.5">
+              {upNextRows.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenConcept(item.workspace_id, item.id)}
+                  className={`group flex min-h-11 w-full items-center justify-between gap-4 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-3 py-2.5 text-left transition-colors hover:bg-raised ${FOCUS_INSET_CLASS}`}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: getWorkspaceColor(item.workspace_id),
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-medium text-ink-1">
+                        {item.title}
+                      </span>
+                      {!activeWorkspaceFilter && (
+                        <span className="block truncate text-[12px] text-ink-3 shell:hidden">
+                          {item.workspace_title}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3 text-[12px] text-ink-3">
+                    {!activeWorkspaceFilter && (
+                      <span className="hidden max-w-[160px] truncate shell:inline">
+                        {item.workspace_title}
+                      </span>
+                    )}
+                    <span className="font-mono tabular-nums">~5 min</span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 text-ink-4 opacity-50 motion-safe:transition-[opacity,transform,color] motion-safe:duration-150 group-hover:translate-x-0.5 group-hover:text-ink-1 group-hover:opacity-100 motion-reduce:transform-none motion-reduce:transition-none"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
         )}
+
+        {/* Today's goals — hidden in Calm Mode */}
+        {!calmMode && (
+          <section
+            aria-label="Today's goals"
+            className="dashboard-settle flex flex-col"
+            style={{ animationDelay: "95ms" }}
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-ink-1">
+                Today&apos;s goals
+              </h3>
+              {displayedQuests.length > 0 && (
+                <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                  {completedQuestCount}/{displayedQuests.length} done
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2.5 space-y-1.5">
+              {displayedQuests.length > 0 ? (
+                displayedQuests.map((quest) => {
+                  const completed = quest.completed;
+                  const clampedProgress = Math.min(quest.progress, quest.target);
+
+                  const rowBody = (
+                    <>
+                      <div className="flex items-center gap-3">
+                        {completed ? (
+                          <span
+                            className="flex h-4 w-4 shrink-0 animate-quest-check-pop items-center justify-center rounded-full bg-accent text-accent-fg"
+                            aria-hidden="true"
+                          >
+                            <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
+                          </span>
+                        ) : (
+                          <span
+                            className="h-4 w-4 shrink-0 rounded-full border border-strong-line transition-colors group-hover:border-accent"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span
+                          className={`min-w-0 flex-1 truncate text-[14px] ${
+                            completed
+                              ? "text-ink-3"
+                              : "font-medium text-ink-1"
+                          }`}
+                        >
+                          {quest.title}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-ink-3">
+                          {completed ? (
+                            <span>Done</span>
+                          ) : (
+                            <>
+                              <span className="text-ink-2">
+                                {clampedProgress}/{quest.target}
+                              </span>
+                              <span className="text-ink-4" aria-hidden="true">
+                                ·
+                              </span>
+                              <span>+{quest.rewardXp} XP</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="mt-2 pl-7">
+                        <ProgressBar
+                          value={clampedProgress}
+                          max={Math.max(1, quest.target)}
+                          size="md"
+                          tone={completed ? "success" : "accent"}
+                          completeOnFull
+                          ariaLabel={`${quest.title} progress`}
+                        />
+                      </div>
+                    </>
+                  );
+
+                  if (completed) {
+                    return (
+                      <div
+                        key={quest.id}
+                        className="rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_28%,transparent)] px-3 py-2.5"
+                      >
+                        {rowBody}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={quest.id}
+                      type="button"
+                      onClick={() => handleQuestAction(quest)}
+                      className={`group block min-h-11 w-full rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-3 py-2.5 text-left transition-colors hover:bg-raised ${FOCUS_INSET_CLASS}`}
+                    >
+                      {rowBody}
+                    </button>
+                  );
+                })
+              ) : gamificationLoading ? (
+                <div aria-busy="true" aria-label="Loading daily goals">
+                  {[0, 1, 2].map((index) => (
+                    <div
+                      key={index}
+                      className="flex flex-col gap-2.5 px-1.5 py-3.5"
+                    >
+                      <div className="h-3.5 w-2/3 animate-pulse bg-well motion-reduce:animate-none" />
+                      <div className="ml-7 h-1.5 w-full rounded-full bg-well" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="px-1.5 py-3.5 text-[13px] text-ink-3">
+                  No goals scheduled for today.
+                </p>
+              )}
+            </div>
+
+            {displayedQuests.length > 0 &&
+              completedQuestCount === displayedQuests.length && (
+                <p className="mt-3 flex items-center gap-1.5 text-[13px] font-medium text-success">
+                  <Check
+                    className="h-4 w-4 animate-quest-check-pop"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  All daily goals complete
+                </p>
+              )}
+
+            <button
+              type="button"
+              onClick={() => setFolioOpen(true)}
+              className="mt-1 w-full rounded-control px-1 py-1 text-left transition-colors hover:bg-[var(--color-hover)]"
+              aria-label="Open 12-week study heatmap in Scholar's Folio"
+            >
+              <WeeklyConsistencyStrip
+                days={effectiveWeeklyConsistency}
+                activeDaysCount={activeDaysThisWeek}
+                todayIso={todayIso}
+                dailyXp={dailyXp}
+                streakFreezes={streakFreezes}
+                calmMode={calmMode}
+                className="pt-2"
+              />
+            </button>
+          </section>
+        )}
+
+        {/* Overview — collapsed by default */}
+        <section className="flex flex-col">
+          <button
+            type="button"
+            onClick={() => setShowProgressOverview((prev) => !prev)}
+            className={`group flex min-h-11 w-full items-center justify-between rounded-card border-t border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] px-2 py-3 text-left ${ROW_HOVER_CLASS} ${FOCUS_INSET_CLASS}`}
+            aria-expanded={showProgressOverview}
+            aria-controls="progress-overview-panel"
+          >
+            <span className="text-[15px] font-semibold tracking-[-0.015em] text-ink-1">
+              Overview
+            </span>
+            <ChevronRight
+              className={`h-4 w-4 text-ink-3 motion-safe:transition-transform motion-safe:duration-150 group-hover:text-ink-1 motion-reduce:transition-none ${
+                showProgressOverview ? "rotate-90" : ""
+              }`}
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
+          </button>
+
+          {showProgressOverview && (
+            <div
+              id="progress-overview-panel"
+              className="mt-6 flex flex-col gap-8"
+            >
+              {calmMode && effectiveWeeklyConsistency.length > 0 && (
+                <div className="flex flex-col gap-3 pb-2 shell:flex-row shell:items-center shell:justify-between">
+                  <h4 className="text-[13px] font-medium text-ink-2">
+                    Weekly consistency
+                  </h4>
+                  <WeeklyConsistencyStrip
+                    days={effectiveWeeklyConsistency}
+                    activeDaysCount={activeDaysThisWeek}
+                    todayIso={todayIso}
+                    dailyXp={dailyXp}
+                    streakFreezes={streakFreezes}
+                    calmMode={calmMode}
+                    className="shell:max-w-sm shell:flex-1 shell:justify-end"
+                  />
+                </div>
+              )}
+
+              {/* Spacious 2×2 tonal stat cards */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <OverviewStat
+                  label="Concepts mastered"
+                  value={`${totals.masteredCount}/${totals.nodeCount}`}
+                  meta={totals.nodeCount > 0 ? `${masteryPercent}%` : undefined}
+                  hint={
+                    totals.nodeCount > 0
+                      ? `${totals.inProgressCount} in progress · ${totals.unlockedCount} ready`
+                      : "No concepts yet"
+                  }
+                  actionLabel="Open study space"
+                  progress={totals.nodeCount > 0 ? masteryPercent : undefined}
+                  progressColor="bg-success"
+                  className="rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] p-4 transition-colors hover:bg-raised"
+                  onClick={() => {
+                    if (activeWorkspaceTitle) {
+                      onOpenActiveWorkspace();
+                    } else if (topWorkspace) {
+                      onOpenWorkspace(topWorkspace.id);
+                    } else {
+                      onNewWorkspace();
+                    }
+                  }}
+                />
+
+                <OverviewStat
+                  label="Reviews today"
+                  value={
+                    dailyReviewLimit > 0
+                      ? `${reviewsCompletedToday}/${dailyReviewLimit}`
+                      : `${reviewsCompletedToday}`
+                  }
+                  meta={
+                    activeDaysThisWeek > 0
+                      ? `${activeDaysThisWeek}/7 days`
+                      : undefined
+                  }
+                  hint={
+                    dailyReviewLimit > 0
+                      ? `${Math.max(0, dailyReviewLimit - reviewsCompletedToday)} left`
+                      : "Unlimited daily goal"
+                  }
+                  actionLabel="Review flashcards"
+                  progress={reviewGoalPercent}
+                  progressColor="bg-accent"
+                  className="rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] p-4 transition-colors hover:bg-raised"
+                  onClick={flashcardsEnabled ? onOpenReview : onOpenActiveWorkspace}
+                />
+
+                <OverviewStat
+                  label="Due flashcards"
+                  value={`${totals.dueFlashcardCount}`}
+                  hint={
+                    totals.dueFlashcardCount > 0
+                      ? totals.overdueFlashcardCount > 0
+                        ? `${totals.overdueFlashcardCount} overdue · ${totals.dueTodayFlashcardCount} today`
+                        : `${totals.dueTodayFlashcardCount} due today`
+                      : totals.flashcardCount > 0
+                        ? `All caught up · ${totals.flashcardCount} total`
+                        : "No cards yet"
+                  }
+                  actionLabel={
+                    totals.flashcardCount > 0
+                      ? "Review flashcards"
+                      : "Open flashcards"
+                  }
+                  className="rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] p-4 transition-colors hover:bg-raised"
+                  onClick={flashcardsEnabled ? onOpenReview : onOpenActiveWorkspace}
+                />
+
+                <OverviewStat
+                  label="Quiz average"
+                  value={
+                    totals.averageQuizScore !== null
+                      ? `${totals.averageQuizScore}%`
+                      : "—"
+                  }
+                  meta={
+                    totals.quizCount > 0
+                      ? `${totals.quizCount} taken`
+                      : undefined
+                  }
+                  hint={
+                    weakestQuiz && weakestQuizPercent !== null
+                      ? `Lowest: ${weakestQuiz.node_title} (${weakestQuizPercent}%)`
+                      : "No quizzes yet"
+                  }
+                  actionLabel={weakestQuiz ? "Practice weak topics" : "Practice"}
+                  className="rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] p-4 transition-colors hover:bg-raised"
+                  onClick={() => {
+                    if (weakestQuiz) {
+                      onRetakeQuiz(
+                        weakestQuiz.workspace_id,
+                        weakestQuiz.node_id
+                      );
+                    } else if (topConcept) {
+                      onOpenConcept(topConcept.workspace_id, topConcept.id);
+                    } else if (topWorkspace) {
+                      onOpenWorkspace(topWorkspace.id);
+                    } else {
+                      onNewWorkspace();
+                    }
+                  }}
+                />
+              </div>
+
+              {/* Full-width stacked activity sections */}
+              <div className="flex min-w-0 flex-col gap-7">
+                {/* Study spaces */}
+                <div className="flex min-w-0 flex-col">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h4 className="text-[14px] font-semibold tracking-[-0.01em] text-ink-1">
+                      Study spaces
+                    </h4>
+                    <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                      {workspaces.length} active
+                    </span>
+                  </div>
+
+                  {workspaces.length > 0 ? (
+                    <div className="mt-3 space-y-2">
+                      {workspaces.slice(0, 6).map((ws) => {
+                        const pct =
+                          ws.nodeCount > 0
+                            ? Math.round((ws.masteredCount / ws.nodeCount) * 100)
+                            : 0;
+                        return (
+                          <div
+                            key={ws.id}
+                            className="group rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-4 py-3.5 transition-colors hover:bg-raised"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenWorkspace(ws.id)}
+                              className={`w-full text-left ${FOCUS_INSET_CLASS}`}
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{
+                                      backgroundColor: getWorkspaceColor(ws.id),
+                                    }}
+                                  />
+                                  <span
+                                    className="text-[14.5px] font-medium leading-snug text-ink-1"
+                                    title={ws.title}
+                                  >
+                                    {ws.title}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-baseline gap-2.5 pl-4 font-mono text-[12px] tabular-nums sm:pl-0">
+                                  <span className="text-ink-3">
+                                    {ws.masteredCount}/{ws.nodeCount} mastered
+                                  </span>
+                                  {ws.dueFlashcardCount > 0 && (
+                                    <span className="font-medium text-warning">
+                                      {ws.dueFlashcardCount} due
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="mt-3 flex items-center gap-3 pl-[18px]">
+                                <ProgressBar
+                                  className="flex-1"
+                                  value={pct}
+                                  size="sm"
+                                  tone="success"
+                                  ariaLabel={`${ws.title} mastery`}
+                                />
+                                <span className="shrink-0 text-[12px] text-ink-3">
+                                  Active {formatRelativeDay(ws.updated_at).toLowerCase()}
+                                </span>
+                              </div>
+                            </button>
+
+                            <div className="mt-2.5 flex flex-wrap items-center gap-4 border-t border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] pl-[18px] pt-2">
+                              <button
+                                type="button"
+                                onClick={() => onOpenWorkspaceView(ws.id, "graph")}
+                                className={`inline-flex min-h-11 shell:min-h-6 items-center text-[12px] font-medium text-ink-3 transition-colors hover:text-ink-1 ${FOCUS_INSET_CLASS}`}
+                              >
+                                Graph
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenWorkspaceView(ws.id, "curriculum")
+                                }
+                                className={`inline-flex min-h-11 shell:min-h-6 items-center text-[12px] font-medium text-ink-3 transition-colors hover:text-ink-1 ${FOCUS_INSET_CLASS}`}
+                              >
+                                Curriculum
+                              </button>
+                              {excalidrawEnabled && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenWorkspaceView(ws.id, "excalidraw")
+                                  }
+                                  className={`inline-flex min-h-11 shell:min-h-6 items-center gap-1 text-[12px] font-medium text-ink-3 transition-colors hover:text-ink-1 ${FOCUS_INSET_CLASS}`}
+                                >
+                                  <ExcalidrawIcon className="h-3 w-3" />
+                                  Excalidraw
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-2 flex items-center justify-between gap-3 py-3">
+                      <p className="text-[13px] text-ink-3">
+                        No study spaces yet.
+                      </p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={onNewWorkspace}
+                      >
+                        Create
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Curriculum maps & Recent quizzes */}
+                <div className="flex min-w-0 flex-col gap-7">
+                  <div className="flex min-w-0 flex-col">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h4 className="text-[14px] font-semibold tracking-[-0.01em] text-ink-1">
+                        Curriculum maps
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={onNewCurriculumMap}
+                        className={`text-[12px] font-medium text-accent transition-opacity hover:opacity-80 ${FOCUS_INSET_CLASS}`}
+                      >
+                        + New
+                      </button>
+                    </div>
+
+                    {curriculums.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {curriculums.slice(0, 4).map((tree) => {
+                          const pct =
+                            tree.nodeCount > 0
+                              ? Math.round(
+                                  (tree.masteredCount / tree.nodeCount) * 100
+                                )
+                              : 0;
+                          const needsLinking = tree.linked_count === 0;
+                          return (
+                            <button
+                              key={tree.id}
+                              type="button"
+                              onClick={() => onOpenCurriculumTree(tree.id)}
+                              className={`group flex min-h-11 w-full items-center justify-between gap-4 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-4 py-3.5 text-left transition-colors hover:bg-raised ${FOCUS_INSET_CLASS}`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                  <span
+                                    className="text-[14.5px] font-medium leading-snug text-ink-1"
+                                    title={tree.title}
+                                  >
+                                    {tree.title}
+                                  </span>
+                                  <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3">
+                                    {tree.linked_count}/{tree.subject_count} linked
+                                  </span>
+                                </div>
+                                <div className="mt-2.5 flex items-center gap-3">
+                                  <ProgressBar
+                                    className="flex-1"
+                                    value={pct}
+                                    size="sm"
+                                    tone="success"
+                                    ariaLabel={`${tree.title} mastery`}
+                                  />
+                                  <span className="shrink-0 text-[12px] text-ink-3">
+                                    {needsLinking
+                                      ? "Link subjects"
+                                      : `Updated ${formatRelativeDay(tree.updated_at).toLowerCase()}`}
+                                  </span>
+                                </div>
+                              </div>
+                              <ArrowRight
+                                className="h-4 w-4 shrink-0 text-ink-4 opacity-50 transition-[opacity,color] group-hover:text-ink-1 group-hover:opacity-100"
+                                strokeWidth={ICON_STROKE_WIDTH}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="mt-2 flex items-center justify-between gap-3 py-3">
+                        <p className="text-[13px] text-ink-3">
+                          Link study spaces in a curriculum map.
+                        </p>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={onNewCurriculumMap}
+                        >
+                          Create
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex min-w-0 flex-col">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h4 className="text-[14px] font-semibold tracking-[-0.01em] text-ink-1">
+                        Recent quizzes
+                      </h4>
+                      <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                        {totals.quizCount} taken
+                      </span>
+                    </div>
+
+                    {recentQuizzes.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {recentQuizzes.slice(0, 4).map((quiz) => {
+                          const pct = Math.round(
+                            (quiz.score ?? quiz.best_score) * 100
+                          );
+                          const isStrong = pct >= 75;
+                          return (
+                            <div
+                              key={quiz.node_id}
+                              className="group flex items-center justify-between gap-4 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-4 py-3 transition-colors hover:bg-raised"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenConcept(quiz.workspace_id, quiz.node_id)
+                                }
+                                className={`min-w-0 flex-1 text-left ${FOCUS_INSET_CLASS}`}
+                              >
+                                <p className="text-[14.5px] font-medium leading-snug text-ink-1">
+                                  {quiz.node_title}
+                                </p>
+                                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-ink-3">
+                                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                      style={{
+                                        backgroundColor: getWorkspaceColor(
+                                          quiz.workspace_id
+                                        ),
+                                      }}
+                                    />
+                                    <span className="truncate" title={quiz.workspace_title}>
+                                      {quiz.workspace_title}
+                                    </span>
+                                  </span>
+                                  <span aria-hidden="true" className="text-ink-4">
+                                    ·
+                                  </span>
+                                  <span className="shrink-0">
+                                    {quiz.attempt_count} attempt
+                                    {quiz.attempt_count === 1 ? "" : "s"} ·{" "}
+                                    {formatRelativeDay(quiz.updated_at)}
+                                  </span>
+                                </p>
+                              </button>
+                              <div className="flex shrink-0 items-center gap-4">
+                                <span
+                                  className={`font-mono text-[13px] font-medium tabular-nums ${
+                                    isStrong ? "text-success" : "text-warning"
+                                  }`}
+                                >
+                                  {pct}%
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onRetakeQuiz(
+                                      quiz.workspace_id,
+                                      quiz.node_id
+                                    )
+                                  }
+                                  className={`inline-flex min-h-11 shell:min-h-8 items-center gap-1.5 text-[12.5px] font-medium transition-colors ${FOCUS_INSET_CLASS} ${
+                                    isStrong
+                                      ? "text-ink-3 hover:text-ink-1"
+                                      : "text-warning hover:text-ink-1"
+                                  }`}
+                                  title={`Retake ${quiz.node_title} quiz`}
+                                >
+                                  <RotateCcw
+                                    className="h-3.5 w-3.5"
+                                    strokeWidth={ICON_STROKE_WIDTH}
+                                    aria-hidden="true"
+                                  />
+                                  Retake
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="mt-2 flex items-center justify-between gap-3 py-3">
+                        <p className="text-[13px] text-ink-3">
+                          No quizzes completed yet.
+                        </p>
+                        {topConcept && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              onOpenConcept(
+                                topConcept.workspace_id,
+                                topConcept.id
+                              )
+                            }
+                          >
+                            Study
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* AI usage — quiet open-canvas band */}
+              {aiUsageEnabled && (
+                <section
+                  aria-labelledby="dashboard-ai-usage-title"
+                  className="border-t border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] pt-6"
+                >
+                  <div className="flex flex-col gap-4 shell:flex-row shell:items-end shell:justify-between">
+                    <div className="min-w-0">
+                      <h4
+                        id="dashboard-ai-usage-title"
+                        className="text-[14px] font-semibold tracking-[-0.01em] text-ink-1"
+                      >
+                        AI usage
+                      </h4>
+                      <p className="mt-0.5 truncate text-[12px] text-ink-3">
+                        {activeProviderLabel}
+                        {activeModelName ? ` · ${activeModelName}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-baseline gap-6">
+                      <div>
+                        <p className="text-[12px] text-ink-3">This month</p>
+                        <p className="mt-0.5 font-mono text-[18px] font-medium tabular-nums text-ink-1">
+                          {aiUsage.thisMonth.requestCount}{" "}
+                          <span className="font-sans text-[12px] font-normal text-ink-3">
+                            req
+                          </span>
+                        </p>
+                      </div>
+                      <div className="pl-2">
+                        <p className="text-[12px] text-ink-3">Tokens</p>
+                        <p className="mt-0.5 font-mono text-[18px] font-medium tabular-nums text-ink-1">
+                          {formatTokenCount(
+                            aiUsage.thisMonth.inputTokens +
+                              aiUsage.thisMonth.outputTokens
+                          )}
+                        </p>
+                        <p className="font-mono text-[11px] tabular-nums text-ink-3">
+                          {formatTokenCount(aiUsage.thisMonth.inputTokens)} in ·{" "}
+                          {formatTokenCount(aiUsage.thisMonth.outputTokens)} out
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+                    {(
+                      [
+                        { key: "lessons", label: "Lessons" },
+                        { key: "quizzes", label: "Quizzes" },
+                        { key: "tutor", label: "Tutor" },
+                      ] as const
+                    ).map(({ key, label }) => {
+                      const featureStats = aiUsage.thisMonth.byFeature?.[key];
+                      const reqs = featureStats?.requestCount ?? 0;
+                      const tokens =
+                        (featureStats?.inputTokens ?? 0) +
+                        (featureStats?.outputTokens ?? 0);
+                      return (
+                        <div
+                          key={key}
+                          className="flex items-baseline justify-between gap-3 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_48%,transparent)] px-3.5 py-2.5"
+                        >
+                          <span className="text-[13px] text-ink-2">
+                            {label}
+                          </span>
+                          <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                            <span className="text-ink-1">{reqs}</span> req ·{" "}
+                            {formatTokenCount(tokens)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {aiUsage.thisMonth.requestCount === 0 && (
+                    <p className="mt-2 text-[12px] text-ink-3">
+                      Usage is saved locally on this device across cloud and local models.
+                    </p>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <DailyWarmupModal
+        open={warmupOpen}
+        onClose={() => setWarmupOpen(false)}
+        onCompleted={() => setWarmupDoneToday(true)}
+      />
+
+      <ScholarsFolioModal
+        open={folioOpen}
+        onClose={() => setFolioOpen(false)}
+      />
+    </div>
+  );
+}
+
+function WeeklyConsistencyStrip({
+  days,
+  activeDaysCount,
+  todayIso,
+  dailyXp,
+  streakFreezes,
+  calmMode,
+  className = "",
+}: {
+  days: Array<
+    WeeklyConsistencyDay & { effectiveStatus: WeeklyConsistencyDay["status"] }
+  >;
+  activeDaysCount: number;
+  todayIso: string;
+  dailyXp: number;
+  streakFreezes: number;
+  calmMode: boolean;
+  className?: string;
+}) {
+  if (days.length === 0) return null;
+  return (
+    <div className={`flex items-center justify-between gap-3 ${className}`}>
+      <div className="flex items-center gap-3" aria-label="Weekly consistency">
+        {days.map((day) => {
+          const isToday =
+            day.dateKey === todayIso || day.status === "today_pending";
+          const reviewLabel = `${day.count} review${day.count === 1 ? "" : "s"}`;
+          const title =
+            isToday && !calmMode && dailyXp > 0
+              ? `${day.dateKey}: ${reviewLabel} · ${dailyXp} XP today`
+              : `${day.dateKey}: ${reviewLabel}`;
+          return (
+            <div
+              key={day.dateKey}
+              title={title}
+              className="flex flex-col items-center gap-1.5"
+            >
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  day.effectiveStatus === "completed"
+                    ? "bg-accent"
+                    : day.effectiveStatus === "today_pending"
+                      ? "border border-accent bg-transparent outline outline-2 outline-offset-1 outline-accent"
+                      : day.effectiveStatus === "missed"
+                        ? "bg-well border border-strong-line"
+                        : "border border-hairline bg-transparent"
+                }`}
+              />
+              <span className="font-mono text-[10px] leading-none text-ink-3">
+                {day.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-ink-3">
+        {!calmMode && streakFreezes > 0 && (
+          <>
+            <span
+              className="inline-flex items-center gap-1"
+              title={`${streakFreezes} streak freeze${streakFreezes === 1 ? "" : "s"} available`}
+            >
+              <Shield
+                className="h-3 w-3 text-ink-3"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              <span>{streakFreezes} freeze{streakFreezes === 1 ? "" : "s"}</span>
+            </span>
+            <span className="text-ink-4" aria-hidden="true">
+              ·
+            </span>
+          </>
+        )}
+        <span>{activeDaysCount}/7</span>
       </div>
     </div>
   );
 }
 
-function StatCard({
-  staggerMs,
+function OverviewStat({
   label,
   value,
-  badgeText,
+  meta,
   hint,
   actionLabel,
   progress,
   progressColor,
-  footer,
+  className = "",
   onClick,
 }: {
-  staggerMs: number;
   label: string;
   value: string;
-  badgeText?: string;
+  meta?: string;
   hint?: string;
   actionLabel: string;
   progress?: number;
   progressColor?: string;
-  footer?: React.ReactNode;
+  className?: string;
   onClick: () => void;
 }) {
   return (
@@ -1379,39 +1889,43 @@ function StatCard({
       onClick={onClick}
       aria-label={`${label}: ${value}.${hint ? ` ${hint}.` : ""} ${actionLabel}`}
       title={actionLabel}
-      style={{ animationDelay: `${staggerMs}ms` }}
-      className={`dashboard-settle group flex min-h-[5.5rem] flex-col justify-between bg-[var(--color-panel)] p-3.5 text-left sm:p-4 ${TACTILE_CARD_CLASSES}`}
+      className={`group flex min-w-0 flex-col justify-between text-left ${ROW_HOVER_CLASS} ${FOCUS_INSET_CLASS} ${className}`}
     >
       <div>
-        <span className="text-[11px] font-medium text-[var(--color-muted)]">
-          {label}
-        </span>
-        <div className="mt-2 flex items-baseline justify-between gap-2">
-          <div className="flex items-baseline gap-1.5">
-            <p className="text-xl font-semibold tracking-tight tabular-nums text-[var(--color-ink)]">
-              {value}
-            </p>
-            {badgeText && (
-              <span className="font-mono text-[10px] font-semibold tabular-nums text-[var(--color-muted)]">
-                {badgeText}
-              </span>
-            )}
-          </div>
-          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-muted)] opacity-0 motion-safe:transition-opacity motion-safe:duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate text-[12px] text-ink-3">{label}</span>
+          <ArrowRight
+            className="h-3.5 w-3.5 shrink-0 text-ink-4 opacity-0 motion-safe:transition-opacity motion-safe:duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+            strokeWidth={ICON_STROKE_WIDTH}
+            aria-hidden="true"
+          />
+        </div>
+        <div className="mt-1.5 flex items-baseline gap-2">
+          <span className="font-mono text-[22px] font-medium leading-none tracking-[-0.02em] tabular-nums text-ink-1">
+            {value}
+          </span>
+          {meta && (
+            <span className="font-mono text-[12px] tabular-nums text-ink-3">
+              {meta}
+            </span>
+          )}
         </div>
       </div>
-      <div>
+
+      <div className="mt-3">
         {progress !== undefined && (
-          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--color-border)]">
-            <div
-              className={`h-full rounded-full motion-safe:transition-[width] motion-safe:duration-[400ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${progressColor ?? "bg-[var(--color-accent)]"}`}
-              style={{ width: `${progress}%` }}
+          <div className="mb-2">
+            <ProgressBar
+              value={progress}
+              max={100}
+              size="sm"
+              tone={progressColor?.includes("success") ? "success" : "accent"}
+              ariaLabel={`${label} progress`}
             />
           </div>
         )}
-        {footer}
         {hint && (
-          <p className="mt-1.5 text-[10px] text-[var(--color-muted)] sm:truncate">
+          <p className="line-clamp-2 text-[12px] leading-snug text-ink-3" title={hint}>
             {hint}
           </p>
         )}

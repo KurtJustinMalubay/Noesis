@@ -44,6 +44,7 @@ interface ModalsProps {
   selectedNodeId: string | null;
   initialWorkspacePrompt?: string;
   selectedNodeTitle: string;
+  wasMasteredOrDue?: boolean;
   quizBlueprintJson: string | null;
   theme: AppTheme;
   isGeneratingCurriculum: boolean;
@@ -51,6 +52,7 @@ interface ModalsProps {
   curriculumProgress: CurriculumProgress | null;
   masteryPassThreshold: UserPreferences["masteryPassThreshold"];
   dueCards: DueFlashcard[];
+  reviewFilterNodeId?: string | null;
   flashcardNodes: GraphNode[];
   documents: StoredDocument[];
   diagnosticQuestions: QuizQuestion[];
@@ -102,12 +104,18 @@ interface ModalsProps {
     answers: Record<string, QuizAnswer>,
     languages: Record<string, QuizLanguage>
   ) => Promise<{ score: number; passed: boolean; results: QuizGradingResult[] }>;
+  onAskTutorWhy?: (payload: {
+    nodeId: string | null;
+    question: QuizQuestion;
+    userAnswer: QuizAnswer | undefined;
+  }) => void;
   onQuizCacheCleared: () => void;
   onCompleteNode: (nodeId: string) => Promise<void>;
   onRefreshDocuments: () => Promise<void>;
   onRemoveDocument: (docId: string) => Promise<void>;
   onToast: (msg: string) => void;
   onOpenArchive: () => void;
+  onOpenAiSettings?: () => void;
   onBackToSettings: () => void;
   onOpenGuide: () => void;
   newWorkspaceGuideHint?: string | null;
@@ -138,6 +146,7 @@ export function Modals({
   selectedNodeId,
   initialWorkspacePrompt,
   selectedNodeTitle,
+  wasMasteredOrDue = false,
   quizBlueprintJson,
   theme,
   isGeneratingCurriculum,
@@ -145,6 +154,7 @@ export function Modals({
   curriculumProgress,
   masteryPassThreshold,
   dueCards,
+  reviewFilterNodeId = null,
   flashcardNodes,
   documents,
   diagnosticQuestions,
@@ -174,12 +184,14 @@ export function Modals({
   onSaveDiagnosticDraft,
   onResetDiagnosticAttempt,
   onSubmitDiagnostic,
+  onAskTutorWhy,
   onQuizCacheCleared,
   onCompleteNode,
   onRefreshDocuments,
   onRemoveDocument,
   onToast,
   onOpenArchive,
+  onOpenAiSettings,
   onBackToSettings,
   onOpenGuide,
   newWorkspaceGuideHint,
@@ -217,14 +229,20 @@ export function Modals({
   return (
     <>
       <AnimatedPresence
-        present={activeModal !== "none" && activeModal !== "diagnostic"}
+        present={
+          activeModal !== "none" &&
+          activeModal !== "diagnostic" &&
+          activeModal !== "completion"
+        }
         motion="modal"
         exitDuration={170}
         onBackdropClick={handleBackdropClick}
-        className={`motion-modal-overlay fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[#253641]/45 p-4 backdrop-blur-[2px] ${
+        className={`motion-modal-overlay fixed inset-0 z-[var(--z-modal)] flex items-end justify-center bg-[var(--color-scrim)] p-0 backdrop-blur-[2px] shell:items-center shell:p-4 ${
           activeModal === "settings" || activeModal === "quick_setup"
             ? "settings-modal-overlay"
-            : ""
+            : activeModal === "review"
+              ? "review-modal-overlay"
+              : ""
         }`}
       >
         {activeModal === "new_workspace" && (
@@ -237,6 +255,7 @@ export function Modals({
             onGenerate={onGenerateCurriculum}
             initialTopic={initialWorkspacePrompt ?? ""}
             onRefreshDocuments={onRefreshDocuments}
+            onOpenAiSettings={onOpenAiSettings}
             onToast={onToast}
             guideHint={newWorkspaceGuideHint}
           />
@@ -245,6 +264,7 @@ export function Modals({
           <ReviewQueueModal
             workspaceId={activeWorkspaceId}
             selectedNodeId={selectedNodeId}
+            filterNodeId={reviewFilterNodeId}
             nodes={flashcardNodes}
             dueCards={dueCards}
             onLoadFlashcards={onLoadFlashcards}
@@ -253,15 +273,6 @@ export function Modals({
             onEditFlashcard={onEditFlashcard}
             onRemoveFlashcard={onRemoveFlashcard}
             onGrade={onGradeCard}
-            onToast={onToast}
-            onClose={onClose}
-          />
-        )}
-        {activeModal === "completion" && (
-          <CompletionPromptModal
-            nodeId={selectedNodeId}
-            onStartDiagnostic={onStartDiagnostic}
-            onCompleteNode={onCompleteNode}
             onToast={onToast}
             onClose={onClose}
           />
@@ -325,6 +336,16 @@ export function Modals({
           <PrivacyNoticeModal onClose={onClose} onToast={onToast} />
         )}
       </AnimatedPresence>
+      {activeModal === "completion" && (
+        <CompletionPromptModal
+          nodeId={selectedNodeId}
+          wasMasteredOrDue={wasMasteredOrDue}
+          onStartDiagnostic={onStartDiagnostic}
+          onCompleteNode={onCompleteNode}
+          onToast={onToast}
+          onClose={onClose}
+        />
+      )}
       {activeModal === "diagnostic" && (
         <AppErrorBoundary
           key={selectedNodeId ?? "quiz"}
@@ -350,6 +371,7 @@ export function Modals({
             error={diagnosticError}
             passThreshold={masteryPassThreshold}
             onClose={onClose}
+            wasMasteredOrDue={wasMasteredOrDue}
             onCancelGeneration={onCancelDiagnosticGeneration}
             onConfigure={onConfigureDiagnostic}
             onCancelConfiguration={onCancelDiagnosticConfiguration}
@@ -357,6 +379,7 @@ export function Modals({
             onSaveDraft={onSaveDiagnosticDraft}
             onResetAttempt={onResetDiagnosticAttempt}
             onSubmit={onSubmitDiagnostic}
+            onAskTutorWhy={onAskTutorWhy}
             onToast={onToast}
           />
         </AppErrorBoundary>

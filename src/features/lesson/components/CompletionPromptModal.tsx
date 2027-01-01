@@ -1,14 +1,27 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, GraduationCap, X } from "lucide-react";
+import { useState } from "react";
+import { ClipboardCheck } from "lucide-react";
 import { toUserErrorMessage } from "../../../components/../utils/errors";
 import { awardXp, getGamificationSnapshot } from "../../../db/repositories/gamificationRepo";
 import { emitGamificationUpdate } from "../../../hooks/useGamification";
+import { getLocalDateKey } from "../../../lib/gamification";
+import { hapticSuccess } from "../../../lib/haptics";
+import { playCompleteCue } from "../../../lib/sound";
+import { Button } from "../../../shared/ui/Button";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ModalShell } from "../../../shared/ui/ModalShell";
 import { SessionPayoffPanel } from "../../quiz/components/SessionPayoffPanel";
 
 export interface CompletionPromptModalProps {
   nodeId: string | null;
   onStartDiagnostic: (nodeId: string) => Promise<void>;
   onCompleteNode: (nodeId: string) => Promise<void>;
+  onNextConcept?: () => void;
+  /** True when the node was already mastered or is due for repair before this completion. */
+  wasMasteredOrDue?: boolean;
+  /** XP total before this session, forwarded to the payoff ring when available. */
+  previousDailyXp?: number;
+  /** Scholar rank label, forwarded to the payoff panel when available. */
+  scholarRank?: string;
   onToast: (msg: string) => void;
   onClose: () => void;
 }
@@ -17,6 +30,10 @@ export function CompletionPromptModal({
   nodeId,
   onStartDiagnostic,
   onCompleteNode,
+  onNextConcept,
+  wasMasteredOrDue = false,
+  previousDailyXp,
+  scholarRank,
   onToast,
   onClose,
 }: CompletionPromptModalProps) {
@@ -28,28 +45,38 @@ export function CompletionPromptModal({
     completedQuestTitles: string[];
   } | null>(null);
 
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || isCompleting) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [isCompleting, onClose]);
+  // Forwarded to the redesigned SessionPayoffPanel. Spread (rather than direct
+  // JSX attributes) keeps this compatible with both the current panel props and
+  // the lane that adds previousDailyXp / scholarRank to it.
+  const payoffForwardProps: {
+    previousDailyXp?: number;
+    scholarRank?: string;
+  } = {
+    ...(previousDailyXp !== undefined ? { previousDailyXp } : {}),
+    ...(scholarRank !== undefined ? { scholarRank } : {}),
+  };
 
   const handleCompleteNow = async () => {
     if (!nodeId) return;
     setIsCompleting(true);
     try {
       await onCompleteNode(nodeId);
+      playCompleteCue();
+      hapticSuccess();
       let xpGained = 0;
       try {
-        // TODO(gamification): if node was already mastered before, node_repair would be more accurate.
-        const result = await awardXp({
-          eventType: "node_complete",
-          referenceId: nodeId,
-        });
+        // Repair rewards are date-keyed so re-completing the same due node on a
+        // later day is a fresh, cycle-safe XP event instead of a duplicate no-op.
+        const dateKey = getLocalDateKey();
+        const result = wasMasteredOrDue
+          ? await awardXp({
+              eventType: "node_repair",
+              referenceId: `node-repair:${nodeId}:${dateKey}`,
+            })
+          : await awardXp({
+              eventType: "node_complete",
+              referenceId: nodeId,
+            });
         xpGained = result.awarded;
         const snapshot = await getGamificationSnapshot();
         setPayoff({
@@ -74,83 +101,88 @@ export function CompletionPromptModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="completion-prompt-title"
-      className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel)] p-6 text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)]"
+    <ModalShell
+      open
+      onClose={onClose}
+      titleId="completion-prompt-title"
+      descriptionId="completion-prompt-description"
+      title={payoff ? "Lesson complete" : "Finish this lesson?"}
+      subtitle={
+        payoff
+          ? "The next concept on your path is unlocked."
+          : "Take a quick quiz to check your recall, or mark this lesson complete to unlock what follows."
+      }
+      presentation="sheet"
+      maxWidthClassName="max-w-md"
+      closeLabel={payoff ? "Close" : "Keep studying"}
+      preventClose={isCompleting}
     >
-      <div className="flex items-start gap-3">
-        <div className="rounded-xl bg-[var(--color-panel-subtle)] p-2 text-[var(--color-accent)]">
-          <GraduationCap className="h-5 w-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h3 id="completion-prompt-title" className="text-base font-bold">
-            Finish this lesson?
-          </h3>
-          <p className="mt-1.5 text-xs leading-5 text-[var(--color-muted)]">
-            Take a quiz to check your understanding, or mark this lesson
-            complete to unlock the next available lesson.
-          </p>
-        </div>
-        <button
-          onClick={onClose}
-          aria-label="Keep studying"
-          className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="mt-5 grid gap-2">
+      <div className="grid gap-2">
         {payoff ? (
           <>
             <SessionPayoffPanel
+              {...payoffForwardProps}
               summary={{
                 xpGained: payoff.xpGained,
-                accuracyPercent: 100,
+                accuracyPercent: 0,
                 dailyXp: payoff.dailyXp,
                 dailyGoal: payoff.dailyGoal,
                 completedQuestTitles: payoff.completedQuestTitles,
               }}
               title="Lesson complete"
               compact
+              hideAccuracy
+              onNextAction={onNextConcept}
             />
-            <button
-              onClick={onClose}
-              className="btn-tactile rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-xs font-semibold text-[var(--color-panel)] transition hover:brightness-95"
-            >
-              Continue
-            </button>
+            {!onNextConcept && (
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
+                onClick={onClose}
+              >
+                Done
+              </Button>
+            )}
           </>
         ) : (
           <>
-            <button
+            <Button
+              variant="primary"
+              size="lg"
+              className="w-full"
               disabled={!nodeId}
               onClick={() => {
                 if (nodeId) void onStartDiagnostic(nodeId);
               }}
-              className="btn-tactile flex items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-xs font-semibold text-[var(--color-panel)] transition hover:brightness-95 disabled:opacity-50"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              <ClipboardCheck
+                className="h-4 w-4"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
               Take quiz
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              className="w-full"
               disabled={!nodeId || isCompleting}
               onClick={() => void handleCompleteNow()}
-              className="btn-tactile rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:opacity-50"
             >
               {isCompleting ? "Completing…" : "Complete now"}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
+              size="lg"
+              className="w-full"
               onClick={onClose}
-              className="rounded-lg px-4 py-2 text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             >
               Keep studying
-            </button>
+            </Button>
           </>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 }
-

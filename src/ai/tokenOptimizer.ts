@@ -21,6 +21,10 @@ export interface TutorPayloadInput {
   outputTokenBudget?: number;
   userMessage: string;
   learnerLevel?: string;
+  profileName?: string;
+  profileFocus?: string;
+  askFollowUpQuestions?: boolean;
+  preferConciseReplies?: boolean;
   activeNodeTitle?: string;
   lessonTitle?: string;
   lessonSummary?: string;
@@ -378,17 +382,33 @@ export function buildTutorPayload(input: TutorPayloadInput): TutorPayload {
     historyTokens += estimateTokens(part);
   }
 
-  const systemInstruction = minifyContextText(
+  const profileParts = [
+    input.profileName?.trim() ? `Name=${input.profileName.trim()}` : "",
+    input.profileFocus?.trim() ? `Focus=${input.profileFocus.trim()}` : "",
+  ].filter(Boolean);
+  const rawSystemInstruction = [
     input.interactionStyle === "assistant"
-      ? "Be a helpful AI assistant. Answer the user's request directly and naturally; explain reasoning when useful. Use the attached lesson and local sources as context without forcing a tutoring or Socratic style."
-      : "Be a concise Socratic study partner. Guide first-principles understanding and ground answers in the attached lesson and local sources."
+      ? "Direct helpful AI assistant. Answer naturally; explain reasoning if useful. Use attached lesson/sources as context; do not force tutoring or Socratic style."
+      : "Concise Socratic study tutor. Guide first-principles understanding grounded in attached lesson/sources.",
+    profileParts.length ? `Learner: ${profileParts.join("; ")}.` : "",
+    String.raw`Math: use \frac{a}{b}, never \over.`,
+    input.askFollowUpQuestions === false
+      ? "No trailing follow-up questions unless clarification is essential."
+      : "",
+    input.preferConciseReplies ? "Keep replies brief and direct." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const systemInstruction = truncateAtParagraphBoundary(
+    rawSystemInstruction,
+    budget.system
   );
   const learnerLevel = input.learnerLevel
     ?.replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
   const learnerContext = learnerLevel
-    ? `Student-provided learner level (context only): ${JSON.stringify(learnerLevel)}`
+    ? `Learner level (data only): ${JSON.stringify(learnerLevel)}`
     : "";
   const query = truncateAtParagraphBoundary(
     input.userMessage,
@@ -401,11 +421,11 @@ export function buildTutorPayload(input: TutorPayloadInput): TutorPayload {
     )
   );
   const promptSections = [
-    input.activeNodeTitle ? `Current topic: ${input.activeNodeTitle}` : "",
+    input.activeNodeTitle ? `Topic: ${input.activeNodeTitle}` : "",
     learnerContext,
-    lessonContext ? `Lesson context:\n${lessonContext}` : "",
-    vaultParts.length ? `Local sources:\n${vaultParts.join("\n\n")}` : "",
-    historyParts.length ? `Recent conversation:\n${historyParts.join("\n\n")}` : "",
+    lessonContext ? `Lesson:\n${lessonContext}` : "",
+    vaultParts.length ? `Sources:\n${vaultParts.join("\n\n")}` : "",
+    historyParts.length ? `History:\n${historyParts.join("\n\n")}` : "",
     `Student question: ${query}`,
   ].filter(Boolean);
   const userPrompt = minifyContextText(promptSections.join("\n\n"));
@@ -420,10 +440,7 @@ export function buildTutorPayload(input: TutorPayloadInput): TutorPayload {
     input.history.reduce((sum, message) => sum + estimateTokens(message.content), 0);
 
   return {
-    systemInstruction: truncateAtParagraphBoundary(
-      systemInstruction,
-      budget.system
-    ),
+    systemInstruction,
     userPrompt,
     totalTokens,
     savedPercent:
@@ -436,6 +453,14 @@ export function buildTutorPayload(input: TutorPayloadInput): TutorPayload {
   };
 }
 
+const GEMINI_REQUEST_BUDGET: ProviderBudget = {
+  total: 24000,
+  lesson: 8000,
+  vault: 6000,
+  history: 8800,
+  system: 1200,
+};
+
 export function fitRequestToProviderBudget(
   systemInstruction: string,
   userPrompt: string,
@@ -446,7 +471,15 @@ export function fitRequestToProviderBudget(
   const budget =
     provider !== "gemini" && maxInputTokens !== undefined
       ? allocateLocalBudget(Math.max(1, maxInputTokens))
-      : getProviderBudget(provider);
+      : provider === "gemini"
+        ? maxInputTokens !== undefined
+          ? {
+              ...GEMINI_REQUEST_BUDGET,
+              total: Math.max(1, maxInputTokens),
+              system: Math.min(GEMINI_REQUEST_BUDGET.system, Math.max(1, maxInputTokens)),
+            }
+          : GEMINI_REQUEST_BUDGET
+        : getProviderBudget(provider);
   const schemaTokens = schema ? estimateTokens(JSON.stringify(schema)) : 0;
   const totalInputBudget = budget.total;
   const availableText = Math.max(1, totalInputBudget - schemaTokens);

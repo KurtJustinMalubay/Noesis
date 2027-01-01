@@ -17,6 +17,8 @@ import {
   type ArchivedConceptNodeWithWorkspace,
 } from "../../db/repositories/graphRepo";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
+import { Button } from "../ui/Button";
+import { ICON_STROKE_WIDTH } from "../ui/Icon";
 
 type ArchiveFilter = "all" | "workspaces" | "curricula" | "concepts";
 
@@ -254,45 +256,40 @@ export function UnifiedArchiveModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="unified-archive-title"
-        className="flex h-[min(640px,86vh)] w-full max-w-[760px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_20px_56px_rgba(27,39,47,0.2)]"
+        className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border-0 bg-overlay pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-ink-1 shadow-overlay shell:static shell:h-[min(640px,86vh)] shell:max-w-3xl shell:rounded-modal shell:border shell:border-hairline shell:pt-0 shell:pb-0"
       >
-        <header className="flex items-center justify-between border-b border-[var(--color-border)] px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-              <Archive className="h-4 w-4" aria-hidden="true" />
+        <header className="flex items-start justify-between gap-3 px-5 py-4 shell:px-6">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2.5">
+              <h2
+                id="unified-archive-title"
+                className="font-serif text-[22px] font-medium leading-tight tracking-[-0.02em] text-ink-1"
+              >
+                Archive
+              </h2>
+              <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                {totalCount}
+              </span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2
-                  id="unified-archive-title"
-                  className="text-sm font-bold text-[var(--color-ink)]"
-                >
-                  Archive
-                </h2>
-                <span className="rounded-full bg-[var(--color-panel-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-muted)]">
-                  {totalCount}
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--color-muted)]">
-                Restore or remove archived study spaces, curriculum maps, and concepts.
-              </p>
-            </div>
+            <p className="mt-1 text-[13px] text-ink-2">
+              Restore or permanently remove archived study spaces, curriculum maps, and concepts.
+            </p>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
             aria-label="Close archive"
           >
-            <X className="h-4 w-4" />
-          </button>
+            <X className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+          </Button>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 pb-2.5 shell:px-6 shell:pb-0">
           <div
             role="tablist"
             aria-label="Filter archived items"
-            className="flex flex-wrap items-center gap-1"
+            className="flex flex-wrap items-center gap-4"
           >
             {tabs.map((tab) => {
               const active = filter === tab.id;
@@ -303,14 +300,14 @@ export function UnifiedArchiveModal({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`relative inline-flex min-h-11 items-center gap-1.5 border-b-2 pb-2 pt-1 text-[13px] font-medium transition-colors shell:min-h-0 shell:pb-3 ${
                     active
-                      ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm ring-1 ring-[var(--color-border)]"
-                      : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                      ? "border-[var(--color-accent)] text-ink-1"
+                      : "border-transparent text-ink-3 hover:text-ink-1"
                   }`}
                 >
                   <span>{tab.label}</span>
-                  <span className="font-mono text-[10px] opacity-70">
+                  <span className="font-mono text-[11px] tabular-nums text-ink-3">
                     {tab.count}
                   </span>
                 </button>
@@ -318,91 +315,90 @@ export function UnifiedArchiveModal({
             })}
           </div>
 
-          <div className="flex h-8 w-full items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[var(--color-muted)] sm:w-56">
-            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <div className="flex h-10 w-full items-center gap-2 rounded-control border border-hairline bg-well px-2.5 text-ink-3 focus-within:border-[var(--color-accent)] sm:w-56 shell:mb-2 shell:h-8">
+            <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             <input
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search archive…"
               aria-label="Search archive"
-              className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear archive search"
-                className="rounded p-0.5 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                className="grid min-h-8 min-w-8 place-items-center rounded-xs hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0 shell:min-w-0 shell:p-0.5"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3 w-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 select-text">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4 select-text shell:px-6">
           {loadingConcepts && totalCount === 0 ? (
-            <div className="flex h-40 items-center justify-center text-xs text-[var(--color-muted)]">
-              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+            <div className="flex h-40 items-center justify-center text-[13px] text-ink-3">
+              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               Loading archive…
             </div>
           ) : visibleCount === 0 ? (
-            <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-6 text-center">
+            <div className="flex h-48 flex-col items-center justify-center p-6 text-center">
               <Archive
-                className="mb-2 h-6 w-6 text-[var(--color-muted)] opacity-60"
+                className="mb-2.5 h-5 w-5 text-ink-4"
+                strokeWidth={ICON_STROKE_WIDTH}
                 aria-hidden="true"
               />
-              <p className="text-xs font-semibold text-[var(--color-ink)]">
+              <p className="text-[14px] font-medium text-ink-1">
                 {needle ? "No archived items match your search" : "Nothing in Archive"}
               </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+              <p className="mt-1 text-[13px] text-ink-3">
                 {needle
                   ? "Try a different keyword or switch category tabs."
-                  : "Archived study spaces, curriculum maps, and concepts will appear here."}
+                  : "Archived study spaces, curriculum maps, and concepts appear here."}
               </p>
             </div>
           ) : (
             <>
               {showWorkspaces && filteredWorkspaces.length > 0 && (
-                <section aria-label="Archived study spaces" className="space-y-2">
-                  <h3 className="font-mono text-[10px] font-semibold text-[var(--color-muted)]">
-                    Study spaces ({filteredWorkspaces.length})
+                <section aria-label="Archived study spaces">
+                  <h3 className="mb-1 flex items-baseline gap-2 text-[12px] font-medium text-ink-3">
+                    <span>Study spaces</span>
+                    <span className="font-mono tabular-nums">{filteredWorkspaces.length}</span>
                   </h3>
-                  <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
+                  <div className="divide-y divide-hairline border-t border-hairline">
                     {filteredWorkspaces.map((workspace) => (
                       <div
                         key={workspace.id}
-                        className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-panel-subtle)]"
+                        className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-[var(--color-hover)]/40"
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-panel-subtle)] text-[var(--color-muted)]">
-                            <FolderKanban className="h-4 w-4" aria-hidden="true" />
-                          </div>
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <FolderKanban className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                            <p className="truncate text-[14px] font-medium text-ink-1">
                               {workspace.title}
                             </p>
-                            <p className="truncate text-[11px] text-[var(--color-muted)]">
-                              {workspace.root_domain} ·{" "}
-                              {formatArchivedDate(workspace.archived_at)}
+                            <p className="truncate text-[12px] text-ink-3">
+                              {workspace.root_domain} · {formatArchivedDate(workspace.archived_at)}
                             </p>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             disabled={busyKey !== null}
                             onClick={() => void handleRestoreWorkspace(workspace)}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-ink)] transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] disabled:opacity-50"
                           >
                             {busyKey === `ws:${workspace.id}` ? (
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             ) : (
-                              <RotateCcw className="h-3.5 w-3.5" />
+                              <RotateCcw className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             )}
                             Restore
-                          </button>
+                          </Button>
                           <button
                             type="button"
                             disabled={busyKey !== null}
@@ -411,12 +407,12 @@ export function UnifiedArchiveModal({
                             }
                             aria-label={`Delete ${workspace.title} permanently`}
                             title="Delete permanently"
-                            className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                            className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-danger-soft)] hover:text-danger disabled:opacity-50 shell:h-8 shell:w-8 shell:min-h-0 shell:min-w-0"
                           >
                             {busyKey === `ws-prep:${workspace.id}` ? (
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             )}
                           </button>
                         </div>
@@ -427,46 +423,42 @@ export function UnifiedArchiveModal({
               )}
 
               {showCurricula && filteredCurricula.length > 0 && (
-                <section
-                  aria-label="Archived curriculum maps"
-                  className="space-y-2"
-                >
-                  <h3 className="font-mono text-[10px] font-semibold text-[var(--color-muted)]">
-                    Curriculum maps ({filteredCurricula.length})
+                <section aria-label="Archived curriculum maps">
+                  <h3 className="mb-1 flex items-baseline gap-2 text-[12px] font-medium text-ink-3">
+                    <span>Curriculum maps</span>
+                    <span className="font-mono tabular-nums">{filteredCurricula.length}</span>
                   </h3>
-                  <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
+                  <div className="divide-y divide-hairline border-t border-hairline">
                     {filteredCurricula.map((tree) => (
                       <div
                         key={tree.id}
-                        className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-panel-subtle)]"
+                        className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-[var(--color-hover)]/40"
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-panel-subtle)] text-[var(--color-muted)]">
-                            <GitBranch className="h-4 w-4" aria-hidden="true" />
-                          </div>
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <GitBranch className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                            <p className="truncate text-[14px] font-medium text-ink-1">
                               {tree.title}
                             </p>
-                            <p className="truncate text-[11px] text-[var(--color-muted)]">
+                            <p className="truncate text-[12px] text-ink-3">
                               {formatArchivedDate(tree.archived_at)}
                             </p>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             disabled={busyKey !== null}
                             onClick={() => void handleRestoreCurriculum(tree)}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-ink)] transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] disabled:opacity-50"
                           >
                             {busyKey === `tree:${tree.id}` ? (
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             ) : (
-                              <RotateCcw className="h-3.5 w-3.5" />
+                              <RotateCcw className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             )}
                             Restore
-                          </button>
+                          </Button>
                           <button
                             type="button"
                             disabled={busyKey !== null}
@@ -475,9 +467,9 @@ export function UnifiedArchiveModal({
                             }
                             aria-label={`Delete ${tree.title} permanently`}
                             title="Delete permanently"
-                            className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                            className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-danger-soft)] hover:text-danger disabled:opacity-50 shell:h-8 shell:w-8 shell:min-h-0 shell:min-w-0"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           </button>
                         </div>
                       </div>
@@ -487,44 +479,42 @@ export function UnifiedArchiveModal({
               )}
 
               {showConcepts && filteredConcepts.length > 0 && (
-                <section aria-label="Archived concepts" className="space-y-2">
-                  <h3 className="font-mono text-[10px] font-semibold text-[var(--color-muted)]">
-                    Concepts ({filteredConcepts.length})
+                <section aria-label="Archived concepts">
+                  <h3 className="mb-1 flex items-baseline gap-2 text-[12px] font-medium text-ink-3">
+                    <span>Concepts</span>
+                    <span className="font-mono tabular-nums">{filteredConcepts.length}</span>
                   </h3>
-                  <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)]">
+                  <div className="divide-y divide-hairline border-t border-hairline">
                     {filteredConcepts.map((item) => (
                       <div
                         key={item.node.id}
-                        className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-panel-subtle)]"
+                        className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-[var(--color-hover)]/40"
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-panel-subtle)] text-[var(--color-muted)]">
-                            <BookOpen className="h-4 w-4" aria-hidden="true" />
-                          </div>
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <BookOpen className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                            <p className="truncate text-[14px] font-medium text-ink-1">
                               {item.node.title}
                             </p>
-                            <p className="truncate text-[11px] text-[var(--color-muted)]">
-                              {item.workspaceTitle} ·{" "}
-                              {formatArchivedDate(item.node.archived_at)}
+                            <p className="truncate text-[12px] text-ink-3">
+                              {item.workspaceTitle} · {formatArchivedDate(item.node.archived_at)}
                             </p>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             disabled={busyKey !== null}
                             onClick={() => void handleRestoreConcept(item)}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-ink)] transition hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)] disabled:opacity-50"
                           >
                             {busyKey === `concept:${item.node.id}` ? (
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             ) : (
-                              <RotateCcw className="h-3.5 w-3.5" />
+                              <RotateCcw className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                             )}
                             Restore
-                          </button>
+                          </Button>
                           <button
                             type="button"
                             disabled={busyKey !== null}
@@ -533,9 +523,9 @@ export function UnifiedArchiveModal({
                             }
                             aria-label={`Delete ${item.node.title} permanently`}
                             title="Delete permanently"
-                            className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                            className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-danger-soft)] hover:text-danger disabled:opacity-50 shell:h-8 shell:w-8 shell:min-h-0 shell:min-w-0"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           </button>
                         </div>
                       </div>

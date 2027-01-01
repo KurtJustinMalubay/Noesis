@@ -6,9 +6,15 @@ import { serializeLessonGeneration } from "../../ai/lessonGenerationQueue";
 import { computeMasteryCascade } from "../../engine/masteryCascade";
 import { scheduleNextReview, type ReviewGrade } from "../../engine/sm2Scheduler";
 import { getReviewsCompletedToday, recordCompletedReview } from "../../ai/keyStore";
+import { playUnlockCue } from "../../lib/sound";
 import { areFlashcardsEnabled } from "../storeHelpers";
-import { recordRepairOrReview } from "../../db/repositories/gamificationRepo";
+import {
+  awardXp,
+  recordRepairOrReview,
+} from "../../db/repositories/gamificationRepo";
+import { isBrowserDevPreview } from "../../db/client";
 import { emitGamificationUpdate } from "../../hooks/useGamification";
+import { getLocalDateKey } from "../../lib/gamification";
 import type { GetState, NoesisState, SetState } from "../storeTypes";
 
 type FlashcardSlice = Pick<
@@ -180,6 +186,7 @@ export const createFlashcardSlice = (set: SetState, get: GetState): FlashcardSli
     }
 
     if (newlyUnlockedIds.length > 0) {
+      playUnlockCue();
       get().showToast(
         `Mastered! Unlocked ${newlyUnlockedIds.length} downstream concept${
           newlyUnlockedIds.length > 1 ? "s" : ""
@@ -198,11 +205,23 @@ export const createFlashcardSlice = (set: SetState, get: GetState): FlashcardSli
     await updateFlashcardSchedule(updated);
 
     const completedToday = recordCompletedReview();
-    void recordRepairOrReview(1)
-      .then(() => emitGamificationUpdate())
-      .catch((error) => {
+    if (!isBrowserDevPreview()) {
+      try {
+        await awardXp({
+          eventType: "node_repair",
+          amount: 2,
+          referenceId: `flashcard:${card.id}:${getLocalDateKey()}`,
+        });
+      } catch (error) {
+        console.warn("Gamification XP update (flashcard review) failed:", error);
+      }
+      try {
+        await recordRepairOrReview(1);
+      } catch (error) {
         console.warn("Gamification quest update (flashcard review) failed:", error);
-      });
+      }
+      emitGamificationUpdate();
+    }
     const wsId = get().activeWorkspaceId;
     if (!wsId) {
       set({ dueCards: get().dueCards.filter((c) => c.id !== card.id) });

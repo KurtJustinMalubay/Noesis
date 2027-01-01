@@ -8,7 +8,7 @@ import {
   registerPopup,
   resetPopupLayerForTests,
   unregisterPopup,
-} from "../src/components/ui/popupLayerLogic.ts";
+} from "../src/shared/ui/popupLayerLogic.ts";
 
 resetPopupLayerForTests();
 

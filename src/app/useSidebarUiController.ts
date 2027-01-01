@@ -11,6 +11,7 @@ import type {
   SetStateAction,
 } from "react";
 import { shouldReduceMotion } from "../utils/motionProfile";
+import { SHELL_BREAKPOINT } from "../utils/platform";
 
 type MainView = "dashboard" | "graph" | "excalidraw" | "curriculum" | "calendar";
 
@@ -42,7 +43,7 @@ export function useSidebarUiController({
   mainView,
 }: UseSidebarUiControllerArgs): UseSidebarUiControllerResult {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
-    window.matchMedia("(max-width: 760px)").matches
+    window.matchMedia(`(max-width: ${SHELL_BREAKPOINT - 0.02}px)`).matches
   );
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const closeMobileMenu = useCallback(() => setIsMobileMenuOpen(false), []);
@@ -54,7 +55,9 @@ export function useSidebarUiController({
 
   useEffect(() => {
     if (!isMobileMenuOpen) return;
-    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const mobileViewport = window.matchMedia(
+      `(max-width: ${SHELL_BREAKPOINT - 0.02}px)`
+    );
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -76,7 +79,7 @@ export function useSidebarUiController({
 
   const [sidebarMotion, setSidebarMotion] = useState<SidebarMotion | null>(null);
   const sidebarCollapsedRef = useRef(
-    window.matchMedia("(max-width: 760px)").matches
+    window.matchMedia(`(max-width: ${SHELL_BREAKPOINT - 0.02}px)`).matches
   );
 
   const setExcalidrawSidebarSlot = useCallback(

@@ -14,6 +14,9 @@ import { speakWithKokoro, stopKokoroSpeech } from "../services/tauri/kokoroIpc";
 import { isAndroidApp } from "./platform";
 import { splitNativeSpeechText } from "./speechText.ts";
 import { splitMarkdownIntoHeadingSections } from "./markdownSections.ts";
+import { isSpeechActive, setSpeechActive } from "./speechState.ts";
+
+export { isSpeechActive };
 
 let speechGeneration = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -180,6 +183,7 @@ export function stopSpeaking(): void {
     pendingSpeakTimer = null;
   }
   activeUtterance = null;
+  setSpeechActive(false);
   if (
     typeof window !== "undefined" &&
     "speechSynthesis" in window &&
@@ -215,6 +219,7 @@ function finishNativeSpeech(
 ): void {
   if (activeNativeSpeech !== session) return;
   activeNativeSpeech = null;
+  setSpeechActive(false);
   if (event.error) {
     session.callbacks.onError?.(event.error);
   } else {
@@ -331,6 +336,7 @@ function handleNativeSpeechFailure(
 ): void {
   if (activeNativeSpeech !== session) return;
   activeNativeSpeech = null;
+  setSpeechActive(false);
   if (session.started) {
     session.callbacks.onError?.(
       error instanceof Error ? error.message : "Could not play voice audio."
@@ -352,6 +358,7 @@ function speakWithAndroidTts(
   const generation = speechGeneration;
   activeKokoroWordHandler = null;
   activeUtterance = null;
+  setSpeechActive(false);
   if (pendingSpeakTimer !== null) {
     window.clearTimeout(pendingSpeakTimer);
     pendingSpeakTimer = null;
@@ -374,6 +381,7 @@ function speakWithAndroidTts(
     pendingEvents: [],
   };
   activeNativeSpeech = session;
+  setSpeechActive(true);
 
   void ensureNativeTtsListeners()
     .then(() => startNativeSpeechChunk(session))
@@ -428,10 +436,16 @@ function speakWithWebSpeech(
     utterance.rate = callbacks.rate ?? 1;
     utterance.pitch = callbacks.pitch ?? 1;
     utterance.onstart = () => {
-      if (speechGeneration === myGen) callbacks.onStart?.();
+      if (speechGeneration === myGen) {
+        setSpeechActive(true);
+        callbacks.onStart?.();
+      }
     };
     utterance.onend = () => {
-      if (activeUtterance === utterance) activeUtterance = null;
+      if (activeUtterance === utterance) {
+        activeUtterance = null;
+        setSpeechActive(false);
+      }
       if (speechGeneration === myGen) callbacks.onEnd?.();
     };
     utterance.onboundary = (event) => {
@@ -450,7 +464,10 @@ function speakWithWebSpeech(
       });
     };
     utterance.onerror = (event) => {
-      if (activeUtterance === utterance) activeUtterance = null;
+      if (activeUtterance === utterance) {
+        activeUtterance = null;
+        setSpeechActive(false);
+      }
       if (speechGeneration !== myGen) return;
       if (event.error === "interrupted" || event.error === "canceled") {
         callbacks.onEnd?.();
@@ -502,6 +519,7 @@ export function speakWithAppVoice(
 
   stopSpeaking();
   const myGen = speechGeneration;
+  setSpeechActive(true);
   callbacks.onStart?.();
 
   void (async () => {
@@ -524,6 +542,7 @@ export function speakWithAppVoice(
         activeKokoroWordHandler = null;
       }
       if (speechGeneration === myGen) {
+        setSpeechActive(false);
         callbacks.onEnd?.();
       }
     } catch {
@@ -531,6 +550,7 @@ export function speakWithAppVoice(
         activeKokoroWordHandler = null;
       }
       if (speechGeneration !== myGen) return;
+      setSpeechActive(false);
       // Fallback to default Windows / browser Web Speech API if Kokoro model
       // isn't downloaded yet or fails for any reason.
       speakText(rawText, {

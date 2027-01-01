@@ -1,5 +1,6 @@
-﻿import type { ReactNode } from "react";
-import { Map as MapIcon, Route } from "lucide-react";
+import type { ReactNode } from "react";
+import { List, Network } from "lucide-react";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
 
 export type StudyViewMode = "path" | "map";
 
@@ -16,20 +17,38 @@ export function PathMapToggle({
 }: PathMapToggleProps) {
   return (
     <div
-      className={`inline-flex items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-0.5 shadow-sm ${className}`}
+      className={`inline-flex items-center rounded-control border border-hairline bg-well p-0.5 ${className}`}
       role="radiogroup"
       aria-label="Study view mode"
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          onChange(mode === "path" ? "map" : "path");
+        }
+      }}
     >
       <ToggleOption
         active={mode === "path"}
-        label="Path"
-        icon={<Route className="h-3.5 w-3.5" aria-hidden="true" />}
+        label="Syllabus"
+        icon={
+          <List
+            className="h-3.5 w-3.5"
+            strokeWidth={ICON_STROKE_WIDTH}
+            aria-hidden="true"
+          />
+        }
         onClick={() => onChange("path")}
       />
       <ToggleOption
         active={mode === "map"}
-        label="Map"
-        icon={<MapIcon className="h-3.5 w-3.5" aria-hidden="true" />}
+        label="Graph"
+        icon={
+          <Network
+            className="h-3.5 w-3.5"
+            strokeWidth={ICON_STROKE_WIDTH}
+            aria-hidden="true"
+          />
+        }
         onClick={() => onChange("map")}
       />
     </div>
@@ -50,10 +69,10 @@ function ToggleOption({ active, label, icon, onClick }: ToggleOptionProps) {
       role="radio"
       aria-checked={active}
       onClick={onClick}
-      className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
+      className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-[12px] font-medium leading-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-7 ${
         active
-          ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-          : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+          ? "border-hairline bg-raised text-ink-1 shadow-card"
+          : "border-transparent text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
       }`}
     >
       {icon}

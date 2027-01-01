@@ -4,6 +4,8 @@ import { Archive, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import type { GraphNode } from "../../types/domain";
 import { listArchivedConceptNodes } from "../../db/repositories/graphRepo";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
+import { Button } from "../ui/Button";
+import { ICON_STROKE_WIDTH } from "../ui/Icon";
 
 interface ArchivedConceptsDialogProps {
   workspaceId: string;
@@ -115,7 +117,7 @@ export function ArchivedConceptsDialog({
   return createPortal(
     <>
       <div
-        className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
+        className="fixed inset-0 z-[90] flex items-center justify-center bg-[var(--color-scrim)] p-4 backdrop-blur-[2px]"
         onClick={(event) => {
           if (event.target === event.currentTarget && !deleteTarget) onClose();
         }}
@@ -126,108 +128,109 @@ export function ArchivedConceptsDialog({
           aria-modal="true"
           aria-labelledby="archived-concepts-title"
           tabIndex={-1}
-          className="w-full max-w-xl rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel)] p-5 text-[var(--color-ink)] shadow-2xl outline-none sm:p-6"
+          className="w-full max-w-xl rounded-modal border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay outline-none sm:p-6"
         >
-          <header className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-                <Archive className="h-5 w-5" />
-              </span>
-              <div>
+          <header className="flex items-start justify-between gap-4 border-b border-hairline pb-3.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Archive
+                  className="h-4 w-4 shrink-0 text-ink-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
                 <h2
                   id="archived-concepts-title"
-                  className="text-sm font-semibold"
+                  className="font-serif text-[20px] font-medium tracking-[-0.015em] text-ink-1"
                 >
                   Archived concepts
                 </h2>
-                <p className="mt-1 text-[11px] text-[var(--color-muted)]">
-                  Archived concepts stay in this study space until you remove
-                  them.
-                </p>
               </div>
+              <p className="mt-1 text-[13px] text-ink-2">
+                Archived concepts stay in this study space until you remove them.
+              </p>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={onClose}
-              className="rounded-lg p-2 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               aria-label="Close archived concepts"
             >
-              <X className="h-4 w-4" />
-            </button>
+              <X className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            </Button>
           </header>
 
-          <div className="mt-5 max-h-[55vh] space-y-2 overflow-y-auto">
+          <div className="mt-2 max-h-[55vh] overflow-y-auto">
             {isLoading ? (
-              <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-muted)]">
-                <LoaderCircle className="h-4 w-4 animate-spin" />
+              <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
+                <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 Loading archive…
               </div>
             ) : loadError ? (
-              <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
+              <p className="my-3 rounded-card border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] p-3 text-[13px] text-danger">
                 Couldn't load archived concepts: {loadError}
               </p>
             ) : nodes.length === 0 ? (
-              <p className="py-10 text-center text-xs text-[var(--color-muted)]">
+              <p className="py-10 text-center text-[13px] text-ink-3">
                 No archived concepts.
               </p>
             ) : (
-              nodes.map((node) => (
-                <article
-                  key={node.id}
-                  className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-app-bg)] p-3"
-                >
-                  <Archive className="h-4 w-4 shrink-0 text-[var(--color-muted)]" />
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-xs font-semibold">
-                      {node.title}
-                    </h3>
-                    <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-[var(--color-muted)]">
-                      {node.summary_hint}
-                    </p>
-                    <p className="mt-1 text-[9px] text-[var(--color-muted)]">
-                      Archived{" "}
-                      {node.archived_at
-                        ? new Date(node.archived_at).toLocaleDateString()
-                        : "recently"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busyNodeId !== null || isLoading}
-                    onClick={() => void restoreNode(node)}
-                    className="rounded-lg p-2 text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] disabled:opacity-50"
-                    title="Restore concept"
-                    aria-label={`Restore ${node.title}`}
+              <div className="divide-y divide-hairline">
+                {nodes.map((node) => (
+                  <article
+                    key={node.id}
+                    className="flex items-center gap-3 py-3"
                   >
-                    {busyNodeId === node.id ? (
-                      <LoaderCircle className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <RotateCcw className="h-4 w-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyNodeId !== null || isLoading}
-                    onClick={() => setDeleteTarget(node)}
-                    className="rounded-lg p-2 text-[var(--color-muted)] hover:bg-rose-100 hover:text-rose-700 disabled:opacity-50"
-                    title="Delete permanently"
-                    aria-label={`Delete ${node.title} permanently`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </article>
-              ))
+                    <Archive className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-[14px] font-medium text-ink-1">
+                        {node.title}
+                      </h3>
+                      {node.summary_hint && (
+                        <p className="mt-0.5 line-clamp-2 text-[12px] leading-4 text-ink-2">
+                          {node.summary_hint}
+                        </p>
+                      )}
+                      <p className="mt-0.5 font-mono text-[11px] tabular-nums text-ink-3">
+                        Archived{" "}
+                        {node.archived_at
+                          ? new Date(node.archived_at).toLocaleDateString()
+                          : "recently"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyNodeId !== null || isLoading}
+                      onClick={() => void restoreNode(node)}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-50"
+                      title="Restore concept"
+                      aria-label={`Restore ${node.title}`}
+                    >
+                      {busyNodeId === node.id ? (
+                        <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                      ) : (
+                        <RotateCcw className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyNodeId !== null || isLoading}
+                      onClick={() => setDeleteTarget(node)}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-[var(--color-danger-soft)] hover:text-danger disabled:opacity-50"
+                      title="Delete permanently"
+                      aria-label={`Delete ${node.title} permanently`}
+                    >
+                      <Trash2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    </button>
+                  </article>
+                ))}
+              </div>
             )}
           </div>
 
-          <footer className="mt-5 flex justify-end">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[var(--color-border)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
-            >
+          <footer className="mt-4 flex justify-end border-t border-hairline pt-3.5">
+            <Button variant="secondary" onClick={onClose}>
               Done
-            </button>
+            </Button>
           </footer>
         </section>
       </div>

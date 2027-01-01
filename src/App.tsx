@@ -25,8 +25,7 @@ import { AppGlobalOverlays } from "./app/AppGlobalOverlays";
 import { AppSidebar } from "./app/AppSidebar";
 import { MainWorkspaceContent } from "./app/MainWorkspaceContent";
 import { PopupRoot } from "./shared/ui/PopupRoot";
-import { MobileTabBar } from "./shared/layout/MobileTabBar";
-import { isAndroidApp } from "./utils/platform";
+import { isAndroidApp, SHELL_BREAKPOINT } from "./utils/platform";
 import { getMotionProfile } from "./utils/motionProfile";
 import { toUserErrorMessage } from "./utils/errors";
 import type { GraphNode } from "./types/domain";
@@ -223,7 +222,7 @@ function MainApp() {
   useEffect(() => {
     if (previousMainViewRef.current === mainView) return;
     previousMainViewRef.current = mainView;
-    if (!window.matchMedia("(max-width: 760px)").matches) return;
+    if (!window.matchMedia(`(max-width: ${SHELL_BREAKPOINT - 0.02}px)`).matches) return;
 
     store.setTutorOpen(false);
     setIsExcalidrawLessonOpen(false);
@@ -303,8 +302,11 @@ function MainApp() {
     ]
   );
 
-  const openGlobalReviewQueue = useCallback(async () => {
-    if (store.dueCards.length === 0) {
+  const [reviewFilterNodeId, setReviewFilterNodeId] = useState<string | null>(null);
+
+  const openGlobalReviewQueue = useCallback(async (nodeId?: string | null) => {
+    setReviewFilterNodeId(nodeId ?? null);
+    if (!nodeId && store.dueCards.length === 0) {
       const dueWorkspace = dashboardSnapshot?.workspaces.find(
         (ws) => ws.dueFlashcardCount > 0
       );
@@ -665,6 +667,17 @@ function MainApp() {
         return;
       }
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+        if (event.key.toLowerCase() === "j") {
+          event.preventDefault();
+          const current = useNoesisStore.getState();
+          if (current.isTutorOpen) {
+            current.setTutorOpen(false);
+          } else {
+            setHasOpenedTutor(true);
+            current.setTutorOpen(true);
+          }
+          return;
+        }
         const viewByDigit: Record<
           string,
           "dashboard" | "calendar" | "curriculum" | "graph" | "excalidraw"
@@ -860,7 +873,7 @@ function MainApp() {
       data-android-app={isAndroidApp()}
       data-mobile-menu-open={isMobileMenuOpen}
       style={appShellStyle}
-      className="app-shell relative flex h-screen w-screen overflow-hidden bg-[var(--color-app-bg)] text-[var(--color-ink)]"
+      className="app-shell relative flex h-screen w-screen overflow-clip bg-[var(--color-app-bg)] text-[var(--color-ink)]"
     >
       {bootError ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
@@ -880,7 +893,7 @@ function MainApp() {
         </div>
       ) : dbReady ? (
         <>
-          <div className="boot-app-content boot-app-content-ready flex h-full w-full">
+          <div className="boot-app-content boot-app-content-ready flex h-full min-h-0 w-full min-w-0 overflow-clip">
             <AppSidebar
               mainView={mainView}
               isMobileMenuOpen={isMobileMenuOpen}
@@ -888,6 +901,10 @@ function MainApp() {
               isTutorOpen={store.isTutorOpen}
               activeModal={store.activeModal}
               onOpenMobileNav={toggleMobileMenu}
+              onOpenTutor={() => {
+                setHasOpenedTutor(true);
+                store.setTutorOpen(true);
+              }}
               selectedCurriculumTreeId={selectedCurriculumTreeId}
               curriculumTrees={curriculumTrees}
               curriculumTreeProgress={curriculumTreeProgress}
@@ -1049,11 +1066,7 @@ function MainApp() {
             <div
               inert={isMobileMenuOpen}
               aria-hidden={isMobileMenuOpen}
-              className={`${
-                store.activeModal === "none" && !isLessonPanelOpen && !isExcalidrawLessonOpen
-                  ? "mobile-tab-bar-spacer "
-                  : ""
-              }flex min-w-0 flex-1 flex-col`}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip"
               data-sidebar-motion={sidebarMotionDataValue}
               onAnimationEnd={handleSidebarMotionAnimationEnd}
             >
@@ -1182,7 +1195,7 @@ function MainApp() {
             openNewCurriculumMap();
             setMainView("curriculum");
           }}
-          onOpenReview={() => void openGlobalReviewQueue()}
+          onOpenReview={(nodeId) => void openGlobalReviewQueue(nodeId)}
           onResetDiagnosticAttempt={store.resetDiagnosticAttempt}
           onSetLayoutMode={store.setCanvasLayoutMode}
           onMoveNode={store.moveGraphNode}
@@ -1258,46 +1271,29 @@ function MainApp() {
         />
         </div>
         </div>
-          <MobileTabBar
-            activeView={mainView}
-            hidden={
-              isMobileMenuOpen ||
-              store.activeModal !== "none" ||
-              isLessonPanelOpen ||
-              isExcalidrawLessonOpen ||
-              store.isTutorOpen
-            }
-            onNavigate={(view) => {
-              closeMobileMenu();
-              collapseTutorForSidebarNavigation();
-              if (view === "dashboard") {
-                setMainView("dashboard");
-              } else {
-                void openTopBarView(view);
-              }
-            }}
-            onOpenReview={() => {
-              closeMobileMenu();
-              void openGlobalReviewQueue();
-            }}
-          />
           <PopupRoot />
 
           <WorkspaceOverlays
             hasOpenedModal={hasOpenedModal}
             activeModal={store.activeModal}
             isQuickSetupRequired={!store.preferences.quickSetupCompleted}
-            onQuickSetupComplete={() => setIsGuideOpen(true)}
+            onQuickSetupComplete={() => setIsGuideOpen(false)}
             activeWorkspaceId={store.activeWorkspaceId}
             selectedNodeId={store.selectedNodeId}
             initialWorkspacePrompt={newWorkspacePrompt}
             selectedNodeTitle={selectedNode?.title ?? ""}
+            wasMasteredOrDue={Boolean(
+              selectedNode &&
+                (selectedNode.status === "mastered" ||
+                  dueNodeIds.has(selectedNode.id))
+            )}
             quizBlueprintJson={selectedNode?.quiz_blueprint_json ?? null}
             theme={store.preferences.theme}
             isGeneratingCurriculum={store.isGeneratingCurriculum}
             curriculumProgress={store.curriculumProgress}
             masteryPassThreshold={store.preferences.masteryPassThreshold}
             dueCards={store.dueCards}
+            reviewFilterNodeId={reviewFilterNodeId}
             flashcardNodes={store.nodes}
             documents={store.documents}
             diagnosticQuestions={store.diagnosticQuestions}
@@ -1314,6 +1310,9 @@ function MainApp() {
               if (store.activeModal === "new_workspace") {
                 clearPendingCurriculumNode();
                 setNewWorkspacePrompt("");
+              }
+              if (store.activeModal === "review") {
+                setReviewFilterNodeId(null);
               }
               store.setActiveModal("none");
             }}
@@ -1361,6 +1360,25 @@ function MainApp() {
             onSubmitDiagnostic={(nodeId, answers, languages) =>
               store.submitDiagnostic(nodeId, answers, languages)
             }
+            onAskTutorWhy={({ nodeId, question, userAnswer }) => {
+              const answerText =
+                userAnswer === undefined
+                  ? "(no answer recorded)"
+                  : typeof userAnswer === "string"
+                    ? userAnswer
+                    : JSON.stringify(userAnswer);
+              const prompt = `I missed this quiz question and want to understand why.\n\nQuestion: ${question.prompt}\nMy answer: ${answerText}\n\nPlease explain the right reasoning step by step without rushing.`;
+              store.setActiveModal("none");
+              setHasOpenedTutor(true);
+              store.setTutorOpen(true);
+              setTutorCommandRequest({
+                requestId: ++tutorCommandIdRef.current,
+                action: "ask_prompt",
+                prompt,
+                lessonNodeId: nodeId,
+                expanded: false,
+              });
+            }}
             onQuizCacheCleared={() => store.clearQuizAvailability()}
             onCompleteNode={(nodeId) =>
               store.markNodeMastered(nodeId, 1)
@@ -1369,6 +1387,7 @@ function MainApp() {
             onRemoveDocument={(docId) => store.removeDocument(docId)}
             onToast={(message) => store.showToast(message)}
             onOpenArchive={() => store.setActiveModal("archive")}
+            onOpenAiSettings={() => openSettingsSectionFromGuide("ai")}
             onBackToSettings={() => store.setActiveModal("settings")}
             onOpenGuide={() => {
               void store

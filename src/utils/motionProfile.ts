@@ -31,10 +31,7 @@ export function getMotionProfile({
     hasKnownConcurrency &&
     hardwareConcurrency <= 2;
 
-  return hasConstrainedMemory ||
-    hasConstrainedCpu ||
-    !hasKnownMemory ||
-    !hasKnownConcurrency
+  return hasConstrainedMemory || hasConstrainedCpu
     ? "efficient"
     : "standard";
 }

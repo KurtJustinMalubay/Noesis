@@ -9,23 +9,26 @@ import {
 } from "react";
 import {
   Archive,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
-  Layers,
   Lock,
   MoreHorizontal,
   Pencil,
+  Play,
   Plus,
-  PlayCircle,
   Redo2,
+  RefreshCw,
   Sparkles,
   Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { SHELL_BREAKPOINT } from "../../../utils/platform";
 import type {
   CanvasLayoutMode,
   GraphEdge,
@@ -80,6 +83,7 @@ interface DagCanvasProps {
   nodeDensity: UserPreferences["nodeDensity"];
   sectionLabels?: ReadonlyMap<number, string>;
   quizNodeIds: Set<string>;
+  dueNodeIds?: ReadonlySet<string>;
   canUndo: boolean;
   canRedo: boolean;
   onSelectNode: (nodeId: string) => void;
@@ -238,6 +242,7 @@ export function DagCanvas({
   nodeDensity,
   sectionLabels,
   quizNodeIds,
+  dueNodeIds,
   canUndo,
   canRedo,
   onSelectNode,
@@ -329,8 +334,18 @@ export function DagCanvas({
   const touchGestureRef = useRef<TouchGestureState | null>(null);
   const previousFullscreenRef = useRef(isNativeFullscreen);
 
+  const entityLabel = nodeKind === "subject" ? "subject" : "concept";
+  const entityPlural = nodeKind === "subject" ? "subjects" : "concepts";
+  const addEntityLabel = nodeKind === "subject" ? "Add subject" : "Add concept";
+  const editEntityLabel = nodeKind === "subject" ? "Edit subject" : "Edit concept";
+  const showEntityActionsLabel =
+    nodeKind === "subject" ? "Show subject actions" : "Show concept actions";
+  const hasDesktopMoreItems = layoutMode === "free" || showArchiveControls;
+
   useEffect(() => {
-    const mobileViewport = window.matchMedia("(max-width: 760px)");
+    const mobileViewport = window.matchMedia(
+      `(max-width: ${SHELL_BREAKPOINT - 0.02}px)`
+    );
     const keepToolbarExpanded = () => {
       if (mobileViewport.matches) {
         setIsToolbarExpanded(true);
@@ -779,7 +794,7 @@ export function DagCanvas({
     connectionPathRef.current.setAttribute(
       "stroke",
       current.targetId && !current.targetIsValid
-        ? "#dc4e4e"
+        ? "var(--color-danger)"
         : "var(--color-accent)"
     );
   };
@@ -873,7 +888,7 @@ export function DagCanvas({
       graphWidth,
       graphHeight
     );
-    const topOffset = width < 760 ? 124 : 96;
+    const topOffset = width < SHELL_BREAKPOINT ? 124 : 96;
     const nextPan = {
       x:
         (width - graphWidth * boundedScale) / 2 -
@@ -1472,7 +1487,9 @@ export function DagCanvas({
       return;
     }
     if (!addExistingWorkspace && !editorTitle.trim()) {
-      onToast("Concept title is required.");
+      onToast(
+        `${nodeKind === "subject" ? "Subject" : "Concept"} title is required.`
+      );
       return;
     }
     setIsSavingEditor(true);
@@ -1847,7 +1864,7 @@ export function DagCanvas({
     if (!current.targetId) return;
 
     if (current.targetId === current.sourceId) {
-      onToast("Cannot connect a concept to itself.");
+      onToast(`Cannot connect a ${entityLabel} to itself.`);
       flashInvalidTarget(current.targetId);
       return;
     }
@@ -1858,7 +1875,7 @@ export function DagCanvas({
           edge.target_id === current.targetId
       )
     ) {
-      onToast("These concepts are already connected.");
+      onToast(`These ${entityPlural} are already connected.`);
       return;
     }
     if (canReach(edges, current.targetId, current.sourceId)) {
@@ -2100,7 +2117,7 @@ export function DagCanvas({
           graphIndexes.layerIndices.map((layer) => (
             <div
               key={layer}
-              className="absolute rounded-2xl border border-[var(--color-border)] bg-[var(--color-layer-backdrop)]"
+              className="absolute rounded-card border border-hairline bg-[var(--color-layer-backdrop)]"
               style={{
                 left: graphIndexes.minX - 40,
                 top: layer * layerStep - 30,
@@ -2108,7 +2125,7 @@ export function DagCanvas({
                 height: nodeHeight + 60,
               }}
             >
-              <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-1 font-mono text-[9px] font-medium text-[var(--color-muted)]">
+              <span className="absolute -top-2.5 left-4 max-w-[calc(100%-2rem)] truncate rounded-xs border border-hairline bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink-3">
                 {sectionLabels?.get(layer) ?? `Section ${layer + 1}`}
               </span>
             </div>
@@ -2366,7 +2383,11 @@ export function DagCanvas({
                   ref={connectionPathRef}
                   d={`M ${x1} ${y1} C ${x1} ${y1 + 36}, ${connection.x} ${connection.y - 36}, ${connection.x} ${connection.y}`}
                   fill="none"
-                  stroke={connection.targetId && !connection.targetIsValid ? "#dc4e4e" : "var(--color-accent)"}
+                  stroke={
+                    connection.targetId && !connection.targetIsValid
+                      ? "var(--color-danger)"
+                      : "var(--color-accent)"
+                  }
                   strokeWidth="2"
                   strokeDasharray="5 5"
                 />
@@ -2404,7 +2425,7 @@ export function DagCanvas({
                     onDisconnectNodes(edge.sourceId, edge.targetId)
                   );
                 }}
-                className="pointer-events-auto absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-md transition-colors hover:bg-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
+                className="pointer-events-auto absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-control border border-[var(--color-danger-border)] bg-[var(--color-danger)] px-3 py-1.5 text-[11px] font-medium text-[var(--color-danger-foreground)] shadow-overlay transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-danger)]"
                 style={{ left: x, top: y }}
                 title="Disconnect"
                 aria-label={`Disconnect ${source.title} from ${target.title}`}
@@ -2419,7 +2440,6 @@ export function DagCanvas({
           const isLocked = node.status === "locked";
           const isMastered = node.status === "mastered";
           const isInProgress = node.status === "in_progress";
-          const isLinkedSubject = nodeKind === "subject" && node.is_hydrated;
           const inLineage = !focusNodeId || lineageIds.has(node.id);
           const stateStyle =
             nodeKind === "subject"
@@ -2477,6 +2497,8 @@ export function DagCanvas({
                 : node.is_hydrated
                   ? "Lesson hydrated"
                   : "Lesson not yet prepared";
+          const isDueRepair =
+            nodeKind !== "subject" && dueNodeIds?.has(node.id) === true;
           const dragTransition = isAnimatingLayout
             ? "transform 350ms cubic-bezier(0.22, 1, 0.36, 1)"
             : "none";
@@ -2503,7 +2525,7 @@ export function DagCanvas({
                 width: nodeWidth,
                 height: nodeHeight,
                 transform: `translate3d(${node.pos_x}px, ${node.pos_y}px, 0)`,
-                zIndex: isSelected ? 20 : 1,
+                zIndex: isSelected ? 20 : hoveredNodeId === node.id ? 30 : 1,
                 transition: dragTransition,
               }}
               className={`group pointer-events-auto ${
@@ -2534,35 +2556,40 @@ export function DagCanvas({
                   onSelectNode(node.id);
                 }}
                 aria-label={`${node.title}, ${node.status}`}
-                className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border text-left transition-[transform,opacity,box-shadow] duration-150 ease-[var(--ease-snap)] ${stateStyle} ${
+                title={
+                  scale < 0.72
+                    ? `${node.title}${node.summary_hint ? ` — ${stripMathMarkup(node.summary_hint)}` : ""}`
+                    : undefined
+                }
+                className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-card border text-left transition-[border-color,box-shadow,opacity] duration-150 ease-[var(--ease-snap)] shadow-card ${stateStyle} ${
                   layoutMode === "free"
                     ? "cursor-move active:cursor-grabbing"
                     : isLocked && nodeKind !== "subject"
                       ? "cursor-not-allowed"
-                      : "cursor-pointer hover:-translate-y-0.5"
+                      : "cursor-pointer hover:border-strong-line"
                 } ${
-                  nodeDensity === "compact" ? "px-3 py-2" : "px-4 py-3"
+                  nodeDensity === "compact" ? "px-3 py-2" : "px-3.5 py-2.5"
                 } ${
                   isSelected
-                    ? "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-canvas)]"
+                    ? "ring-2 ring-accent ring-offset-2 ring-offset-canvas"
                     : ""
-                } ${
-                  isMastered || isLinkedSubject
-                    ? "shadow-[inset_3px_0_0_var(--color-success),var(--shadow-card)]"
-                    : "shadow-[var(--shadow-card)]"
                 }`}
               >
                 <div className="flex min-h-0 flex-1 items-start justify-between gap-2 pr-5">
                   <div className="min-w-0">
                     <span
-                      className={`block line-clamp-2 font-semibold leading-[1.25] ${
-                        nodeDensity === "compact" ? "text-[10px]" : "text-[11px]"
+                      className={`block font-medium leading-[1.28] ${
+                        scale < 0.72
+                          ? "line-clamp-3 text-[13.5px]"
+                          : nodeDensity === "compact"
+                            ? "line-clamp-2 text-[11px]"
+                            : "line-clamp-2 text-[12px]"
                       }`}
                     >
                       {node.title}
                     </span>
-                    {node.summary_hint && (
-                      <div className="mt-1 line-clamp-2 text-[9px] leading-3 text-[var(--color-muted)]">
+                    {node.summary_hint && scale >= 0.72 && (
+                      <div className="mt-1 line-clamp-2 text-[10px] leading-snug text-ink-3">
                         {stripMathMarkup(node.summary_hint)}
                       </div>
                     )}
@@ -2571,48 +2598,81 @@ export function DagCanvas({
                     {nodeKind === "subject" ? (
                       node.is_hydrated ? (
                         <CheckCircle2
-                          className="h-4 w-4 text-[var(--color-success)]"
+                          className="h-3.5 w-3.5 text-success"
+                          strokeWidth={ICON_STROKE_WIDTH}
                           aria-label="Study space created"
                         />
                       ) : (
-                        <Layers className="h-4 w-4" />
+                        <BookOpen
+                          className="h-3.5 w-3.5"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
                       )
                     ) : isMastered ? (
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                     ) : isLocked ? (
-                      <Lock className="h-3.5 w-3.5" />
+                      <Lock
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                     ) : isInProgress ? (
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkles
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                     ) : (
-                      <PlayCircle className="h-4 w-4" />
+                      <Play
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                     )}
                   </span>
                 </div>
 
-                <div className="mt-2 flex items-center justify-between gap-2 text-[9px] font-medium">
+                <div className="mt-2 flex items-center justify-between gap-2 text-[10px]">
                   {nodeKind === "subject" && node.is_hydrated ? (
                     <span
-                      className="inline-flex min-w-0 items-center gap-1 truncate rounded-full border border-[var(--color-border)] bg-[var(--color-success-soft)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-success)]"
+                      className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium text-success"
                       aria-label="Study space created for this subject"
                       title="This subject already has a study space"
                     >
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      <span className="truncate">Study space created</span>
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                      <span className="truncate">Linked</span>
                     </span>
                   ) : nodeKind === "subject" ? (
-                    <span className="inline-flex items-center rounded-full border border-[var(--color-border)] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-muted)] opacity-55 transition-[opacity,color,background-color,border-color] group-hover:border-[var(--color-accent)] group-hover:bg-[var(--color-accent-soft)] group-hover:text-[var(--color-accent)] group-hover:opacity-100 group-focus-visible:border-[var(--color-accent)] group-focus-visible:bg-[var(--color-accent-soft)] group-focus-visible:text-[var(--color-accent)] group-focus-visible:opacity-100">
+                    <span className="inline-flex items-center font-medium text-ink-3 opacity-70 transition-colors group-hover:text-accent group-hover:opacity-100 group-focus-visible:text-accent group-focus-visible:opacity-100">
                       + Link space
                     </span>
+                  ) : isDueRepair ? (
+                    <span
+                      className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium text-warning"
+                      title="Needs repair · ~3 min · +15 XP"
+                    >
+                      <RefreshCw
+                        className="h-3 w-3 shrink-0"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">Repair · ~3 min</span>
+                    </span>
                   ) : (
-                    <span className="truncate text-[var(--color-muted)]">
+                    <span className="truncate text-ink-3">
                       {progressLabel}
                     </span>
                   )}
                   <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono ${
-                      node.in_degree_unmastered > 0
-                        ? "bg-[var(--color-warning-soft)] text-[var(--color-warning)]"
-                        : "bg-[var(--color-success-soft)] text-[var(--color-success)]"
+                    className={`shrink-0 font-mono tabular-nums ${
+                      isLocked && node.in_degree_unmastered > 0
+                        ? "text-warning"
+                        : "text-ink-3"
                     }`}
                   >
                     {isLocked && node.in_degree_unmastered > 0
@@ -2621,34 +2681,73 @@ export function DagCanvas({
                   </span>
                 </div>
                 <span
-                  className={`absolute inset-x-0 bottom-0 h-[2px] ${
+                  className={`absolute inset-x-0 bottom-0 h-1 ${
                     isMastered
-                      ? "bg-[var(--color-success)]"
+                      ? "bg-success"
                       : isInProgress
                         ? "bg-[var(--node-progress-accent)]"
                         : isLocked
                           ? "bg-[var(--color-edge-muted)]"
-                          : "bg-[var(--color-accent)]"
+                          : "bg-accent"
                   }`}
                   aria-hidden="true"
                 />
               </button>
 
+              {hoveredNodeId === node.id &&
+                scale < 0.72 &&
+                !openMenuNodeId &&
+                !isDragging && (
+                  <div
+                    role="tooltip"
+                    aria-hidden="true"
+                    style={{
+                      transform: `translateX(-50%) scale(${Math.min(2.2, 1 / Math.max(scale, 0.35))})`,
+                      transformOrigin: "bottom center",
+                    }}
+                    className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-40 w-[230px] rounded-card border border-hairline bg-overlay p-2.5 text-left shadow-overlay"
+                  >
+                    <p className="text-[12.5px] font-semibold leading-snug text-ink-1">
+                      {node.title}
+                    </p>
+                    {node.summary_hint && (
+                      <p className="mt-1 line-clamp-3 text-[11.5px] leading-relaxed text-ink-2">
+                        {stripMathMarkup(node.summary_hint)}
+                      </p>
+                    )}
+                    <p className="mt-1.5 font-mono text-[10.5px] text-ink-3">
+                      {isMastered
+                        ? "Mastered"
+                        : isDueRepair
+                          ? "Needs review"
+                          : isLocked
+                            ? `${node.in_degree_unmastered} prereq left`
+                            : isInProgress
+                              ? "In progress"
+                              : "Ready"}
+                    </p>
+                  </div>
+                )}
+
               <button
                 type="button"
                 data-node-menu-trigger
                 aria-label={`Show actions for ${node.title}`}
-                title="Show concept actions"
+                title={showEntityActionsLabel}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   openMenu(node.id);
                 }}
-                className={`touch-reveal pointer-events-auto absolute right-1 top-1 z-30 rounded-md bg-[var(--color-panel)] p-1 text-[var(--color-muted)] shadow-sm transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus:opacity-100 group-hover:opacity-100 ${
+                className={`touch-reveal pointer-events-auto absolute right-1 top-1 z-30 rounded-[4px] border border-hairline bg-raised p-1 text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus:opacity-100 group-hover:opacity-100 ${
                   isSelected ? "opacity-100" : "opacity-0"
                 }`}
               >
-                <MoreHorizontal className="h-3.5 w-3.5" />
+                <MoreHorizontal
+                  className="h-3.5 w-3.5"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
               </button>
 
               <button
@@ -2656,16 +2755,16 @@ export function DagCanvas({
                 aria-label={`Connect ${node.title} to what comes first`}
                 title="Connect to"
                 onPointerDown={(e) => e.stopPropagation()}
-                className={`canvas-connection-port pointer-events-auto absolute -top-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition ${
+                className={`canvas-connection-port pointer-events-auto absolute -top-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 transition ${
                   hasInvalidInputConnection || invalidTargetId === node.id
-                    ? "bg-red-500 ring-4 ring-red-200"
+                    ? "bg-danger ring-4 ring-[color-mix(in_srgb,var(--color-danger)_28%,transparent)]"
                     : hasInputConnection
-                      ? "bg-emerald-500 ring-4 ring-emerald-200"
+                      ? "bg-success ring-4 ring-[color-mix(in_srgb,var(--color-success)_28%,transparent)]"
                       : canConnectToNode
-                        ? "z-30 scale-150 bg-sky-500 ring-4 ring-sky-200 shadow-lg"
+                        ? "z-30 scale-150 bg-accent ring-4 ring-[color-mix(in_srgb,var(--color-accent)_28%,transparent)]"
                         : inputPortColor
                 }`}
-                style={{ borderColor: "var(--color-panel)" }}
+                style={{ borderColor: "var(--surface-raised)" }}
               />
 
               <button
@@ -2676,16 +2775,16 @@ export function DagCanvas({
                 onPointerMove={handleOutputPointerMove}
                 onPointerUp={handleOutputPointerUp}
                 onPointerCancel={handleOutputPointerCancel}
-                className={`canvas-connection-port touch-none pointer-events-auto absolute -bottom-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 shadow-sm transition hover:scale-150 ${
+                className={`canvas-connection-port touch-none pointer-events-auto absolute -bottom-[5px] left-1/2 z-20 h-[10px] w-[10px] -translate-x-1/2 rounded-full border-2 transition hover:scale-150 ${
                   isMastered
-                    ? "bg-[var(--color-success)]"
+                    ? "bg-success"
                     : isInProgress
                       ? "bg-[var(--node-progress-accent)]"
                       : isLocked
                         ? "bg-[var(--color-edge-muted)]"
-                        : "bg-[var(--color-accent)]"
+                        : "bg-accent"
                 }`}
-                style={{ borderColor: "var(--color-panel)" }}
+                style={{ borderColor: "var(--surface-raised)" }}
               />
 
             </div>
@@ -2702,7 +2801,7 @@ export function DagCanvas({
           width={208}
           offset={8}
           role="menu"
-          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-xl"
+          className="rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
           dataAttributes={{ "data-canvas-popover": "true" }}
           excludeSelector='[data-node-menu-trigger]'
         >
@@ -2713,14 +2812,14 @@ export function DagCanvas({
               closeNodeMenu();
               openEditEditor(node);
             }}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[11px] font-medium text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
+            className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
           >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit concept
+            <Pencil className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            {editEntityLabel}
           </button>
           {(graphIndexes.connectionsByNode.get(menuNode.id) ?? []).length > 0 && (
-            <div className="my-1 border-t border-[var(--color-border)] pt-1">
-              <p className="px-2.5 py-1 text-[9px] font-bold text-[var(--color-muted)]">
+            <div className="my-1 border-t border-hairline pt-1">
+              <p className="px-2.5 py-1 text-[11px] font-medium text-ink-3">
                 Connections
               </p>
               {(graphIndexes.connectionsByNode.get(menuNode.id) ?? []).map((edge) => {
@@ -2743,12 +2842,12 @@ export function DagCanvas({
                         onDisconnectNodes(edge.source_id, edge.target_id)
                       );
                     }}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[10px] text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+                    className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[11px] text-ink-1 transition hover:bg-[var(--color-hover)]"
                   >
-                    <X className="h-3 w-3 shrink-0 text-[var(--color-muted)]" aria-hidden="true" />
+                    <X className="h-3 w-3 shrink-0 text-ink-3" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block font-semibold">Disconnect {relation}</span>
-                      <span className="block truncate text-[9px] text-[var(--color-muted)]">
+                      <span className="block font-medium">Disconnect {relation}</span>
+                      <span className="block truncate text-[10px] text-ink-3">
                         {otherNode.title}
                       </span>
                     </span>
@@ -2764,7 +2863,7 @@ export function DagCanvas({
               setOpenMenuNodeId(null);
               setConfirmDeleteNode(node);
             }}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[11px] font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
+            className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
           >
             <Archive className="h-3.5 w-3.5" />
             {nodeKind === "subject" ? "Remove subject" : "Archive concept"}
@@ -2793,7 +2892,7 @@ export function DagCanvas({
             data-canvas-toolbar
             aria-label={`${selectedPopupNode.title} actions`}
             onPointerDown={(event) => event.stopPropagation()}
-            className="pointer-events-auto fixed rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-2 shadow-[var(--shadow-popover)] backdrop-blur"
+            className="pointer-events-auto fixed rounded-card border border-hairline bg-overlay p-2 shadow-overlay backdrop-blur-sm"
             style={{
               left,
               top,
@@ -2814,11 +2913,11 @@ export function DagCanvas({
           data-canvas-popover
           onSubmit={(e) => void handleEditorSubmit(e)}
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute z-40 max-h-[calc(100%_-_5rem)] w-[320px] max-w-[calc(100%_-_2rem)] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-[var(--color-ink)] shadow-2xl"
+          className="absolute z-40 max-h-[calc(100%_-_5rem)] w-[320px] max-w-[calc(100%_-_2rem)] overflow-y-auto rounded-card border border-hairline bg-overlay p-4 text-ink-1 shadow-overlay"
           style={{ left: editor.left, top: editor.top }}
         >
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold">
+            <h2 className="text-[13px] font-semibold text-ink-1">
               {editor.mode === "add"
                 ? `Add ${nodeKind} node`
                 : `Edit ${nodeKind}`}
@@ -2826,7 +2925,7 @@ export function DagCanvas({
             <button
               type="button"
               onClick={() => setEditor(null)}
-              className="rounded-md p-1 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+              className="rounded-[4px] p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
               aria-label={`Close ${nodeKind} editor`}
             >
               <X className="h-3.5 w-3.5" />
@@ -2835,15 +2934,15 @@ export function DagCanvas({
           {nodeKind === "subject" &&
             editor.mode === "add" &&
             onAddExistingWorkspace && (
-              <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-[var(--color-canvas)] p-1">
+              <div className="mb-3 grid grid-cols-2 gap-0.5 rounded-control border border-hairline bg-well p-0.5">
                 <button
                   type="button"
                   onClick={() => setIsAddingExistingWorkspace(false)}
                   aria-pressed={!isAddingExistingWorkspace}
-                  className={`rounded-md px-2 py-1.5 text-[10px] font-semibold ${
+                  className={`rounded-[4px] border px-2 py-1.5 text-[11px] font-medium transition-colors ${
                     !isAddingExistingWorkspace
-                      ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                      : "text-[var(--color-muted)]"
+                      ? "border-hairline bg-raised text-ink-1"
+                      : "border-transparent text-ink-3 hover:text-ink-1"
                   }`}
                 >
                   New subject
@@ -2853,10 +2952,10 @@ export function DagCanvas({
                   disabled={existingWorkspaces.length === 0}
                   onClick={() => setIsAddingExistingWorkspace(true)}
                   aria-pressed={isAddingExistingWorkspace}
-                  className={`rounded-md px-2 py-1.5 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`rounded-[4px] border px-2 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     isAddingExistingWorkspace
-                      ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                      : "text-[var(--color-muted)]"
+                      ? "border-hairline bg-raised text-ink-1"
+                      : "border-transparent text-ink-3 hover:text-ink-1"
                   }`}
                 >
                   Existing study space
@@ -2866,7 +2965,7 @@ export function DagCanvas({
           {nodeKind === "subject" &&
           editor.mode === "add" &&
           isAddingExistingWorkspace ? (
-            <label className="block text-[10px] font-medium text-[var(--color-muted)]">
+            <label className="block text-[12px] font-medium text-ink-2">
               Study space not yet in this map
               <select
                 autoFocus
@@ -2875,7 +2974,7 @@ export function DagCanvas({
                 onChange={(event) =>
                   setExistingWorkspaceId(event.target.value)
                 }
-                className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-canvas)] px-2.5 py-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                className="mt-1.5 w-full rounded-control border border-hairline bg-well px-2.5 py-2 text-xs text-ink-1 outline-none focus:border-accent"
               >
                 <option value="" disabled>
                   Select study space
@@ -2889,7 +2988,7 @@ export function DagCanvas({
             </label>
           ) : (
             <>
-              <label className="block text-[10px] font-medium text-[var(--color-muted)]">
+              <label className="block text-[12px] font-medium text-ink-2">
                 {nodeKind === "subject" ? "Subject title" : "Concept title"}
                 <input
                   autoFocus
@@ -2897,7 +2996,7 @@ export function DagCanvas({
                   onChange={(e) => setEditorTitle(e.target.value)}
                   maxLength={120}
                   required
-                  className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-canvas)] px-2.5 py-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                  className="mt-1.5 w-full rounded-control border border-hairline bg-well px-2.5 py-2 text-xs text-ink-1 outline-none focus:border-accent"
                   placeholder={
                     nodeKind === "subject"
                       ? "e.g. Data structures"
@@ -2905,14 +3004,14 @@ export function DagCanvas({
                   }
                 />
               </label>
-              <label className="mt-3 block text-[10px] font-medium text-[var(--color-muted)]">
-                Short summary <span className="font-normal">(optional)</span>
+              <label className="mt-3 block text-[12px] font-medium text-ink-2">
+                Short summary <span className="font-normal text-ink-3">(optional)</span>
                 <textarea
                   value={editorSummary}
                   onChange={(e) => setEditorSummary(e.target.value)}
                   maxLength={240}
                   rows={3}
-                  className="mt-1.5 w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-canvas)] px-2.5 py-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                  className="mt-1.5 w-full resize-none rounded-control border border-hairline bg-well px-2.5 py-2 text-xs text-ink-1 outline-none focus:border-accent"
                   placeholder="What will you learn?"
                 />
               </label>
@@ -2922,14 +3021,14 @@ export function DagCanvas({
             <button
               type="button"
               onClick={() => setEditor(null)}
-              className="rounded-lg px-3 py-2 text-[10px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+              className="rounded-control px-3 py-1.5 text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSavingEditor}
-              className="rounded-lg bg-[var(--color-accent-button)] px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-60"
+              className="rounded-control bg-accent-btn px-3 py-1.5 text-[12px] font-medium text-accent-fg hover:brightness-105 disabled:opacity-60"
             >
               {isSavingEditor
                 ? "Saving…"
@@ -2988,14 +3087,14 @@ export function DagCanvas({
 
       {nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-          <div className="pointer-events-auto max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 text-center shadow-[var(--shadow-popover)] backdrop-blur">
-            <p className="font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+          <div className="pointer-events-auto max-w-sm rounded-card border border-hairline bg-raised p-6 text-center">
+            <p className="text-[12px] text-ink-3">
               {nodeKind === "subject" ? "Blank curriculum map" : "Blank study space"}
             </p>
-            <h2 className="mt-2 text-base font-semibold text-[var(--color-ink)]">
+            <h2 className="mt-2 font-serif text-[22px] font-medium leading-tight tracking-[-0.02em] text-ink-1">
               {nodeKind === "subject" ? "Add your first subject" : "Add your first concept"}
             </h2>
-            <p className="mt-1.5 text-xs leading-5 text-[var(--color-muted)]">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">
               {nodeKind === "subject"
                 ? "Add subjects, then connect what comes first."
                 : "Add concepts, then connect what comes first."}
@@ -3010,12 +3109,12 @@ export function DagCanvas({
                   (rect?.height ?? 650) / 2 - 100
                 );
               }}
-              className="mt-4 rounded-lg bg-[var(--color-accent-button)] px-4 py-2 text-xs font-semibold text-white transition hover:brightness-95"
+              className="mt-4 rounded-control bg-accent-btn px-4 py-2 text-[13px] font-medium text-accent-fg transition hover:brightness-105"
             >
               {nodeKind === "subject" ? "Add first subject" : "Add first concept"}
             </button>
-            <p className="mt-2 text-[10px] text-[var(--color-muted)]">
-              You can also use Add concept in the canvas toolbar.
+            <p className="mt-2.5 text-[12px] text-ink-3">
+              You can also use {addEntityLabel} in the canvas toolbar.
             </p>
           </div>
         </div>
@@ -3024,10 +3123,10 @@ export function DagCanvas({
       <div
         data-canvas-toolbar
         data-canvas-main-toolbar
-        className={`absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-6rem)] items-center ${
+        className={`absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-20 flex max-w-[calc(100%-6rem)] items-center ${
           isToolbarExpanded
-            ? "flex-wrap gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"
-            : "h-12 w-12 justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur"
+            ? "flex-wrap gap-1.5 rounded-control border border-hairline bg-[color-mix(in_srgb,var(--surface-raised)_95%,transparent)] p-1 shadow-overlay backdrop-blur-sm"
+            : "h-11 w-11 justify-center rounded-control border border-hairline bg-[color-mix(in_srgb,var(--surface-raised)_95%,transparent)] p-1 shadow-overlay backdrop-blur-sm"
         }`}
       >
         <div
@@ -3041,18 +3140,18 @@ export function DagCanvas({
           }`}
         >
         <div
-          className="flex items-center gap-1 rounded-lg bg-[var(--color-panel-subtle)] p-0.5"
+          className="flex items-center gap-0.5 rounded-[4px] bg-well p-0.5"
         >
           {showHistoryControls && (
             <div
               data-canvas-history-controls
-              className="flex items-center gap-1"
+              className="flex items-center gap-0.5"
             >
               <button
                 type="button"
                 disabled={!canUndo}
                 onClick={() => void runCanvasAction(onUndo)}
-                className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                className="tactile-control rounded-[4px] p-1.5 text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:cursor-not-allowed disabled:opacity-40"
                 title="Undo (Ctrl + Z)"
                 aria-label="Undo"
               >
@@ -3062,13 +3161,13 @@ export function DagCanvas({
                 type="button"
                 disabled={!canRedo}
                 onClick={() => void runCanvasAction(onRedo)}
-                className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                className="tactile-control rounded-[4px] p-1.5 text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:cursor-not-allowed disabled:opacity-40"
                 title="Redo (Ctrl + Y)"
                 aria-label="Redo"
               >
                 <Redo2 className="h-4 w-4" />
               </button>
-              <div className="mx-1 h-4 w-px bg-[var(--color-border)]" />
+              <div className="mx-1 h-4 w-px bg-hairline" />
             </div>
           )}
           <button
@@ -3093,13 +3192,13 @@ export function DagCanvas({
               setPan(nextPan);
               setScale(nextScale);
             }}
-            className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+            className="tactile-control rounded-[4px] p-1.5 text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
             title="Zoom in"
             aria-label="Zoom in"
           >
             <ZoomIn className="h-4 w-4" />
           </button>
-          <span className="min-w-[34px] px-1 text-center font-mono text-[10px] text-[var(--color-muted)]">
+          <span className="min-w-[36px] px-1 text-center font-mono text-[11px] tabular-nums text-ink-3">
             {Math.round(scale * 100)}%
           </span>
           <button
@@ -3124,21 +3223,21 @@ export function DagCanvas({
               setPan(nextPan);
               setScale(nextScale);
             }}
-            className="tactile-control rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+            className="tactile-control rounded-[4px] p-1.5 text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
             title="Zoom out"
             aria-label="Zoom out"
           >
             <ZoomOut className="h-4 w-4" />
           </button>
-          <div className="mx-1 h-4 w-px bg-[var(--color-border)]" />
+          <div className="mx-1 h-4 w-px bg-hairline" />
           <button
             type="button"
             onClick={fitGraph}
-            className="tactile-control flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+            className="tactile-control flex items-center gap-1 rounded-[4px] px-2 py-1 text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
             title="Fit to screen"
             aria-label="Fit to screen"
           >
-            <Compass className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+            <Compass className="h-3.5 w-3.5 text-accent" />
             <span data-canvas-fit-label>Fit to screen</span>
           </button>
         </div>
@@ -3146,36 +3245,36 @@ export function DagCanvas({
           data-canvas-layout-controls
           className="flex items-center gap-1"
         >
-          <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
-          <div className="flex items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-0.5">
+          <div className="h-5 w-px bg-hairline" aria-hidden="true" />
+          <div className="flex items-center rounded-control border border-hairline bg-well p-0.5">
             <button
               type="button"
               onClick={() => void runCanvasAction(() => onSetLayoutMode("auto"))}
-              className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition ${
+              className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition ${
                 layoutMode === "auto"
-                  ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                  : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                  ? "border-hairline bg-raised text-ink-1"
+                  : "border-transparent text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
               }`}
             >
-              Arrange automatically
+              Auto layout
             </button>
             <button
               type="button"
               onClick={() => void runCanvasAction(() => onSetLayoutMode("free"))}
-              className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition ${
+              className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition ${
                 layoutMode === "free"
-                  ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                  : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                  ? "border-hairline bg-raised text-ink-1"
+                  : "border-transparent text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
               }`}
             >
-              Move anywhere
+              Freeform
             </button>
           </div>
-          <div className="h-5 w-px bg-[var(--color-border)]" aria-hidden="true" />
+          <div className="h-5 w-px bg-hairline" aria-hidden="true" />
         </div>
         <div
           data-canvas-add-controls
-          className="flex items-center gap-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-0.5"
+          className="flex items-center gap-0.5 rounded-control border border-hairline bg-well p-0.5"
         >
           <button
             type="button"
@@ -3183,16 +3282,26 @@ export function DagCanvas({
               const rect = containerRef.current?.getBoundingClientRect();
               openAddEditor((rect?.width ?? 900) / 2 - 150, 70);
             }}
-            className="flex items-center gap-1 rounded-md bg-[var(--color-accent-button)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-accent-foreground)] hover:brightness-95"
+            className="flex items-center gap-1 rounded-[4px] bg-accent-btn px-2.5 py-1 text-[11px] font-medium text-accent-fg hover:brightness-105"
           >
-            <Plus className="h-3.5 w-3.5" />
-            Add concept
+            <Plus
+              className="h-3.5 w-3.5"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
+            {addEntityLabel}
           </button>
         </div>
         </div>
         <div
           data-canvas-more-menu
-          className={`canvas-more-menu relative ${isToolbarExpanded ? "" : "hidden"}`}
+          className={`canvas-more-menu relative ${
+            isToolbarExpanded
+              ? hasDesktopMoreItems
+                ? ""
+                : "shell:hidden"
+              : "hidden"
+          }`}
         >
           <button
             ref={moreButtonRef}
@@ -3200,7 +3309,7 @@ export function DagCanvas({
             onClick={() => setIsMoreMenuOpen((open) => !open)}
             aria-expanded={isMoreMenuOpen}
             aria-haspopup="menu"
-            className="flex min-h-9 cursor-pointer items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[11px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)] focus-visible:outline"
+            className="flex min-h-8 cursor-pointer items-center rounded-[4px] border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline"
           >
             More
           </button>
@@ -3213,7 +3322,7 @@ export function DagCanvas({
               width={208}
               offset={8}
               role="menu"
-              className="flex min-w-48 flex-col gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 text-[var(--color-ink)] shadow-xl"
+              className="flex min-w-48 flex-col gap-0.5 rounded-card border border-hairline bg-overlay p-1 text-ink-1 shadow-overlay"
               dataAttributes={{ "data-canvas-more-menu": "true" }}
               excludeSelector='[data-canvas-more-menu] > button[aria-haspopup="menu"]'
             >
@@ -3232,7 +3341,7 @@ export function DagCanvas({
                       setIsMoreMenuOpen(false);
                       void runCanvasAction(onUndo);
                     }}
-                    className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="w-full rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Undo
                   </button>
@@ -3244,7 +3353,7 @@ export function DagCanvas({
                       setIsMoreMenuOpen(false);
                       void runCanvasAction(onRedo);
                     }}
-                    className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="w-full rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Redo
                   </button>
@@ -3264,13 +3373,13 @@ export function DagCanvas({
                     setIsMoreMenuOpen(false);
                     void runCanvasAction(() => onSetLayoutMode("auto"));
                   }}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] ${
+                  className={`w-full rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)] ${
                     layoutMode === "auto"
-                      ? "bg-[var(--color-panel-subtle)] font-semibold"
-                      : ""
+                      ? "bg-well text-ink-1"
+                      : "text-ink-2"
                   }`}
                 >
-                  Arrange automatically
+                  Auto layout
                 </button>
                 <button
                   type="button"
@@ -3280,13 +3389,13 @@ export function DagCanvas({
                     setIsMoreMenuOpen(false);
                     void runCanvasAction(() => onSetLayoutMode("free"));
                   }}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] ${
+                  className={`w-full rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)] ${
                     layoutMode === "free"
-                      ? "bg-[var(--color-panel-subtle)] font-semibold"
-                      : ""
+                      ? "bg-well text-ink-1"
+                      : "text-ink-2"
                   }`}
                 >
-                  Move anywhere
+                  Freeform
                 </button>
                 <button
                   type="button"
@@ -3296,9 +3405,9 @@ export function DagCanvas({
                     const rect = containerRef.current?.getBoundingClientRect();
                     openAddEditor((rect?.width ?? 900) / 2 - 150, 70);
                   }}
-                  className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
+                  className="w-full rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)]"
                 >
-                  Add concept
+                  {addEntityLabel}
                 </button>
               </div>
               {layoutMode === "free" && (
@@ -3310,7 +3419,7 @@ export function DagCanvas({
                       setIsMoreMenuOpen(false);
                       void resetToAutoLayout();
                     }}
-                    className="rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
+                    className="rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)]"
                     title="Restore the automatic layout"
                   >
                     Restore automatic layout
@@ -3322,8 +3431,8 @@ export function DagCanvas({
                       setIsMoreMenuOpen(false);
                       void realignGrid();
                     }}
-                    className="rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)]"
-                    title="Snap concepts to the grid"
+                    className="rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)]"
+                    title={`Snap ${entityPlural} to the grid`}
                   >
                     Snap to grid
                   </button>
@@ -3338,10 +3447,14 @@ export function DagCanvas({
                     setIsMoreMenuOpen(false);
                     setShowArchivedConcepts(true);
                   }}
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-[4px] px-3 py-2 text-left text-[12px] font-medium hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                   title="View archived concepts"
                 >
-                  <Archive className="h-4 w-4" />
+                  <Archive
+                    className="h-4 w-4"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
                   Archived concepts
                 </button>
               )}
@@ -3352,7 +3465,7 @@ export function DagCanvas({
           data-canvas-toolbar-toggle
           type="button"
           onClick={() => setIsToolbarExpanded((expanded) => !expanded)}
-          className="group/canvas-toolbar flex min-h-9 min-w-9 items-center justify-center rounded-lg text-[var(--color-muted)] motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] focus-visible:outline motion-reduce:transition-none"
+          className="group/canvas-toolbar flex min-h-8 min-w-8 items-center justify-center rounded-[4px] text-ink-3 motion-safe:transition-colors motion-safe:duration-150 hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline motion-reduce:transition-none"
           aria-expanded={isToolbarExpanded}
           aria-label={
             isToolbarExpanded ? "Collapse canvas toolbar" : "Expand canvas toolbar"
@@ -3360,30 +3473,38 @@ export function DagCanvas({
           title={isToolbarExpanded ? "Collapse toolbar" : "Expand toolbar"}
         >
           {isToolbarExpanded ? (
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <ChevronLeft
+              className="h-4 w-4"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
           ) : (
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            <ChevronRight
+              className="h-4 w-4"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
           )}
         </button>
       </div>
       {minimap && !minimap.hasVisibleNodes && (
         <div
           data-canvas-toolbar
-          className="absolute right-4 top-14 z-30 w-[172px] rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-2 shadow-[var(--shadow-popover)] backdrop-blur max-[760px]:top-[calc(5.5rem+env(safe-area-inset-top)+0.75rem)]"
+          className="absolute right-4 top-[calc(5.5rem+env(safe-area-inset-top)+0.75rem)] z-30 w-[172px] rounded-card border border-hairline bg-overlay p-2 shadow-overlay backdrop-blur-sm shell:top-14"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="truncate text-[10px] font-semibold text-[var(--color-ink)]">
-              Map is off screen
+            <span className="truncate text-[11px] font-medium text-ink-1">
+              Graph off screen
             </span>
             <button
               type="button"
               onClick={fitGraph}
               title="Fit to screen"
               aria-label="Fit to screen"
-              className="flex shrink-0 items-center gap-1 rounded-md bg-[var(--color-accent-soft)] px-2 py-1 text-[9px] font-semibold text-[var(--color-accent)] hover:brightness-95"
+              className="flex shrink-0 items-center gap-1 rounded-[4px] border border-hairline bg-well px-2 py-0.5 text-[10px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
             >
               <Compass
-                className="h-3 w-3"
+                className="h-3 w-3 text-accent"
                 style={{ transform: `rotate(${minimap.direction}deg)` }}
               />
               Fit
@@ -3393,7 +3514,7 @@ export function DagCanvas({
             type="button"
             aria-label="Navigate to a location in the map overview"
             title="Click the overview to navigate"
-            className="block h-[88px] w-full overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-canvas)]"
+            className="block h-[88px] w-full overflow-hidden rounded-[4px] border border-hairline bg-canvas"
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
               const mapX =

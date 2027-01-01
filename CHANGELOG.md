@@ -5,6 +5,88 @@ All notable changes to Noesis are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2027-01-02
+
+A major feature and optimization release adding Scholar's Folio, Atelier
+unlockables, Calm Mode, grounded web research, a procedural Web Audio SFX
+engine, redesigned shared UI primitives, and a leaner, bug-fixed AI pipeline.
+
+### Added
+
+- **Scholar's Folio & Atelier (schema v22)**
+  - Ink balance, longest streak tracking, focus-sprint sessions, daily activity
+    heatmap rollup, daily warm-up rituals, milestone tiers, share cards, and
+    unlockable archival themes, crests, and sound packs.
+  - Exam readiness helpers and opt-in daily study reminders.
+  - Calm Mode toggle to hide XP, streaks, combo badges, and daily quests while
+    keeping spaced-repetition review active.
+- **Grounded web research (schema v21)**
+  - Rust-backed open-source lookup (Wikipedia, Wikibooks, MDN, arXiv), optional
+    BYOK web search (Brave, Tavily, SearXNG), and Gemini Google Search grounding
+    with monthly query caps and cached `web_source_cache` storage.
+  - Source scoring, deduplication, and compact citation packing in
+    `src/ai/sourceMerger.ts`.
+- **Procedural Web Audio SFX engine**
+  - Master gain (`noesis.soundVolume`), `DynamicsCompressorNode` soft limiter,
+    pink-tinted transient noise buffer, subtle pitch jitter, per-cue cooldown
+    throttling, voice cap, and Read-Aloud TTS suppression/ducking via
+    `src/utils/speechState.ts`.
+  - Redesigned DSP recipes for all four Atelier sound packs (`Archival Studio`,
+    `Warm Woodblock`, `Soft Felt Piano`, `Fountain & Type`) without harsh square
+    waves.
+  - Selective cues for lesson page turns, locked-node thuds, downstream concept
+    unlocks, and long (>3s) AI generation completions, plus pentatonic combo
+    scaling.
+  - Settings controls for Effects volume, unlocked Sound pack selection, and
+    live preview.
+  - Unit tests in `tests/verify_sound.ts` (`npm run test:sound`).
+- **Shared UI primitives**
+  - Added reusable `Button`, `Icon`, `ModalShell`, `ProgressBar`, `ProgressRing`,
+    `ToggleSwitch`, and local font stylesheet (`src/styles/fonts.css`).
+
+### Changed
+
+- **AI token & prompt optimization**
+  - Compressed system and wrapper prompts across curriculum, lesson, outline,
+    worked-example, flashcard, quiz, grading, tutor, calendar plan, and OpenCode
+    flows while preserving natural learner-facing output.
+  - Dynamically scoped quiz generation and subjective grading instructions to
+    the requested question types only.
+  - Deduplicated redundant context in lesson pages, quiz retries, and worked
+    examples (now using relevant-section extraction).
+  - Moved tutor profile, math, follow-up, and concise directives inside
+    `buildTutorPayload` for accurate budgeting and telemetry.
+  - Compacted `<source ...>` XML tags in `sourceMerger.ts` to `[n] title`
+    headers.
+  - Removed dead single-shot lesson generation helpers and `parseQuizPayload`,
+    and consolidated local-endpoint detection into `isLocalAiSettings`.
+- **UI/UX refresh**
+  - Updated Dashboard, Study Path, Curriculum DAG, Lesson Reader, Quiz Arena,
+    Review Queue, Settings, Tutor Drawer, Calendar, and onboarding modals;
+    removed obsolete `MobileTabBar.tsx` and old planning docs (`gamification.md`,
+    `plan.md`).
+- **Sound pack preview safety**
+  - `previewSoundPack` no longer mutates the persisted active sound pack in
+    `localStorage`.
+
+### Fixed
+
+- Raised Gemini request budget (`total: 24000`, `system: 1200`) in
+  `fitRequestToProviderBudget` to stop silent 400-token system prompt truncation.
+- Removed duplicate JSON schema injection from primary OpenAI-compatible system
+  messages (kept only on 400/422 fallback) and removed triple schema injection
+  in `parseOrRepairGeminiJson`.
+- Fixed `toStandardJsonSchema` so explicit optional properties are not forced
+  into `required` under strict JSON schema mode.
+- Fixed severe mid-word column collapse in lesson tables by removing
+  `overflow-wrap: anywhere` from `.prose th, .prose td` and using
+  `word-break: normal; overflow-wrap: break-word; vertical-align: top;`.
+- Normalized full-width citation artifacts (e.g. `【1†L1-L5】`) into `[1]`
+  outside code spans and math blocks in `normalizeMathMarkdown.ts`.
+- Added `"web-search-api-key"` to the Rust secure storage allowlist in
+  `src-tauri/src/secure_storage.rs` so credential migration no longer fails
+  with `"Unsupported AI credential identifier."`.
+
 ## [2.1.0] - 2026-12-31
 
 A feature release focused on the daily study loop: a calmer, action-first
@@ -89,4 +171,5 @@ hearts, lockouts, or guilt-driven copy.
 - The browser preview dataset is for UI exploration only and never ships
   in production builds.
 
+[2.2.0]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.0.2...v2.1.0

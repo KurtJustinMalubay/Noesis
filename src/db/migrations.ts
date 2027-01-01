@@ -1,7 +1,7 @@
 import type Database from "@tauri-apps/plugin-sql";
 import { splitMarkdownIntoHeadingSections } from "../utils/markdownSections.ts";
 
-export const CURRENT_SCHEMA_VERSION = 20;
+export const CURRENT_SCHEMA_VERSION = 22;
 
 export async function runMigrations(db: Database): Promise<void> {
   await db.execute("PRAGMA journal_mode = WAL;");
@@ -607,6 +607,117 @@ export async function runMigrations(db: Database): Promise<void> {
     await db.execute(
       "CREATE INDEX IF NOT EXISTS idx_xp_events_ref ON xp_events(event_type, reference_id);"
     );
+
+    // v21: cached structured web sources for low-token grounded lesson generation
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS web_source_cache (
+        cache_key TEXT PRIMARY KEY NOT NULL,
+        query TEXT NOT NULL,
+        source_api TEXT NOT NULL,
+        url TEXT NOT NULL,
+        title TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        content TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+    `);
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_web_source_cache_expires ON web_source_cache(expires_at);"
+    );
+
+    // v22: Scholar's Folio (Ink economy, daily rituals, heatmap rollup, focus sprints, milestones, atelier unlocks)
+    const progressColumns = await db.select<Array<{ name: string }>>(
+      "PRAGMA table_info(user_progress);"
+    );
+    const progressColumnNames = new Set(progressColumns.map((column) => column.name));
+    const additiveProgressColumns: Array<[string, string]> = [
+      ["ink_balance", "INTEGER NOT NULL DEFAULT 0"],
+      ["longest_streak", "INTEGER NOT NULL DEFAULT 0"],
+      ["total_focus_minutes", "INTEGER NOT NULL DEFAULT 0"],
+      ["warmup_boost_until", "INTEGER"],
+      ["broken_streak_count", "INTEGER NOT NULL DEFAULT 0"],
+      ["broken_streak_date", "TEXT"],
+    ];
+    for (const [name, definition] of additiveProgressColumns) {
+      if (!progressColumnNames.has(name)) {
+        await db.execute(
+          `ALTER TABLE user_progress ADD COLUMN ${name} ${definition};`
+        );
+      }
+    }
+    await db.execute(
+      "UPDATE user_progress SET longest_streak = MAX(longest_streak, streak_count) WHERE id = 1;"
+    );
+
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS daily_activity_log (
+        date TEXT PRIMARY KEY,
+        xp_earned INTEGER NOT NULL DEFAULT 0,
+        daily_goal INTEGER NOT NULL DEFAULT 50,
+        focus_minutes INTEGER NOT NULL DEFAULT 0,
+        concepts_completed INTEGER NOT NULL DEFAULT 0,
+        cards_reviewed INTEGER NOT NULL DEFAULT 0,
+        warmup_completed INTEGER NOT NULL DEFAULT 0,
+        freeze_used INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS daily_rituals (
+        date TEXT PRIMARY KEY,
+        items_json TEXT NOT NULL,
+        completed_at INTEGER,
+        score_percent INTEGER
+      );
+    `);
+
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS focus_sessions (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+        node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+        target_minutes INTEGER NOT NULL,
+        completed_minutes INTEGER NOT NULL,
+        completed INTEGER NOT NULL DEFAULT 0,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER
+      );
+    `);
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_focus_sessions_started ON focus_sessions(started_at);"
+    );
+
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS milestones (
+        id TEXT PRIMARY KEY,
+        category TEXT NOT NULL,
+        tier INTEGER NOT NULL DEFAULT 1,
+        progress INTEGER NOT NULL DEFAULT 0,
+        unlocked_at INTEGER
+      );
+    `);
+
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS atelier_unlocks (
+        item_id TEXT PRIMARY KEY,
+        category TEXT NOT NULL,
+        unlocked_at INTEGER NOT NULL
+      );
+    `);
+
+    // Backfill daily_activity_log from existing xp_events so the heatmap reflects prior history.
+    await db.execute(`
+      INSERT OR IGNORE INTO daily_activity_log (date, xp_earned, daily_goal, concepts_completed)
+      SELECT
+        substr(created_at, 1, 10) AS date,
+        SUM(amount) AS xp_earned,
+        COALESCE((SELECT daily_goal FROM user_progress WHERE id = 1), 50) AS daily_goal,
+        SUM(CASE WHEN event_type IN ('node_complete', 'boss_complete') THEN 1 ELSE 0 END) AS concepts_completed
+      FROM xp_events
+      WHERE length(created_at) >= 10
+      GROUP BY substr(created_at, 1, 10);
+    `);
 
     await db.execute(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
   } catch (err) {

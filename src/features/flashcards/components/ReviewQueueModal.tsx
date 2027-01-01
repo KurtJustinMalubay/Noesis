@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   CheckCircle2,
   Layers,
@@ -11,30 +19,95 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { isTtsSupported, speakWithAppVoice, stopSpeaking } from "../../../components/../utils/speech";
+import { isTtsSupported, speakWithAppVoice, stopSpeaking } from "../../../utils/speech";
+import { isBrowserDevPreview } from "../../../db/client";
 import type {
   DueFlashcard,
   WorkspaceFlashcard,
-} from "../../../components/../db/repositories/flashcardRepo";
-import type { ReviewGrade } from "../../../components/../engine/sm2Scheduler";
-import type { GraphNode } from "../../../components/../types/domain";
+} from "../../../db/repositories/flashcardRepo";
+import {
+  awardXp,
+  getGamificationSnapshot,
+} from "../../../db/repositories/gamificationRepo";
+import {
+  scheduleNextReview,
+  type ReviewGrade,
+} from "../../../engine/sm2Scheduler";
+import {
+  emitGamificationUpdate,
+  useGamification,
+} from "../../../hooks/useGamification";
+import { getLocalDateKey } from "../../../lib/gamification";
+import { useCalmMode } from "../../../lib/calmMode";
+import { hapticError, hapticSuccess, hapticTap } from "../../../lib/haptics";
+import { playCorrectCue, playMissCue, playTapCue } from "../../../lib/sound";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ProgressBar } from "../../../shared/ui/ProgressBar";
+import { Button } from "../../../shared/ui/Button";
 import { RichContent } from "../../../shared/ui/RichContent";
-export function ReviewQueueModal({
-  workspaceId,
-  selectedNodeId,
-  nodes,
-  dueCards,
-  onLoadFlashcards,
-  onGenerateFlashcardsForTopic,
-  onCreateFlashcard,
-  onEditFlashcard,
-  onRemoveFlashcard,
-  onGrade,
-  onToast,
-  onClose,
-}: {
+import { settingsDropdownClass } from "../../settings/components/settings/SettingsPrimitives";
+import type { GraphNode } from "../../../types/domain";
+import { SessionPayoffPanel } from "../../quiz/components/SessionPayoffPanel";
+
+function formatReviewInterval(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days}d`;
+  const months = Math.round(days / 30);
+  if (months < 12) return `${months}mo`;
+  const years = Number((days / 365).toFixed(1));
+  return `${years}y`;
+}
+
+function getIntervalPreview(card: DueFlashcard, grade: ReviewGrade): string {
+  const scheduled = scheduleNextReview(card, grade, 0);
+  return formatReviewInterval(scheduled.next_review_at);
+}
+
+const GRADE_OPTIONS: ReadonlyArray<{
+  grade: ReviewGrade;
+  label: string;
+  keycap: string;
+  description: string;
+  labelClassName: string;
+}> = [
+  {
+    grade: 0,
+    label: "Again",
+    keycap: "1",
+    description: "Show again soon",
+    labelClassName: "text-danger",
+  },
+  {
+    grade: 1,
+    label: "Hard",
+    keycap: "2",
+    description: "Remembered with effort",
+    labelClassName: "text-warning",
+  },
+  {
+    grade: 2,
+    label: "Good",
+    keycap: "3",
+    description: "Remembered",
+    labelClassName: "text-accent",
+  },
+  {
+    grade: 3,
+    label: "Easy",
+    keycap: "4",
+    description: "Very easy",
+    labelClassName: "text-success",
+  },
+];
+
+export interface ReviewQueueModalProps {
   workspaceId: string | null;
   selectedNodeId: string | null;
+  filterNodeId?: string | null;
   nodes: GraphNode[];
   dueCards: DueFlashcard[];
   onLoadFlashcards: (workspaceId: string) => Promise<WorkspaceFlashcard[]>;
@@ -56,10 +129,48 @@ export function ReviewQueueModal({
   onGrade: (card: DueFlashcard, grade: ReviewGrade) => Promise<void>;
   onToast: (msg: string) => void;
   onClose: () => void;
-}) {
+}
+
+export function ReviewQueueModal({
+  workspaceId,
+  selectedNodeId,
+  filterNodeId = null,
+  nodes,
+  dueCards,
+  onLoadFlashcards,
+  onGenerateFlashcardsForTopic,
+  onCreateFlashcard,
+  onEditFlashcard,
+  onRemoveFlashcard,
+  onGrade,
+  onToast,
+  onClose,
+}: ReviewQueueModalProps) {
+  const gamification = useGamification();
+  const calmMode = useCalmMode();
   const [activeView, setActiveView] = useState<"study" | "library">("study");
+  const [activeFilterNodeId, setActiveFilterNodeId] = useState<string | null>(
+    filterNodeId ?? null
+  );
+  const [fallbackFromTitle, setFallbackFromTitle] = useState<string | null>(
+    null
+  );
   const [revealed, setRevealed] = useState(false);
+  const [answerVisible, setAnswerVisible] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
+  // In-session pacing cap: null means the whole due queue; otherwise the
+  // session ends once `reviewedCount` reaches the cap.
+  const [sessionCap, setSessionCap] = useState<number | null>(null);
+  const [xpCueNonce, setXpCueNonce] = useState(0);
+  const xpCueTimerRef = useRef<number | null>(null);
+  const [recalledCount, setRecalledCount] = useState(0);
+  const [deckBonusAwarded, setDeckBonusAwarded] = useState(false);
+  const [payoffSnapshot, setPayoffSnapshot] = useState<{
+    dailyXp: number;
+    dailyGoal: number;
+    streakCount: number;
+    completedQuestTitles: string[];
+  } | null>(null);
   const [isGrading, setIsGrading] = useState(false);
   const [libraryCards, setLibraryCards] = useState<WorkspaceFlashcard[]>([]);
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(false);
@@ -69,6 +180,7 @@ export function ReviewQueueModal({
   const [editingCard, setEditingCard] = useState<WorkspaceFlashcard | null>(
     null
   );
+  const [returnToStudyAfterEdit, setReturnToStudyAfterEdit] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null
   );
@@ -89,7 +201,73 @@ export function ReviewQueueModal({
   );
   const dialogRef = useRef<HTMLDivElement>(null);
   const isGradingRef = useRef(false);
-  const current = dueCards[0];
+  const deckBonusAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    setActiveFilterNodeId(filterNodeId ?? null);
+    setFallbackFromTitle(null);
+  }, [filterNodeId]);
+
+  const matchingFilteredCards = useMemo(
+    () =>
+      activeFilterNodeId
+        ? dueCards.filter((card) => card.node_id === activeFilterNodeId)
+        : dueCards,
+    [activeFilterNodeId, dueCards]
+  );
+
+  useEffect(() => {
+    if (
+      activeFilterNodeId &&
+      reviewedCount === 0 &&
+      dueCards.length > 0 &&
+      matchingFilteredCards.length === 0
+    ) {
+      const missingTitle =
+        nodes.find((node) => node.id === activeFilterNodeId)?.title ?? null;
+      setFallbackFromTitle(missingTitle ?? "this concept");
+      setActiveFilterNodeId(null);
+    }
+  }, [
+    activeFilterNodeId,
+    dueCards.length,
+    matchingFilteredCards.length,
+    nodes,
+    reviewedCount,
+  ]);
+
+  const effectiveDueCards = activeFilterNodeId
+    ? matchingFilteredCards
+    : dueCards;
+  const showPacingSelector =
+    effectiveDueCards.length > 10 && reviewedCount === 0;
+  const isSessionCapReached =
+    sessionCap !== null && reviewedCount >= sessionCap;
+  // The parent refreshes and shrinks `dueCards` after every grade, so the cap is
+  // enforced by review count rather than by slicing the live queue.
+  const current = isSessionCapReached ? undefined : effectiveDueCards[0];
+  const chooseSessionCap = (choice: 5 | 15 | "all") => {
+    if (choice === "all") {
+      setSessionCap(null);
+      return;
+    }
+    setSessionCap(Math.min(choice, effectiveDueCards.length));
+  };
+  const filterNodeTitle = activeFilterNodeId
+    ? nodes.find((node) => node.id === activeFilterNodeId)?.title ??
+      matchingFilteredCards[0]?.node_title ??
+      "Selected concept"
+    : null;
+
+  const intervalPreviews = useMemo(() => {
+    if (!current) return null;
+    return {
+      0: getIntervalPreview(current, 0),
+      1: getIntervalPreview(current, 1),
+      2: getIntervalPreview(current, 2),
+      3: getIntervalPreview(current, 3),
+    } as Record<ReviewGrade, string>;
+  }, [current]);
 
   useEffect(() => {
     stopSpeaking();
@@ -97,12 +275,27 @@ export function ReviewQueueModal({
   }, [current?.id, revealed]);
 
   useEffect(() => {
-    return () => stopSpeaking();
+    if (!revealed) {
+      setAnswerVisible(false);
+      return;
+    }
+    const frameId = window.requestAnimationFrame(() => {
+      setAnswerVisible(true);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [revealed, current?.id]);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      if (xpCueTimerRef.current !== null) {
+        window.clearTimeout(xpCueTimerRef.current);
+      }
+    };
   }, []);
-  const totalCards = reviewedCount + dueCards.length;
-  const progressPercent = totalCards
-    ? Math.round((reviewedCount / totalCards) * 100)
-    : 0;
+
+  const totalCards = reviewedCount + effectiveDueCards.length;
+  const displayTotal = sessionCap ?? totalCards;
   const availableNodes = nodes.filter((node) => !node.archived_at);
   const filteredCards = libraryCards.filter((card) => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -147,21 +340,113 @@ export function ReviewQueueModal({
     };
   }, [workspaceId, onLoadFlashcards]);
 
-  const handleRate = async (grade: ReviewGrade) => {
-    if (!current || isGradingRef.current) return;
-    isGradingRef.current = true;
-    setIsGrading(true);
-    try {
-      await onGrade(current, grade);
-      setReviewedCount((count) => count + 1);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRevealed(false);
-      isGradingRef.current = false;
-      setIsGrading(false);
+  useEffect(() => {
+    if (
+      activeView !== "study" ||
+      current ||
+      reviewedCount === 0 ||
+      deckBonusAttemptedRef.current
+    ) {
+      return;
+    }
+    deckBonusAttemptedRef.current = true;
+    if (isBrowserDevPreview()) return;
+
+    const shouldAwardBonus = reviewedCount >= 2 || dueCards.length === 0;
+    void (async () => {
+      let bonusAwarded = false;
+      if (shouldAwardBonus) {
+        try {
+          const result = await awardXp({
+            eventType: "node_repair",
+            amount: 10,
+            referenceId: `flashcard-deck:${getLocalDateKey()}`,
+          });
+          bonusAwarded = result.awarded > 0;
+          if (bonusAwarded) {
+            setDeckBonusAwarded(true);
+          }
+        } catch (error) {
+          console.warn("Flashcard deck completion bonus failed:", error);
+        }
+      }
+      try {
+        const snapshot = await getGamificationSnapshot();
+        setPayoffSnapshot({
+          dailyXp: snapshot.progress.dailyXp,
+          dailyGoal: snapshot.progress.dailyGoal,
+          streakCount: snapshot.progress.streakCount,
+          completedQuestTitles: snapshot.quests
+            .filter((quest) => quest.completed)
+            .map((quest) => quest.title),
+        });
+      } catch (error) {
+        console.warn("Failed to refresh payoff snapshot:", error);
+      }
+      if (bonusAwarded) {
+        emitGamificationUpdate();
+      }
+    })();
+  }, [activeView, current, dueCards.length, reviewedCount]);
+
+  const handleReveal = useCallback(() => {
+    if (revealed) return;
+    hapticTap();
+    playTapCue();
+    setRevealed(true);
+  }, [revealed]);
+
+  const handleCardSurfaceKeyDown = (
+    event: ReactKeyboardEvent<HTMLDivElement>
+  ) => {
+    if (revealed) return;
+    if (event.key === "Enter" || event.code === "Space") {
+      event.preventDefault();
+      event.stopPropagation();
+      handleReveal();
     }
   };
+
+  const handleRate = useCallback(
+    async (grade: ReviewGrade) => {
+      if (!current || isGradingRef.current) return;
+      isGradingRef.current = true;
+      setIsGrading(true);
+      try {
+        await onGrade(current, grade);
+        if (grade === 0) {
+          hapticError();
+          playMissCue();
+        } else if (grade === 1) {
+          hapticTap();
+        } else {
+          hapticSuccess();
+          playCorrectCue();
+        }
+        setReviewedCount((count) => count + 1);
+        if (grade >= 1) {
+          setRecalledCount((count) => count + 1);
+        }
+        if (!calmMode) {
+          setXpCueNonce((nonce) => nonce + 1);
+          if (xpCueTimerRef.current !== null) {
+            window.clearTimeout(xpCueTimerRef.current);
+          }
+          xpCueTimerRef.current = window.setTimeout(() => {
+            setXpCueNonce(0);
+            xpCueTimerRef.current = null;
+          }, 950);
+        }
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        setRevealed(false);
+        isGradingRef.current = false;
+        setIsGrading(false);
+      }
+    },
+    [calmMode, current, onGrade, onToast]
+  );
 
   useEffect(() => {
     if (activeView !== "study" || !current) return;
@@ -181,7 +466,7 @@ export function ReviewQueueModal({
       if (event.code === "Space") {
         event.preventDefault();
         event.stopPropagation();
-        if (!revealed) setRevealed(true);
+        if (!revealed) handleReveal();
       } else if (revealed && /^[1-4]$/.test(event.key)) {
         event.preventDefault();
         event.stopPropagation();
@@ -197,9 +482,10 @@ export function ReviewQueueModal({
 
     window.addEventListener("keydown", handleStudyKeyDown);
     return () => window.removeEventListener("keydown", handleStudyKeyDown);
-  }, [activeView, current, handleRate, revealed]);
+  }, [activeView, current, handleRate, handleReveal, revealed]);
 
   const startCreating = () => {
+    setReturnToStudyAfterEdit(false);
     setEditingCard(null);
     setIsCreating(true);
     setFormNodeId(availableNodes[0]?.id ?? "");
@@ -209,7 +495,8 @@ export function ReviewQueueModal({
     setConfirmingDeleteId(null);
   };
 
-  const startEditing = (card: WorkspaceFlashcard) => {
+  const startEditing = (card: WorkspaceFlashcard, fromStudy = false) => {
+    setReturnToStudyAfterEdit(fromStudy);
     setIsCreating(false);
     setEditingCard(card);
     setFormNodeId(card.node_id);
@@ -231,11 +518,16 @@ export function ReviewQueueModal({
       .finally(() => setIsLoadingLibrary(false));
   };
 
-  const closeEditor = () => {
+  const closeEditor = useCallback(() => {
+    const shouldReturnToStudy = returnToStudyAfterEdit;
     setIsCreating(false);
     setEditingCard(null);
     setFormError(null);
-  };
+    setReturnToStudyAfterEdit(false);
+    if (shouldReturnToStudy) {
+      setActiveView("study");
+    }
+  }, [returnToStudyAfterEdit]);
 
   const handleSaveCard = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -330,7 +622,23 @@ export function ReviewQueueModal({
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [editingCard, isCreating, onClose]);
+  }, [closeEditor, editingCard, isCreating, onClose]);
+
+  const payoffDailyXp =
+    payoffSnapshot?.dailyXp ?? gamification.progress?.dailyXp ?? 0;
+  const payoffDailyGoal =
+    payoffSnapshot?.dailyGoal ?? gamification.progress?.dailyGoal ?? 50;
+  const payoffStreakCount =
+    payoffSnapshot?.streakCount ?? gamification.progress?.streakCount ?? 0;
+  const payoffCompletedQuestTitles =
+    payoffSnapshot?.completedQuestTitles ??
+    gamification.quests
+      .filter((quest) => quest.completed)
+      .map((quest) => quest.title);
+  const payoffXpGained = reviewedCount * 2 + (deckBonusAwarded ? 10 : 0);
+  const recallPercent = Math.round(
+    (recalledCount / Math.max(1, reviewedCount)) * 100
+  );
 
   return (
     <div
@@ -339,135 +647,290 @@ export function ReviewQueueModal({
       aria-modal="true"
       aria-labelledby="flashcards-title"
       tabIndex={-1}
-      className="flex max-h-[92vh] min-h-[min(680px,88vh)] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)] outline-none"
+      className="flex max-h-[92vh] min-h-[min(680px,88vh)] w-full max-w-3xl flex-col overflow-hidden rounded-modal border border-hairline bg-canvas text-ink-1 shadow-overlay outline-none"
     >
-      <header className="border-b border-[var(--color-border)] px-5 py-4 sm:px-7">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="min-w-0">
-              <h2
-                id="flashcards-title"
-                className="text-lg font-bold tracking-tight text-[var(--color-ink)]"
-              >
-                Flashcards
-              </h2>
-            </div>
-          </div>
+      <div aria-hidden="true" className="mobile-sheet-handle" />
+      <header className="shrink-0 border-b border-hairline bg-canvas px-5 py-3.5 sm:px-6">
+        <div className="flex items-center justify-between gap-4">
+          <h2
+            id="flashcards-title"
+            className="font-serif text-[20px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1"
+          >
+            Flashcards
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close flashcards"
-            className="rounded-xl p-2 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
+            className="inline-flex min-h-11 min-w-11 shell:min-h-8 shell:min-w-8 items-center justify-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X
+              className="h-4 w-4"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
           </button>
         </div>
         <div className="mt-3">
           <div
             role="group"
             aria-label="Flashcard activity"
-            className="flex rounded-xl bg-[var(--color-panel-subtle)] p-1"
+            className="grid w-full grid-cols-2 rounded-control border border-hairline bg-well p-0.5 shell:inline-flex shell:w-auto"
           >
             <button
               type="button"
               aria-pressed={activeView === "study"}
               onClick={() => {
-                closeEditor();
+                setReturnToStudyAfterEdit(false);
+                setIsCreating(false);
+                setEditingCard(null);
+                setFormError(null);
                 setActiveView("study");
               }}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              className={`rounded-xs px-3.5 py-1.5 text-[13px] font-medium tabular-nums transition ${
                 activeView === "study"
-                  ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                  : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                  ? "bg-raised text-ink-1 border border-hairline"
+                  : "border border-transparent text-ink-2 hover:text-ink-1"
               }`}
             >
-              Study
+              Study ({effectiveDueCards.length})
             </button>
             <button
               type="button"
               aria-pressed={activeView === "library"}
               onClick={() => setActiveView("library")}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              className={`rounded-xs px-3.5 py-1.5 text-[13px] font-medium tabular-nums transition ${
                 activeView === "library"
-                  ? "bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm"
-                  : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                  ? "bg-raised text-ink-1 border border-hairline"
+                  : "border border-transparent text-ink-2 hover:text-ink-1"
               }`}
             >
-              Browse
+              {isLoadingLibrary ? "Browse" : `Browse (${libraryCards.length})`}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-7 sm:py-5">
+      <main className="mobile-native-scroll min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">
         {activeView === "study" ? (
           <>
-            <div className="mb-5">
-              <div className="mb-2 flex items-center justify-between text-xs font-medium text-[var(--color-muted)]">
-                <span>
+            <div className="mx-auto mb-5 max-w-2xl">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-3">
+                <span className="font-mono tabular-nums">
                   {current
-                    ? `Card ${reviewedCount + 1} of ${totalCards}`
+                    ? `${reviewedCount + 1} / ${displayTotal}`
                     : reviewedCount
-                      ? "Session progress"
-                      : "Ready when you are"}
+                      ? "Session complete"
+                      : "0 due"}
                 </span>
+                {activeFilterNodeId && filterNodeTitle ? (
+                  <span className="inline-flex max-w-full items-center gap-2 text-[12px] text-ink-2">
+                    <span className="truncate">{filterNodeTitle}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveFilterNodeId(null);
+                        setFallbackFromTitle(null);
+                      }}
+                      className="shrink-0 font-medium text-accent underline underline-offset-2 transition hover:bg-transparent hover:opacity-80"
+                    >
+                      Show all
+                    </button>
+                  </span>
+                ) : (
+                  fallbackFromTitle &&
+                  current && (
+                    <span
+                      title={`No due cards for ${fallbackFromTitle}`}
+                      className="max-w-full truncate text-[12px] text-ink-3"
+                    >
+                      Showing all due cards
+                    </span>
+                  )
+                )}
               </div>
-              <div
-                role="progressbar"
-                aria-label="Flashcard session progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progressPercent}
-                className="h-2 overflow-hidden rounded-full bg-[var(--color-border)]"
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-300 motion-reduce:transition-none"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
+              <ProgressBar
+                value={reviewedCount}
+                max={Math.max(1, displayTotal)}
+                size="md"
+                ariaLabel="Flashcard session progress"
+              />
             </div>
 
-            {!current ? (
-              <div className="flex min-h-[280px] flex-col items-center justify-center rounded-3xl border border-dashed border-[var(--color-border-strong)] bg-[var(--color-panel-subtle)] px-6 py-8 text-center">
-                <div className="rounded-[var(--radius-card)] bg-[var(--color-success)]/10 p-3 text-[var(--color-success)]">
-                  <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
-                </div>
-                <h3 className="mt-3 text-lg font-bold text-[var(--color-ink)]">
-                  {reviewedCount > 0
-                    ? "Nice work. Session complete."
-                    : "You're all caught up"}
-                </h3>
-                <p className="mt-1 max-w-md text-sm leading-5 text-[var(--color-muted)]">
-                  {reviewedCount > 0
-                    ? `You studied ${reviewedCount} card${reviewedCount === 1 ? "" : "s"}.`
-                    : "No cards are due right now."}
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView("library")}
-                    className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-2.5 text-sm font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+            {showPacingSelector && (
+              <div className="mx-auto mb-4 w-full max-w-2xl">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-hairline bg-raised px-3 py-2.5 shadow-card">
+                  <span className="text-[12px] font-medium text-ink-3">
+                    Session pace
+                  </span>
+                  <div
+                    className="flex flex-1 flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Session length"
                   >
-                    Browse cards
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveView("library");
-                      startCreating();
-                    }}
-                    disabled={availableNodes.length === 0}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    Add card
-                  </button>
+                    {([
+                      { choice: 5 as const, label: "Quick 5" },
+                      { choice: 15 as const, label: "Focus 15" },
+                    ]).map((option) => {
+                      const cappedValue = Math.min(
+                        option.choice,
+                        effectiveDueCards.length
+                      );
+                      const isActive = sessionCap === cappedValue;
+                      return (
+                        <button
+                          key={option.choice}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => chooseSessionCap(option.choice)}
+                          className={`min-h-9 rounded-control border px-3 py-1.5 text-[12px] font-medium transition ${
+                            isActive
+                              ? "border-accent bg-[color-mix(in_srgb,var(--color-accent-soft)_60%,var(--surface-raised))] text-ink-1"
+                              : "border-hairline bg-canvas text-ink-2 hover:border-strong-line hover:bg-[var(--color-hover)] hover:text-ink-1"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      aria-pressed={sessionCap === null}
+                      onClick={() => chooseSessionCap("all")}
+                      className={`min-h-9 rounded-control border px-3 py-1.5 text-[12px] font-medium transition ${
+                        sessionCap === null
+                          ? "border-accent bg-[color-mix(in_srgb,var(--color-accent-soft)_60%,var(--surface-raised))] text-ink-1"
+                          : "border-hairline bg-canvas text-ink-2 hover:border-strong-line hover:bg-[var(--color-hover)] hover:text-ink-1"
+                      }`}
+                    >
+                      All ({effectiveDueCards.length})
+                    </button>
+                  </div>
                 </div>
               </div>
+            )}
+
+            {!current ? (
+              reviewedCount > 0 ? (
+                <div className="mx-auto max-w-xl space-y-4 py-2">
+                  <SessionPayoffPanel
+                    title="Review complete"
+                    summary={{
+                      xpGained: payoffXpGained,
+                      accuracyPercent: recallPercent,
+                      dailyXp: payoffDailyXp,
+                      dailyGoal: payoffDailyGoal,
+                      completedQuestTitles: payoffCompletedQuestTitles,
+                    }}
+                  />
+                  <p className="text-center text-[12px] text-ink-3">
+                    You reviewed {reviewedCount} card
+                    {reviewedCount === 1 ? "" : "s"}
+                    {payoffStreakCount > 0
+                      ? ` · ${payoffStreakCount}-day streak`
+                      : ""}
+                    .
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="btn-tactile btn-tactile-primary min-h-11 shell:min-h-9 rounded-control px-4 py-2 text-[13px] font-medium"
+                    >
+                      Done
+                    </button>
+                    {activeFilterNodeId && dueCards.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deckBonusAttemptedRef.current = false;
+                          setActiveFilterNodeId(null);
+                          setFallbackFromTitle(null);
+                        }}
+                        className="btn-tactile btn-tactile-secondary min-h-11 shell:min-h-9 rounded-control px-4 py-2 text-[13px] font-medium tabular-nums"
+                      >
+                        Show all due ({dueCards.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveView("library")}
+                      className="btn-tactile btn-tactile-secondary min-h-11 shell:min-h-9 rounded-control px-4 py-2 text-[13px] font-medium"
+                    >
+                      Browse cards
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveView("library");
+                        startCreating();
+                      }}
+                      disabled={availableNodes.length === 0}
+                      className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-4 py-2 text-[13px] font-medium disabled:opacity-50"
+                    >
+                      <Plus
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
+                      Add card
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mx-auto flex min-h-[260px] max-w-2xl flex-col items-center justify-center rounded-card border border-dashed border-strong-line bg-well px-6 py-10 text-center">
+                  <CheckCircle2
+                    className="h-6 w-6 text-success"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  <h3 className="mt-3 font-serif text-[22px] font-medium tracking-[-0.02em] text-ink-1">
+                    You're all caught up
+                  </h3>
+                  <p className="mt-1 max-w-md text-[13px] leading-5 text-ink-2">
+                    No cards are due right now.
+                  </p>
+                  <div className="mt-6 flex flex-col items-center gap-3">
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={onClose}
+                      className="min-w-[200px]"
+                    >
+                      Done
+                    </Button>
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setActiveView("library")}
+                        className="inline-flex min-h-11 shell:min-h-9 items-center rounded-control px-2 py-1.5 text-[13px] font-medium text-ink-2 underline-offset-2 transition hover:text-ink-1 hover:underline"
+                      >
+                        Browse cards
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveView("library");
+                          startCreating();
+                        }}
+                        disabled={availableNodes.length === 0}
+                        className="inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-2 py-1.5 text-[13px] font-medium text-ink-2 underline-offset-2 transition hover:text-ink-1 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Plus
+                          className="h-3.5 w-3.5"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
+                        Add card
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
             ) : (
               <div className="mx-auto max-w-2xl">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <span className="max-w-[60%] truncate rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--color-muted)]">
+                  <span className="max-w-[60%] truncate text-[12px] font-medium text-ink-3">
                     {current.node_title}
                   </span>
                   <div className="flex items-center gap-1">
@@ -494,16 +957,24 @@ export function ReviewQueueModal({
                         }}
                         aria-pressed={isSpeakingCard}
                         aria-label={isSpeakingCard ? "Stop" : "Listen"}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                        className={`inline-flex min-h-11 shell:min-h-8 items-center gap-1.5 rounded-control px-2.5 py-1 text-[12px] font-medium transition ${
                           isSpeakingCard
-                            ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                            : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                            ? "bg-accent-soft text-accent"
+                            : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
                         }`}
                       >
                         {isSpeakingCard ? (
-                          <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                          <VolumeX
+                            className="h-3.5 w-3.5"
+                            strokeWidth={ICON_STROKE_WIDTH}
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Volume2
+                            className="h-3.5 w-3.5"
+                            strokeWidth={ICON_STROKE_WIDTH}
+                            aria-hidden="true"
+                          />
                         )}
                         {isSpeakingCard ? "Stop" : "Listen"}
                       </button>
@@ -511,133 +982,116 @@ export function ReviewQueueModal({
                     <button
                       type="button"
                       onClick={() => {
-                        startEditing(current);
+                        startEditing(current, true);
                         setActiveView("library");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                      className="inline-flex min-h-11 shell:min-h-8 items-center gap-1.5 rounded-control px-2.5 py-1 text-[12px] font-medium text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1"
                     >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Pencil
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                       Edit card
                     </button>
                   </div>
                 </div>
-                <div className="relative min-h-[260px] overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-6 sm:p-8">
-                  <div className="absolute left-0 top-0 h-1 w-full bg-[var(--color-accent)]/70" />
-                  <div className="mb-4">
-                    <span className="text-[11px] font-bold text-[var(--color-accent)]">
+                <div
+                  role={revealed ? undefined : "button"}
+                  tabIndex={revealed ? undefined : 0}
+                  aria-label={revealed ? undefined : "Reveal flashcard answer"}
+                  onClick={() => {
+                    if (revealed) return;
+                    if (window.getSelection()?.toString()) return;
+                    handleReveal();
+                  }}
+                  onKeyDown={handleCardSurfaceKeyDown}
+                  className={`relative min-h-[280px] overflow-hidden rounded-card border border-hairline bg-raised p-6 shadow-card transition-[border-color,box-shadow] duration-200 sm:min-h-[320px] sm:p-8 ${
+                    revealed
+                      ? ""
+                      : "cursor-pointer hover:border-strong-line hover:shadow-card-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-[color-mix(in_srgb,var(--color-accent)_60%,transparent)]"
+                  />
+                  {!calmMode && xpCueNonce > 0 && (
+                    <span
+                      key={xpCueNonce}
+                      aria-hidden="true"
+                      className="animate-xp-float-up pointer-events-none absolute right-6 top-12 z-10 font-mono text-[13px] font-semibold text-accent"
+                    >
+                      +2 XP
+                    </span>
+                  )}
+                  <div className="mb-5 flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-ink-3">
                       {revealed ? "Answer" : "Prompt"}
                     </span>
+                    {!revealed && (
+                      <span className="text-[12px] text-ink-4">
+                        Tap card to reveal
+                      </span>
+                    )}
                   </div>
-                  <RichContent className="prose prose-base max-w-none select-text font-semibold leading-8 text-[var(--color-ink)]">
+                  <RichContent className="prose lesson-prose font-serif max-w-none select-text text-[21px] shell:text-[24px] font-normal leading-[1.3] text-ink-1">
                     {current.front}
                   </RichContent>
                   {revealed && (
-                    <RichContent className="prose prose-base mt-7 max-w-none select-text border-t border-[var(--color-border)] pt-6 leading-7 text-[var(--color-ink)]">
-                      {current.back}
-                    </RichContent>
+                    <div
+                      className={`animate-card-reveal-in mt-7 border-t border-hairline pt-6 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-reduce:transition-none ${
+                        answerVisible
+                          ? "translate-y-0 opacity-100"
+                          : "translate-y-1.5 opacity-0"
+                      }`}
+                    >
+                      <RichContent className="prose max-w-none select-text text-[15px] leading-[1.65] text-ink-1">
+                        {current.back}
+                      </RichContent>
+                    </div>
                   )}
                 </div>
-
-                {!revealed ? (
-                  <button
-                    type="button"
-                    onClick={() => setRevealed(true)}
-                    aria-keyshortcuts="Space"
-                    className="mt-4 w-full rounded-[var(--radius-card)] bg-[var(--color-accent)] py-3.5 text-sm font-bold text-[var(--color-accent-foreground)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
-                  >
-                    Show answer
-                    <span className="ml-2 text-xs font-medium opacity-80">
-                      Space
-                    </span>
-                  </button>
-                ) : (
-                  <>
-                    <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      <button
-                        type="button"
-                        disabled={isGrading}
-                        onClick={() => void handleRate(0)}
-                        aria-keyshortcuts="1"
-                        aria-label="Again"
-                        title="Show again soon"
-                        className="flex items-center justify-center rounded-[var(--radius-card)] border border-[var(--color-warning)]/70 bg-[var(--color-warning)]/20 px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
-                      >
-                        Again
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isGrading}
-                        onClick={() => void handleRate(1)}
-                        aria-keyshortcuts="2"
-                        aria-label="Hard"
-                        title="Remembered with effort"
-                        className="flex items-center justify-center rounded-[var(--radius-card)] border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
-                      >
-                        Hard
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isGrading}
-                        onClick={() => void handleRate(2)}
-                        aria-keyshortcuts="3"
-                        aria-label="Good"
-                        title="Remembered"
-                        className="flex items-center justify-center rounded-[var(--radius-card)] border border-[var(--color-accent)]/70 bg-[var(--color-accent-soft)] px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
-                      >
-                        Good
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isGrading}
-                        onClick={() => void handleRate(3)}
-                        aria-keyshortcuts="4"
-                        aria-label="Easy"
-                        title="Very easy"
-                        className="flex items-center justify-center rounded-[var(--radius-card)] border border-[var(--color-success)]/70 bg-[var(--color-success)]/20 px-2 py-4 text-sm font-semibold text-[var(--color-ink)] transition hover:brightness-95 disabled:opacity-60"
-                      >
-                        Easy
-                      </button>
-                    </div>
-                  </>
-                )}
               </div>
             )}
           </>
         ) : (
           <div className="mx-auto max-w-2xl">
             {isCreating || editingCard ? (
-              <form onSubmit={handleSaveCard} className="space-y-5">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-[var(--color-ink)]">
-                      {editingCard ? "Edit flashcard" : "Create card"}
-                    </h3>
-                  </div>
+              <form onSubmit={handleSaveCard} className="space-y-4">
+                <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3">
+                  <h3 className="font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
+                    {editingCard ? "Edit flashcard" : "Create card"}
+                  </h3>
                   <button
                     type="button"
                     onClick={closeEditor}
                     aria-label="Cancel editing"
-                    className="rounded-lg p-2 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    className="inline-flex min-h-11 min-w-11 shell:min-h-8 shell:min-w-8 items-center justify-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1"
                   >
-                    <X className="h-4 w-4" aria-hidden="true" />
+                    <X
+                      className="h-4 w-4"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
                   </button>
                 </div>
                 {editingCard ? (
-                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-3">
-                    <span className="block text-[11px] font-bold text-[var(--color-muted)]">
+                  <div className="border-b border-hairline pb-3">
+                    <span className="block text-[12px] font-medium text-ink-3">
                       Lesson
                     </span>
-                    <span className="mt-1 block text-sm font-semibold text-[var(--color-ink)]">
+                    <span className="mt-0.5 block text-[14px] font-medium text-ink-1">
                       {editingCard.node_title}
                     </span>
                   </div>
                 ) : (
-                  <label className="block text-sm font-semibold text-[var(--color-ink)]">
+                  <label className="block text-[13px] font-medium text-ink-1">
                     Lesson
                     <select
                       value={formNodeId}
                       onChange={(event) => setFormNodeId(event.target.value)}
-                      className="mt-2 block w-full rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-panel)] px-3 py-2.5 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20"
+                      className={settingsDropdownClass}
                     >
                       {availableNodes.map((node) => (
                         <option key={node.id} value={node.id}>
@@ -647,7 +1101,7 @@ export function ReviewQueueModal({
                     </select>
                   </label>
                 )}
-                <label className="block text-sm font-semibold text-[var(--color-ink)]">
+                <label className="block text-[13px] font-medium text-ink-1">
                   Prompt
                   <textarea
                     autoFocus
@@ -655,29 +1109,32 @@ export function ReviewQueueModal({
                     value={frontDraft}
                     onChange={(event) => setFrontDraft(event.target.value)}
                     placeholder="What do you want to remember?"
-                    className="mt-2 block w-full resize-y rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-panel)] px-4 py-3 text-sm font-normal leading-6 text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20"
+                    className="mt-1.5 block w-full resize-y rounded-control border border-hairline bg-raised px-3.5 py-2.5 text-[14px] font-normal leading-6 text-ink-1 outline-none placeholder:text-ink-4 focus:border-strong-line"
                   />
                 </label>
-                <label className="block text-sm font-semibold text-[var(--color-ink)]">
+                <label className="block text-[13px] font-medium text-ink-1">
                   Answer
                   <textarea
                     rows={5}
                     value={backDraft}
                     onChange={(event) => setBackDraft(event.target.value)}
                     placeholder="Write the answer in your own words."
-                    className="mt-2 block w-full resize-y rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-panel)] px-4 py-3 text-sm font-normal leading-6 text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20"
+                    className="mt-1.5 block w-full resize-y rounded-control border border-hairline bg-raised px-3.5 py-2.5 text-[14px] font-normal leading-6 text-ink-1 outline-none placeholder:text-ink-4 focus:border-strong-line"
                   />
                 </label>
                 {formError && (
-                  <p role="alert" className="text-sm font-medium text-rose-700">
+                  <p
+                    role="alert"
+                    className="text-[13px] font-medium text-danger"
+                  >
                     {formError}
                   </p>
                 )}
-                <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
+                <div className="flex justify-end gap-2 border-t border-hairline pt-4">
                   <button
                     type="button"
                     onClick={closeEditor}
-                    className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    className="btn-tactile btn-tactile-secondary min-h-11 shell:min-h-9 rounded-control px-4 py-2 text-[13px] font-medium"
                   >
                     Cancel
                   </button>
@@ -687,10 +1144,10 @@ export function ReviewQueueModal({
                       isSavingCard ||
                       (!editingCard && availableNodes.length === 0)
                     }
-                    className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 text-sm font-bold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
+                    className="btn-tactile btn-tactile-primary min-h-11 shell:min-h-9 rounded-control px-4 py-2 text-[13px] font-medium disabled:cursor-wait disabled:opacity-60"
                   >
                     {isSavingCard
-                      ? "Saving·"
+                      ? "Saving…"
                       : editingCard
                         ? "Save changes"
                         : "Add card"}
@@ -700,19 +1157,21 @@ export function ReviewQueueModal({
             ) : (
               <>
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-[var(--color-ink)]">
-                      Your cards
-                    </h3>
-                  </div>
+                  <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-ink-1">
+                    Your cards
+                  </h3>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={startCreating}
                       disabled={availableNodes.length === 0}
-                      className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2.5 text-xs font-bold transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <Plus
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                       Add card
                     </button>
                     <button
@@ -722,9 +1181,13 @@ export function ReviewQueueModal({
                         setAiGenerationError(null);
                       }}
                       disabled={availableNodes.length === 0}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-accent)] px-3 py-2.5 text-xs font-bold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="btn-tactile btn-tactile-primary inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <Sparkles
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                       Generate with AI
                     </button>
                   </div>
@@ -732,15 +1195,15 @@ export function ReviewQueueModal({
                 {isAiGeneratorOpen && (
                   <form
                     onSubmit={(event) => void handleGenerateAiFlashcards(event)}
-                    className="mb-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3"
+                    className="mb-4 rounded-card border border-hairline bg-well p-3.5"
                   >
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <label className="text-[11px] font-semibold">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-[12px] font-medium text-ink-1">
                         Lesson
                         <select
                           value={aiNodeId}
                           onChange={(event) => setAiNodeId(event.target.value)}
-                          className="mt-1 block w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-2 text-xs"
+                          className={settingsDropdownClass}
                         >
                           {availableNodes.map((node) => (
                             <option key={node.id} value={node.id}>
@@ -750,22 +1213,28 @@ export function ReviewQueueModal({
                           ))}
                         </select>
                       </label>
-                      <label className="text-[11px] font-semibold">
-                        Focus topic <span className="font-normal text-[var(--color-muted)]">(optional)</span>
+                      <label className="text-[12px] font-medium text-ink-1">
+                        Focus topic{" "}
+                        <span className="font-normal text-ink-3">
+                          (optional)
+                        </span>
                         <input
                           value={aiTopic}
                           onChange={(event) => setAiTopic(event.target.value)}
                           maxLength={160}
                           placeholder="e.g. eigenvalues"
-                          className="mt-1 block w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-2 text-xs"
+                          className="mt-1 block w-full rounded-control border border-hairline bg-raised px-2.5 py-2 text-[13px] text-ink-1 outline-none focus:border-strong-line"
                         />
                       </label>
                     </div>
-                    <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
+                    <p className="mt-2 text-[12px] text-ink-3">
                       Uses this lesson and your notes.
                     </p>
                     {aiGenerationError && (
-                      <p role="alert" className="mt-2 text-[11px] text-rose-700">
+                      <p
+                        role="alert"
+                        className="mt-2 text-[12px] font-medium text-danger"
+                      >
                         {aiGenerationError}
                       </p>
                     )}
@@ -774,28 +1243,33 @@ export function ReviewQueueModal({
                         type="button"
                         disabled={isGeneratingAi}
                         onClick={() => setIsAiGeneratorOpen(false)}
-                        className="rounded-lg px-3 py-2 text-[11px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                        className="btn-tactile btn-tactile-secondary min-h-11 shell:min-h-8 rounded-control px-3 py-1.5 text-[12px] font-medium"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={isGeneratingAi || !aiNodeId}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[11px] font-bold text-[var(--color-accent-foreground)] disabled:opacity-50"
+                        className="btn-tactile btn-tactile-primary inline-flex min-h-11 shell:min-h-8 items-center gap-1.5 rounded-control px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
                       >
                         {isGeneratingAi ? (
                           <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
                         ) : (
-                          <Sparkles className="h-3 w-3" />
+                          <Sparkles
+                            className="h-3 w-3"
+                            strokeWidth={ICON_STROKE_WIDTH}
+                            aria-hidden="true"
+                          />
                         )}
-                        {isGeneratingAi ? "Generating·" : "Generate cards"}
+                        {isGeneratingAi ? "Generating…" : "Generate cards"}
                       </button>
                     </div>
                   </form>
                 )}
                 <label className="relative mb-4 block">
                   <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3"
+                    strokeWidth={ICON_STROKE_WIDTH}
                     aria-hidden="true"
                   />
                   <input
@@ -804,40 +1278,41 @@ export function ReviewQueueModal({
                     onChange={(event) => setSearchQuery(event.target.value)}
                     placeholder="Search cards"
                     aria-label="Search flashcards"
-                    className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] py-2.5 pl-10 pr-3 text-sm text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20"
+                    className="w-full rounded-control border border-hairline bg-well py-2 pl-9 pr-3 text-[13px] text-ink-1 outline-none placeholder:text-ink-4 focus:border-strong-line focus:bg-raised"
                   />
                 </label>
                 {libraryError && (
                   <div
                     role="alert"
-                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] px-4 py-3 text-[13px] text-danger"
                   >
                     {libraryError}
                     <button
                       type="button"
                       onClick={retryLibraryLoad}
-                      className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold transition hover:bg-rose-100"
+                      className="btn-tactile btn-tactile-secondary rounded-control px-3 py-1.5 text-[12px] font-medium"
                     >
                       Try again
                     </button>
                   </div>
                 )}
                 {isLoadingLibrary ? (
-                  <div className="py-16 text-center text-sm text-[var(--color-muted)]">
-                    Loading your cards·
+                  <div className="py-16 text-center text-[13px] text-ink-3">
+                    Loading your cards…
                   </div>
                 ) : libraryError ? null : filteredCards.length === 0 ? (
-                  <div className="rounded-[var(--radius-card)] border border-dashed border-[var(--color-border-strong)] bg-[var(--color-panel-subtle)] px-5 py-12 text-center">
+                  <div className="rounded-card border border-dashed border-strong-line bg-well px-5 py-12 text-center">
                     <Layers
-                      className="mx-auto h-8 w-8 text-[var(--color-muted)]"
+                      className="mx-auto h-6 w-6 text-ink-3"
+                      strokeWidth={ICON_STROKE_WIDTH}
                       aria-hidden="true"
                     />
-                    <h4 className="mt-3 font-bold text-[var(--color-ink)]">
+                    <h4 className="mt-3 font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
                       {libraryCards.length
                         ? "No cards match that search"
                         : "Your deck starts here"}
                     </h4>
-                    <p className="mt-1 text-sm text-[var(--color-muted)]">
+                    <p className="mt-1 text-[13px] text-ink-2">
                       {libraryCards.length
                         ? "Try a different prompt, answer, or lesson title."
                         : "Create a card for an idea you want to remember."}
@@ -847,41 +1322,46 @@ export function ReviewQueueModal({
                         type="button"
                         onClick={startCreating}
                         disabled={availableNodes.length === 0}
-                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--color-accent)] px-4 py-2.5 text-sm font-bold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:opacity-50"
+                        className="btn-tactile btn-tactile-primary mt-4 inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-4 py-2 text-[13px] font-medium disabled:opacity-50"
                       >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <Plus
+                          className="h-3.5 w-3.5"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
                         Create your first card
                       </button>
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-hairline border-y border-hairline">
                     {filteredCards.map((card) => (
                       <article
                         key={card.id}
-                        className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 transition hover:border-[var(--color-border-strong)]"
+                        className="py-3.5 transition hover:bg-[var(--color-hover)]"
                       >
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0 flex-1">
-                            <span className="inline-flex max-w-full truncate rounded-full bg-[var(--color-panel-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-muted)]">
+                            <span className="block max-w-full truncate text-[12px] font-medium text-ink-3">
                               {card.node_title}
                             </span>
-                            <RichContent className="prose prose-sm mt-2 max-w-none font-semibold leading-6 text-[var(--color-ink)]">
+                            <RichContent className="prose lesson-prose font-serif mt-1 max-w-none text-[15px] font-medium leading-6 text-ink-1">
                               {card.front}
                             </RichContent>
-                            <RichContent className="prose prose-sm mt-1 max-h-16 overflow-hidden max-w-none leading-5 text-[var(--color-muted)]">
+                            <RichContent className="prose mt-1 max-h-16 overflow-hidden max-w-none text-[13px] leading-5 text-ink-2">
                               {card.back}
                             </RichContent>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1">
+                          <div className="flex shrink-0 items-center gap-0.5">
                             <button
                               type="button"
-                              onClick={() => startEditing(card)}
+                              onClick={() => startEditing(card, false)}
                               aria-label={`Edit card: ${card.front}`}
-                              className="rounded-lg p-2 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
+                              className="inline-flex min-h-11 min-w-11 shell:min-h-8 shell:min-w-8 items-center justify-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
                             >
                               <Pencil
-                                className="h-4 w-4"
+                                className="h-3.5 w-3.5"
+                                strokeWidth={ICON_STROKE_WIDTH}
                                 aria-hidden="true"
                               />
                             </button>
@@ -895,32 +1375,33 @@ export function ReviewQueueModal({
                                 )
                               }
                               aria-label={`Remove card: ${card.front}`}
-                              className="rounded-lg p-2 text-[var(--color-muted)] transition hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-600"
+                              className="inline-flex min-h-11 min-w-11 shell:min-h-8 shell:min-w-8 items-center justify-center rounded-control text-ink-3 transition hover:bg-[var(--color-danger-soft)] hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-danger)]"
                             >
                               <Trash2
-                                className="h-4 w-4"
+                                className="h-3.5 w-3.5"
+                                strokeWidth={ICON_STROKE_WIDTH}
                                 aria-hidden="true"
                               />
                             </button>
                           </div>
                         </div>
                         {confirmingDeleteId === card.id && (
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 px-3 py-2.5">
-                            <p className="text-xs font-medium text-[var(--color-ink)]">
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] px-3 py-2">
+                            <p className="text-[12px] font-medium text-ink-1">
                               Remove this card permanently?
                             </p>
                             <div className="flex gap-2">
                               <button
                                 type="button"
                                 onClick={() => setConfirmingDeleteId(null)}
-                                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                                className="min-h-11 shell:min-h-8 rounded-control px-2.5 py-1 text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
                               >
                                 Keep it
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleRemoveCard(card)}
-                                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-700"
+                                className="btn-tactile min-h-11 shell:min-h-8 rounded-control bg-danger px-3 py-1 text-[12px] font-medium text-[var(--color-danger-foreground)] transition hover:brightness-95"
                               >
                                 Remove
                               </button>
@@ -936,6 +1417,55 @@ export function ReviewQueueModal({
           </div>
         )}
       </main>
+
+      {activeView === "study" && current && (
+        <footer className="shrink-0 border-t border-hairline bg-raised pb-[env(safe-area-inset-bottom)]">
+          {!revealed ? (
+            <div className="px-5 py-3 sm:px-6">
+              <div className="mx-auto max-w-2xl">
+                <button
+                  type="button"
+                  onClick={handleReveal}
+                  aria-keyshortcuts="Space"
+                  className="btn-tactile btn-tactile-primary flex min-h-11 w-full items-center justify-center gap-2 rounded-control py-2.5 text-[13px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+                >
+                  <span>Show answer</span>
+                  <kbd className="hidden rounded-xs border border-[color-mix(in_srgb,currentColor_28%,transparent)] bg-[color-mix(in_srgb,currentColor_12%,transparent)] px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none opacity-85 shell:inline">
+                    Space
+                  </kbd>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 divide-hairline shell:grid-cols-4 shell:divide-x">
+              {GRADE_OPTIONS.map((option) => (
+                <button
+                  key={option.grade}
+                  type="button"
+                  disabled={isGrading}
+                  onClick={() => void handleRate(option.grade)}
+                  aria-keyshortcuts={option.keycap}
+                  aria-label={`${option.label}, next review in ${intervalPreviews?.[option.grade] ?? ""}`}
+                  title={option.description}
+                  className="flex min-h-14 flex-col items-center justify-center gap-0.5 border-hairline px-3 py-2.5 text-[13px] font-medium transition hover:bg-[var(--color-hover)] focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--color-focus-ring)] disabled:opacity-50 [&:nth-child(-n+2)]:border-b [&:nth-child(odd)]:border-r shell:border-b-0 shell:border-r-0"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={option.labelClassName}>{option.label}</span>
+                    <kbd className="hidden h-4 min-w-4 items-center justify-center rounded-xs border border-hairline bg-well px-1 font-mono text-[10px] font-medium leading-none text-ink-3 shell:inline-flex">
+                      {option.keycap}
+                    </kbd>
+                  </span>
+                  {intervalPreviews && (
+                    <span className="font-mono text-[12px] font-normal tabular-nums text-ink-3">
+                      {intervalPreviews[option.grade]}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

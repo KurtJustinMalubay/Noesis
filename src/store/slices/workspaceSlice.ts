@@ -18,6 +18,7 @@ import {
   type CurriculumSourceDocument,
 } from "../../ai/curriculumService";
 import { getReviewsCompletedToday, hasConfiguredApiKey } from "../../ai/keyStore";
+import { playReadyCue } from "../../lib/sound";
 import type { GetState, NoesisState, SetState } from "../storeTypes";
 
 type WorkspaceSlice = Pick<
@@ -181,6 +182,7 @@ export const createWorkspaceSlice = (
   ) => {
     if (get().isGeneratingCurriculum) return false;
     const controller = new AbortController();
+    const startedAt = Date.now();
     set({
       isGeneratingCurriculum: true,
       curriculumProgress: { phase: "Preparing curriculum…", nodeTitles: [] },
@@ -212,6 +214,9 @@ export const createWorkspaceSlice = (
         activeModal: "none",
         curriculumProgress: null,
       });
+      if (Date.now() - startedAt >= 3000) {
+        playReadyCue();
+      }
       get().showToast(
         `Generated study space with ${nodes.length} concepts: "${workspace.title}"`
       );

@@ -1,11 +1,11 @@
-/* WS-B: slim mobile app header (mobile only). */
+/* Slim mobile app header (mobile only). */
 .mobile-app-header {
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 759.98px) {
   .mobile-app-header {
-    position: fixed !important;
+    position: fixed;
     top: 0;
     left: 0;
     right: 0;
@@ -14,27 +14,16 @@
     z-index: 40;
     display: block;
     padding-top: env(safe-area-inset-top);
-    background: var(--color-app-bg);
-    border-bottom: none;
-  }
-
-  .mobile-app-header::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -12px;
-    height: 12px;
-    background: linear-gradient(to bottom, var(--color-app-bg), transparent);
-    pointer-events: none;
+    background: var(--surface-canvas);
+    border-bottom: 1px solid var(--border-hairline);
   }
 
   .mobile-app-header-inner {
     height: 48px;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0 max(0.75rem, env(safe-area-inset-right)) 0 max(0.75rem, env(safe-area-inset-left));
+    gap: 0.375rem;
+    padding: 0 max(0.375rem, env(safe-area-inset-right)) 0 max(0.375rem, env(safe-area-inset-left));
   }
 
   .mobile-app-header-burger,
@@ -42,21 +31,26 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     flex-shrink: 0;
     border: 0;
-    border-radius: 0.75rem;
+    border-radius: var(--radius-control);
     background: transparent;
-    color: var(--color-ink);
+    color: var(--ink-1);
     cursor: pointer;
     transition: background-color var(--motion-duration-fast) var(--ease-snap),
       color var(--motion-duration-fast) var(--ease-snap);
   }
 
+  .mobile-app-header-icon-btn {
+    color: var(--ink-2);
+  }
+
   .mobile-app-header-burger:hover,
   .mobile-app-header-icon-btn:hover {
     background: var(--color-hover);
+    color: var(--ink-1);
   }
 
   .mobile-app-header-burger:focus-visible,
@@ -78,18 +72,22 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     padding-left: 0.125rem;
-    font-size: 0.875rem;
+    font-family: var(--font-serif);
+    font-optical-sizing: auto;
+    font-size: 1rem;
     font-weight: 500;
-    line-height: 1.2;
-    color: var(--color-ink);
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    color: var(--ink-1);
   }
 
   .mobile-app-header-right {
-    width: 48px;
+    width: auto;
     height: 48px;
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    gap: 0.25rem;
     flex-shrink: 0;
   }
 
@@ -98,20 +96,7 @@
     display: none !important;
   }
 
-  /* Content padding accounts for fixed header (48px) + safe area. */
-  .dashboard-content {
-    padding-top: calc(48px + env(safe-area-inset-top) + 0.75rem);
-  }
-
-  .study-calendar-view {
-    padding-top: calc(48px + env(safe-area-inset-top) + 0.75rem);
-  }
-
-  /* Keep floating progress header visible on mobile; position is handled in index.css. */
-}
-
-@media (max-width: 760px) {
-  /* WS-B: slim drawer brand header on mobile (logo + close). */
+  /* Slim drawer brand header on mobile (logo + close). */
   .sidebar-mobile-slim-hide {
     display: none !important;
   }

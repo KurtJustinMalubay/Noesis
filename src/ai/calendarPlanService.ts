@@ -1,7 +1,7 @@
 import {
   generateGeminiJson,
   getLocalOutputTokenBudget,
-  isLocalAiEndpoint,
+  isLocalAiSettings,
 } from "./geminiClient.ts";
 import { loadAiSettings } from "./keyStore.ts";
 import { CALENDAR_EVENT_TYPES } from "../calendar/types.ts";
@@ -107,10 +107,7 @@ export async function generateCalendarStudyPlan({
   signal,
 }: GenerateCalendarStudyPlanOptions): Promise<ParsedStudyPlan> {
   const settings = loadAiSettings();
-  const isLocalModel =
-    (settings.provider === "openai-compatible" &&
-      isLocalAiEndpoint(settings.localBaseUrl)) ||
-    settings.provider === "opencode";
+  const isLocalModel = isLocalAiSettings(settings);
   const outputTokenBudget = isLocalModel
     ? getLocalOutputTokenBudget(Math.min(2048, settings.localMaxOutputTokens))
     : 4096;
@@ -129,10 +126,10 @@ export async function generateCalendarStudyPlan({
   const workspaceIds = selectedWorkspaces.map((workspace) => workspace.id);
   const basePrompt = [
     `Request: ${request.trim()}`,
-    `Today's local date: ${today}`,
-    `Active study spaces: ${JSON.stringify(selectedWorkspaces)}`,
-    `Create no more than ${maxEvents} useful calendar events. If no time range is specified, plan within the next 7 days. Do not schedule events in the past. Include an exam or deadline only when the request clearly mentions one; otherwise use study_session or todo. Spread study sessions across days and avoid duplicate events.`,
-    `Return eventType from ${JSON.stringify(CALENDAR_EVENT_TYPES)}. dueDate must be a real local calendar date in YYYY-MM-DD format. dueTime must be HH:MM or an empty string. Set notes to a short useful note or an empty string. Set workspaceId to an ID from the active study space list or an empty string. Set quizId to an empty string because no quiz IDs were provided.`,
+    `Today: ${today}`,
+    `Max events: ${maxEvents}`,
+    `Types: ${CALENDAR_EVENT_TYPES.join(",")}`,
+    `Spaces: ${JSON.stringify(selectedWorkspaces)}`,
   ].join("\n");
   let validationError = "";
 
@@ -146,11 +143,11 @@ export async function generateCalendarStudyPlan({
       temperature: attempt === 0 ? (isLocalModel ? 0.1 : 0.2) : 0,
       maxOutputTokens: outputTokenBudget,
       systemInstruction:
-        "Create a practical, concise study calendar plan. Return only the required JSON object. Use only the supplied study space IDs. Keep event titles short and notes to one sentence. Do not invent exams, deadlines, quiz IDs, or facts about the learner.",
+        'Create concise study calendar JSON. Only use provided space IDs or "". Short titles; notes <=1 sentence or "". dueDate=valid YYYY-MM-DD (no past dates); dueTime=HH:MM or ""; quizId="". Default range: next 7 days. Use exam/deadline only if requested; else study_session/todo. Spread across days; no duplicates or invented facts.',
       userPrompt:
         attempt === 0
           ? basePrompt
-          : `${basePrompt}\n\nThe previous response failed validation: ${validationError}. Correct the issue and return a complete valid plan.`,
+          : `${basePrompt}\nPrior output failed validation: ${validationError}. Fix and return valid plan.`,
       jsonSchema: STUDY_PLAN_RESPONSE_SCHEMA,
       signal,
       rateLimitMode: "fail-fast",

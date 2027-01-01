@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -12,14 +11,18 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { toggleMiniAgendaWindow } from "../../../services/tauri/calendarIpc";
 import { isAndroidApp } from "../../../utils/platform";
 import { usePopupLayer } from "../../../hooks/usePopupLayer";
+import { Button } from "../../../shared/ui/Button";
 import { Dialog } from "../../../shared/ui/Dialog";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ProgressBar } from "../../../shared/ui/ProgressBar";
+import { ScreenSpacePopover } from "../../../shared/ui/ScreenSpacePopover";
 import {
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clock3,
-  Info,
+  Clock,
   Link2,
   LoaderCircle,
   Pencil,
@@ -55,11 +58,21 @@ import {
   toggleCalendarEvent,
   upsertCalendarEvent,
 } from "../../../db/repositories/calendarRepo";
+import {
+  EVENT_DOT_COLORS,
+  EVENT_LABELS,
+  examCountdown,
+  formatEventTime,
+  formatLongDate,
+  isUrgentExam,
+} from "../calendarDisplay";
 
 export interface StudyCalendarWorkspace {
   id: string;
   title: string;
   unmasteredCount: number;
+  nodeCount?: number;
+  masteredCount?: number;
 }
 
 export interface StudyCalendarViewProps {
@@ -69,77 +82,20 @@ export interface StudyCalendarViewProps {
   onStartQuiz: (workspaceId: string, quizIdOrNodeId: string) => void;
 }
 
-const EVENT_LABELS: Record<CalendarEventType, string> = {
-  exam: "Exam",
-  deadline: "Deadline",
-  quiz_due: "Quiz due",
-  study_session: "Study session",
-  todo: "To-do",
-};
-
-const EVENT_DOT_COLORS: Record<CalendarEventType, string> = {
-  exam: "var(--color-accent)",
-  deadline: "var(--color-warning)",
-  quiz_due: "var(--color-muted)",
-  study_session: "var(--color-success)",
-  todo: "var(--color-border-strong)",
-};
-
-const WORKSPACE_FALLBACK_COLORS = [
-  "var(--color-accent)",
-  "var(--color-success)",
-  "var(--color-warning)",
-  "var(--color-muted)",
-];
-
-function eventToneStyle(type: CalendarEventType): CSSProperties {
-  const color = EVENT_DOT_COLORS[type];
-  return {
-    color,
-    borderColor: `color-mix(in srgb, ${color} 24%, var(--color-border))`,
-    backgroundColor: `color-mix(in srgb, ${color} 10%, var(--color-panel))`,
-  };
-}
-
-function eventFillStyle(type: CalendarEventType): CSSProperties {
-  const color = EVENT_DOT_COLORS[type];
-  return {
-    backgroundColor: `color-mix(in srgb, ${color} 14%, var(--color-panel))`,
-  };
-}
-
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const UPCOMING_EXAM_HORIZON_DAYS = 14;
+const POPOVER_Z_INDEX = 40;
 
 function formatMonth(date: Date): string {
   return date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
 
-function formatLongDate(isoDate: string): string {
-  return parseLocalIsoDate(isoDate).toLocaleDateString(undefined, {
+function formatShortToday(): string {
+  return new Date().toLocaleDateString(undefined, {
     weekday: "long",
     month: "long",
     day: "numeric",
-    year: "numeric",
   });
-}
-
-function formatTime(value: string | null): string {
-  if (!value) return "";
-  const [hours, minutes] = value.split(":").map(Number);
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return value;
-  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function examCountdown(dueDate: string, today: string): string {
-  const remaining = differenceInIsoDays(today, dueDate);
-  if (remaining === 0) return "Today";
-  if (remaining === 1) return "Tomorrow";
-  if (remaining > 1) return `${remaining} days`;
-  if (remaining === -1) return "1 day ago";
-  return `${Math.abs(remaining)} days ago`;
 }
 
 function dateInputValue(value: string): string {
@@ -150,6 +106,18 @@ function eventSort(a: CalendarEvent, b: CalendarEvent): number {
   const timeOrder = (a.dueTime ?? "99:99").localeCompare(b.dueTime ?? "99:99");
   return timeOrder || a.title.localeCompare(b.title);
 }
+
+const INLINE_INPUT_CLASS =
+  "min-h-11 w-full min-w-0 rounded-control border border-hairline bg-well px-2.5 text-[13px] text-ink-1 outline-none transition-colors focus:border-[var(--color-accent)] shell:min-h-8 shell:text-[12px]";
+
+const INLINE_SELECT_CLASS =
+  "min-h-11 w-full min-w-0 appearance-none rounded-control border border-hairline bg-well pl-2.5 pr-8 text-[13px] text-ink-1 outline-none transition-colors focus:border-[var(--color-accent)] shell:min-h-8 shell:text-[12px]";
+
+const DIALOG_INPUT_CLASS =
+  "min-h-11 w-full rounded-control border border-hairline bg-well px-3 text-[14px] text-ink-1 outline-none transition-colors placeholder:text-ink-3 focus:border-[var(--color-accent)] shell:h-10 shell:min-h-0";
+
+const DIALOG_SELECT_CLASS =
+  "min-h-11 w-full appearance-none rounded-control border border-hairline bg-well pl-3 pr-8 text-[14px] text-ink-1 outline-none focus:border-[var(--color-accent)] shell:h-10 shell:min-h-0";
 
 export default function StudyCalendarView({
   activeWorkspaces,
@@ -192,52 +160,51 @@ export default function StudyCalendarView({
   const [quickPopover, setQuickPopover] = useState<
     "type" | "time" | "workspace" | "quiz" | null
   >(null);
+  const [quickPopoverAnchor, setQuickPopoverAnchor] = useState<DOMRect | null>(null);
   const [isQuickAddFocused, setIsQuickAddFocused] = useState(false);
-  const [isLegendOpen, setIsLegendOpen] = useState(false);
+
   const calendarGridRef = useRef<HTMLDivElement>(null);
-  const legendRef = useRef<HTMLDivElement>(null);
-  const quickAddRef = useRef<HTMLDivElement>(null);
-  const closeQuickPopover = useCallback(() => setQuickPopover(null), []);
-  const closeLegend = useCallback(() => setIsLegendOpen(false), []);
+  const typeTriggerRef = useRef<HTMLButtonElement>(null);
+  const timeTriggerRef = useRef<HTMLButtonElement>(null);
+  const workspaceTriggerRef = useRef<HTMLButtonElement>(null);
+  const quizTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeQuickPopover = useCallback(() => {
+    setQuickPopover(null);
+    setQuickPopoverAnchor(null);
+  }, []);
   usePopupLayer(quickPopover !== null, closeQuickPopover);
-  usePopupLayer(isLegendOpen, closeLegend);
 
-  useEffect(() => {
-    if (!isLegendOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && legendRef.current?.contains(target)) return;
-      setIsLegendOpen(false);
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [isLegendOpen]);
-
-  useEffect(() => {
-    if (quickPopover === null) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && quickAddRef.current?.contains(target)) return;
-      setQuickPopover(null);
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [quickPopover]);
+  const toggleQuickPopover = (
+    name: "type" | "time" | "workspace" | "quiz",
+    trigger: HTMLButtonElement | null
+  ) => {
+    if (quickPopover === name) {
+      closeQuickPopover();
+      return;
+    }
+    setQuickPopoverAnchor(trigger?.getBoundingClientRect() ?? null);
+    setQuickPopover(name);
+  };
 
   useEffect(() => {
     if (quickPopover === null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
-      const trigger = quickAddRef.current?.querySelector<HTMLElement>(
-        `[aria-controls="quick-popover-${quickPopover}"]`
-      );
-      setQuickPopover(null);
+      const triggerMap = {
+        type: typeTriggerRef.current,
+        time: timeTriggerRef.current,
+        workspace: workspaceTriggerRef.current,
+        quiz: quizTriggerRef.current,
+      };
+      const trigger = triggerMap[quickPopover];
+      closeQuickPopover();
       trigger?.focus();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [quickPopover]);
+  }, [closeQuickPopover, quickPopover]);
 
   const allGridDays = useMemo(() => getMonthGridDays(month), [month]);
   const gridDays = useMemo(() => {
@@ -258,10 +225,9 @@ export default function StudyCalendarView({
       const nextEvents = await getCalendarEvents(gridStart, gridEnd);
       setEvents(nextEvents);
       try {
-        const horizonEnd = addIsoDays(today, 7);
+        const horizonEnd = addIsoDays(today, UPCOMING_EXAM_HORIZON_DAYS);
         const windowStart = gridStart <= today ? gridStart : today;
         const windowEnd = gridEnd >= horizonEnd ? gridEnd : horizonEnd;
-        // If our grid already covers the horizon, reuse; otherwise fetch the wider window.
         if (windowStart === gridStart && windowEnd === gridEnd) {
           setUpcomingWindowEvents(nextEvents);
         } else {
@@ -269,7 +235,6 @@ export default function StudyCalendarView({
           setUpcomingWindowEvents(horizonEvents);
         }
       } catch {
-        // non-fatal: fall back to grid events
         setUpcomingWindowEvents(nextEvents);
       }
     } catch (error) {
@@ -353,6 +318,7 @@ export default function StudyCalendarView({
       setWorkspaceFilterId(null);
     }
   }, [activeWorkspaceIds, workspaceFilterId]);
+
   const visibleEvents = useMemo(
     () =>
       events.filter(
@@ -362,6 +328,7 @@ export default function StudyCalendarView({
       ),
     [activeWorkspaceIds, events, workspaceFilterId]
   );
+
   const eventsByDate = useMemo(() => {
     const grouped = new Map<string, CalendarEvent[]>();
     for (const event of visibleEvents) {
@@ -372,36 +339,33 @@ export default function StudyCalendarView({
     grouped.forEach((dayEvents) => dayEvents.sort(eventSort));
     return grouped;
   }, [visibleEvents]);
-  const selectedEvents = eventsByDate.get(selectedDate) ?? [];
-  const workspaceColors = useMemo(() => {
-    const colors = new Map<string, string>();
-    for (const event of events) {
-      if (event.workspaceId && event.workspaceColor) {
-        colors.set(event.workspaceId, event.workspaceColor);
-      }
-    }
-    [...activeWorkspaces]
-      .sort((a, b) => a.id.localeCompare(b.id))
-      .forEach((workspace, index) => {
-        if (!colors.has(workspace.id)) {
-          colors.set(
-            workspace.id,
-            WORKSPACE_FALLBACK_COLORS[index % WORKSPACE_FALLBACK_COLORS.length]
-          );
-        }
-      });
-    return colors;
-  }, [activeWorkspaces, events]);
 
-  const horizonEnd = addIsoDays(today, 7);
-  const upcomingExams = upcomingWindowEvents
-    .filter((event) => {
-      if (event.eventType !== "exam" || event.isCompleted) return false;
-      if (event.dueDate < today || event.dueDate > horizonEnd) return false;
-      if (workspaceFilterId && event.workspaceId !== workspaceFilterId) return false;
-      return true;
-    })
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || eventSort(a, b));
+  const selectedEvents = eventsByDate.get(selectedDate) ?? [];
+  const todayScheduledCount = useMemo(
+    () =>
+      upcomingWindowEvents.filter(
+        (event) =>
+          event.dueDate === today &&
+          !event.isCompleted &&
+          (!event.workspaceId || activeWorkspaceIds.has(event.workspaceId)) &&
+          (!workspaceFilterId || event.workspaceId === workspaceFilterId)
+      ).length,
+    [activeWorkspaceIds, today, upcomingWindowEvents, workspaceFilterId]
+  );
+
+  const horizonEnd = addIsoDays(today, UPCOMING_EXAM_HORIZON_DAYS);
+  const upcomingExams = useMemo(
+    () =>
+      upcomingWindowEvents
+        .filter((event) => {
+          if (event.eventType !== "exam" || event.isCompleted) return false;
+          if (event.dueDate < today || event.dueDate > horizonEnd) return false;
+          if (workspaceFilterId && event.workspaceId !== workspaceFilterId) return false;
+          return true;
+        })
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || eventSort(a, b)),
+    [horizonEnd, today, upcomingWindowEvents, workspaceFilterId]
+  );
 
   const moveMonth = (amount: number) => {
     setMonth((current) => {
@@ -430,16 +394,22 @@ export default function StudyCalendarView({
     selectDate(now);
   };
 
-  const startAdd = (targetDate = selectedDate, workspaceId = "") => {
-    setFormTitle("");
-    setFormNotes("");
-    setFormType("study_session");
+  const startAdd = (
+    targetDate = selectedDate,
+    workspaceId = workspaceFilterId ?? "",
+    prefillDraft = false
+  ) => {
+    if (!prefillDraft) {
+      setFormTitle("");
+      setFormNotes("");
+      setFormType("study_session");
+      setFormTime("");
+      setFormWorkspaceId(workspaceId);
+      setFormQuizId("");
+    }
     setFormDate(targetDate);
-    setFormTime("");
-    setFormWorkspaceId(workspaceId);
-    setFormQuizId("");
     setFormError("");
-    setQuickPopover(null);
+    closeQuickPopover();
     setSelectedDate(targetDate);
     const parsed = parseLocalIsoDate(targetDate);
     setMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
@@ -523,7 +493,7 @@ export default function StudyCalendarView({
       setFormTime("");
       setFormWorkspaceId("");
       setFormQuizId("");
-      setQuickPopover(null);
+      closeQuickPopover();
       setSelectedDate(input.dueDate);
       const parsed = parseLocalIsoDate(input.dueDate);
       setMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
@@ -543,10 +513,6 @@ export default function StudyCalendarView({
     } catch (error) {
       onToast(`Couldn't update event: ${String(error)}`);
     }
-  };
-
-  const requestRemoveEvent = (event: CalendarEvent) => {
-    setPendingDeleteEvent(event);
   };
 
   const confirmRemoveEvent = async () => {
@@ -625,7 +591,6 @@ export default function StudyCalendarView({
       return;
     }
 
-    // Guard duplicates using the widest event window we have.
     const knownEvents = upcomingWindowEvents.length > 0 ? upcomingWindowEvents : events;
     if (hasExistingExamPacingPlan(knownEvents, exam, today)) {
       onToast("A study plan for this exam already exists.");
@@ -654,129 +619,157 @@ export default function StudyCalendarView({
     if (selectedQuiz) setFormWorkspaceId(selectedQuiz.workspaceId);
   };
 
+  const popoverWidth = typeof window === "undefined" ? 240 : Math.min(240, window.innerWidth - 16);
+
   return (
-    <main className="study-calendar-view h-full min-h-0 flex-1 overflow-y-auto bg-[var(--color-canvas)] px-4 py-4 text-[var(--color-ink)] shell:px-7 lg:px-9">
-      <div className="mx-auto flex min-h-full max-w-[1500px] flex-col">
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-serif text-xl font-semibold tracking-tight text-[var(--color-ink)] sm:text-2xl">
-            Study calendar
-          </h1>
-          <div className="flex items-center gap-2">
-            {!isAndroidApp() && (
-              <button
-                type="button"
-                onClick={() => void pinMiniAgenda()}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-xs font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                title={isMiniAgendaOpen ? "Close mini agenda" : "Pin mini agenda"}
-                aria-pressed={isMiniAgendaOpen}
+    <main className="study-calendar-view h-full min-h-0 flex-1 overflow-y-auto bg-canvas px-4 py-5 text-ink-1 shell:px-7 shell:py-6 lg:px-9">
+      <div className="mx-auto flex min-h-full max-w-[1440px] flex-col gap-5">
+        <header className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="font-serif text-[26px] font-medium leading-tight tracking-[-0.025em] text-ink-1">
+                Study calendar
+              </h1>
+              <p className="mt-1 text-[13px] text-ink-3">
+                {formatShortToday()} ·{" "}
+                <span className="font-mono tabular-nums text-ink-2">
+                  {todayScheduledCount}
+                </span>{" "}
+                scheduled today
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {!isAndroidApp() && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void pinMiniAgenda()}
+                  title={isMiniAgendaOpen ? "Close mini agenda" : "Pin mini agenda"}
+                  aria-pressed={isMiniAgendaOpen}
+                >
+                  <Pin className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                  <span className="hidden sm:inline">
+                    {isMiniAgendaOpen ? "Unpin mini agenda" : "Pin mini agenda"}
+                  </span>
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => startAdd(selectedDate, workspaceFilterId ?? "")}
               >
-                <Pin size={15} strokeWidth={1.8} />
-                <span className="hidden sm:inline">
-                  {isMiniAgendaOpen ? "Unpin mini agenda" : "Pin mini agenda"}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => startAdd()}
-              className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-3.5 text-xs font-semibold text-[var(--color-accent-foreground)] transition-colors duration-150 hover:brightness-95"
-            >
-              <Plus size={16} />
-              Add event
-            </button>
+                <Plus className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                Add event
+              </Button>
+            </div>
           </div>
+
+          {activeWorkspaces.length > 0 && (
+            <div className="-mx-4 overflow-x-auto px-4 pb-px shell:mx-0 shell:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div
+                role="tablist"
+                aria-label="Filter calendar by study space"
+                className="flex min-w-full w-max items-center gap-5 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] pr-4 shell:pr-0"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceFilterId === null}
+                  onClick={() => setWorkspaceFilterId(null)}
+                  className={`-mb-px inline-flex min-h-11 shrink-0 items-center border-b-2 pb-2 pt-1 text-[13px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-9 ${
+                    workspaceFilterId === null
+                      ? "border-accent text-ink-1"
+                      : "border-transparent text-ink-3 hover:text-ink-1"
+                  }`}
+                >
+                  All spaces
+                </button>
+                {activeWorkspaces.map((workspace) => {
+                  const isActive = workspaceFilterId === workspace.id;
+                  return (
+                    <button
+                      key={workspace.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() =>
+                        setWorkspaceFilterId((current) =>
+                          current === workspace.id ? null : workspace.id
+                        )
+                      }
+                      className={`-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 pb-2 pt-1 text-[13px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-9 ${
+                        isActive
+                          ? "border-accent text-ink-1"
+                          : "border-transparent text-ink-3 hover:text-ink-1"
+                      }`}
+                    >
+                      <span className="max-w-[180px] truncate">{workspace.title}</span>
+                      {workspace.unmasteredCount > 0 && (
+                        <span className="font-mono text-[11px] tabular-nums text-ink-3">
+                          {workspace.unmasteredCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </header>
 
-        <div className="grid flex-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
-          <div className="flex h-full min-w-0 flex-col gap-4">
-          <section className="flex min-w-0 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 shell:p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        {/* Mobile order: Month Grid (1) -> Day Agenda (2) -> Upcoming Exams (3)
+            Desktop order: Left col = Month Grid + Upcoming Exams, Right col (sticky) = Day Agenda */}
+        <div className="grid flex-1 items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
+          {/* Month Grid */}
+          <section className="order-1 flex min-w-0 flex-col rounded-card border border-hairline bg-raised p-4 shadow-card lg:col-start-1 lg:row-start-1">
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
               <h2
                 aria-live="polite"
-                className="font-serif text-xl font-semibold text-[var(--color-ink)]"
+                className="font-serif text-[20px] font-medium tracking-[-0.015em] text-ink-1"
               >
                 {formatMonth(month)}
               </h2>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <div
-                  ref={legendRef}
-                  className="relative"
-                  onMouseEnter={() => setIsLegendOpen(true)}
-                  onMouseLeave={() => setIsLegendOpen(false)}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setIsLegendOpen((open) => !open)}
-                    aria-label="Event legend"
-                    aria-expanded={isLegendOpen}
-                    title="Event legend"
-                    className="grid h-8 w-8 place-items-center rounded-md border border-[var(--color-border)] text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-                  >
-                    <Info size={14} />
-                  </button>
-                  {isLegendOpen && (
-                    <div
-                      role="tooltip"
-                      className="absolute right-0 top-full z-30 mt-1.5 w-40 space-y-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-2.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
-                    >
-                      {CALENDAR_EVENT_TYPES.map((type) => (
-                        <div
-                          key={type}
-                          className="flex items-center gap-2 text-[11px] font-medium text-[var(--color-ink)]"
-                        >
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: EVENT_DOT_COLORS[type] }}
-                          />
-                          <span>{EVENT_LABELS[type]}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={jumpToToday}
-                  className="h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 text-[10px] font-semibold text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveMonth(-1)}
-                  aria-label="Previous month"
-                  className="grid h-8 w-8 place-items-center rounded-md border border-[var(--color-border)] text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveMonth(1)}
-                  aria-label="Next month"
-                  className="grid h-8 w-8 place-items-center rounded-md border border-[var(--color-border)] text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                >
-                  <ChevronRight size={16} />
-                </button>
+              <div className="flex items-center gap-1.5">
                 {isLoading && (
                   <LoaderCircle
-                    size={14}
-                    className="animate-spin text-[var(--color-success)]"
+                    className="mr-1 h-3.5 w-3.5 animate-spin text-ink-3"
+                    strokeWidth={ICON_STROKE_WIDTH}
                     aria-label="Loading calendar events"
                   />
                 )}
+                <Button variant="secondary" size="sm" onClick={jumpToToday}>
+                  Today
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  onClick={() => moveMonth(-1)}
+                  aria-label="Previous month"
+                >
+                  <ChevronLeft className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  onClick={() => moveMonth(1)}
+                  aria-label="Next month"
+                >
+                  <ChevronRight className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                </Button>
               </div>
             </div>
 
-            <div className="grid grid-cols-7 border-b border-[var(--color-border)] pb-2">
+            <div className="grid grid-cols-7 border-b border-hairline pb-2">
               {WEEKDAYS.map((day) => (
                 <div
                   key={day}
-                  className="text-center text-[9px] font-semibold text-[var(--color-muted)] sm:text-[10px]"
+                  className="text-center text-[12px] font-medium text-ink-3"
                 >
                   {day}
                 </div>
               ))}
             </div>
+
             <div
               ref={calendarGridRef}
               role="group"
@@ -796,275 +789,153 @@ export default function StudyCalendarView({
                 const isSelected = isoDate === selectedDate;
                 const isToday = isoDate === today;
                 const isLastRow = dayIndex >= (calendarRowCount - 1) * 7;
+                const urgentExam = examEvent ? isUrgentExam(examEvent.dueDate, today) : false;
+
                 return (
-                  <button
+                  <div
                     key={isoDate}
-                    type="button"
-                    data-calendar-date={isoDate}
-                    onClick={() => selectDate(date)}
-                    onDoubleClick={() => startAdd(isoDate)}
-                    aria-label={`${formatLongDate(isoDate)}${dateEvents.length ? `, ${dateEvents.length} events` : ""}`}
-                    aria-pressed={isSelected}
-                    aria-current={isToday ? "date" : undefined}
-                    className={`group relative flex min-h-[58px] min-w-0 flex-col items-center border-r border-[var(--color-border)] px-1 pb-1 pt-1 text-left transition-colors duration-150 focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] [&:nth-child(7n)]:border-r-0 sm:min-h-[68px] sm:items-start sm:px-1.5 ${
-                      isLastRow
-                        ? ""
-                        : "border-b border-[var(--color-border)]"
+                    className={`group relative min-w-0 border-r border-hairline [&:nth-child(7n)]:border-r-0 ${
+                      isLastRow ? "" : "border-b border-hairline"
                     } ${
                       isSelected
-                        ? "bg-[var(--color-selected)]/45"
-                        : "hover:bg-[var(--color-hover)]/70"
-                    } ${!inMonth ? "text-[var(--color-muted)] opacity-50" : "text-[var(--color-ink)]"}`}
+                        ? "bg-[color-mix(in_srgb,var(--color-accent)_8%,var(--surface-raised))] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-accent"
+                        : !inMonth
+                          ? "bg-[color-mix(in_srgb,var(--surface-well)_45%,transparent)]"
+                          : ""
+                    }`}
                   >
-                    <span
-                      className={`grid h-6 min-w-6 place-items-center rounded-full px-1 text-[11px] font-semibold ${
-                        isToday
-                          ? "bg-[var(--color-success)] text-[var(--color-accent-foreground)]"
-                          : isSelected
-                            ? "ring-1 ring-[var(--color-border-strong)] text-[var(--color-ink)]"
-                            : ""
+                    <button
+                      type="button"
+                      data-calendar-date={isoDate}
+                      onClick={() => selectDate(date)}
+                      onDoubleClick={() => startAdd(isoDate)}
+                      aria-label={`${formatLongDate(isoDate)}${
+                        dateEvents.length ? `, ${dateEvents.length} events` : ""
+                      }`}
+                      aria-pressed={isSelected}
+                      aria-current={isToday ? "date" : undefined}
+                      className={`flex h-full min-h-[60px] w-full min-w-0 flex-col items-center px-1 pb-1.5 pt-1.5 text-left transition-colors duration-[120ms] hover:bg-[var(--color-hover)] focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--color-focus-ring)] sm:min-h-[78px] sm:items-start sm:px-2 ${
+                        !inMonth ? "text-ink-4" : "text-ink-1"
                       }`}
                     >
-                      {date.getDate()}
-                    </span>
-                    <span className="mt-1 flex w-full flex-col gap-0.5">
-                      {dateEvents.slice(0, 2).map((event) => (
+                      <div className="flex w-full items-center justify-center gap-1 sm:justify-between">
                         <span
-                          key={event.id}
-                          title={event.title}
-                          className="flex min-w-0 items-center gap-1 rounded px-1 py-[1px] text-[var(--color-ink)]"
-                          style={eventFillStyle(event.eventType)}
+                          className={`grid h-6 min-w-6 shrink-0 place-items-center rounded-full px-1 font-mono text-[12px] tabular-nums transition-colors ${
+                            isToday
+                              ? isSelected
+                                ? "bg-accent-btn font-semibold text-accent-fg"
+                                : "bg-accent-soft font-semibold text-accent"
+                              : isSelected
+                                ? "font-semibold text-accent"
+                                : "font-medium"
+                          }`}
                         >
+                          {date.getDate()}
+                        </span>
+                        {examEvent && (
                           <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: EVENT_DOT_COLORS[event.eventType] }}
-                          />
-                          <span className="hidden min-w-0 truncate text-[9px] font-medium leading-3 lg:block">
-                            {event.title}
+                            className={`hidden min-w-0 truncate font-mono text-[11px] font-medium tabular-nums sm:inline ${
+                              urgentExam ? "text-streak" : "text-accent"
+                            }`}
+                          >
+                            {examCountdown(examEvent.dueDate, today)}
                           </span>
-                        </span>
-                      ))}
-                      {dateEvents.length > 2 && (
-                        <span className="truncate pl-1.5 text-[9px] font-medium leading-3 text-[var(--color-muted)]">
-                          +{dateEvents.length - 2} more
-                        </span>
-                      )}
-                    </span>
-                    {examEvent && (
-                      <span className="absolute right-1 top-1 hidden rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,var(--color-panel))] px-1.5 py-0.5 text-[8px] font-semibold text-[var(--color-accent)] sm:block">
-                        {examCountdown(examEvent.dueDate, today)}
+                        )}
+                      </div>
+                      <span className="mt-1.5 flex w-full flex-row flex-wrap items-center justify-center gap-1 sm:flex-col sm:items-stretch sm:justify-start sm:gap-0.5">
+                        {dateEvents.slice(0, 2).map((event) => (
+                          <span
+                            key={event.id}
+                            title={event.title}
+                            className={`flex min-w-0 items-center gap-1.5 py-0.5 ${
+                              event.isCompleted
+                                ? "text-ink-4 line-through opacity-55"
+                                : "text-ink-2"
+                            }`}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: EVENT_DOT_COLORS[event.eventType] }}
+                            />
+                            <span className="hidden min-w-0 flex-1 truncate text-[11px] leading-tight sm:block">
+                              {event.title}
+                            </span>
+                          </span>
+                        ))}
+                        {dateEvents.length > 2 && (
+                          <span className="truncate font-mono text-[11px] leading-tight tabular-nums text-ink-3 sm:pl-3">
+                            +{dateEvents.length - 2}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={`Add event on ${formatLongDate(isoDate)}`}
+                      title="Add event"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startAdd(isoDate);
+                      }}
+                      className="absolute right-1 top-1 hidden h-6 w-6 place-items-center rounded-control text-ink-3 opacity-0 transition-opacity hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 group-focus-within:opacity-100 sm:grid"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    </button>
+                  </div>
                 );
               })}
             </div>
+
+            {/* Inline legend footer strip */}
+            <div
+              aria-label="Event types legend"
+              className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-hairline pt-3 text-[12px] text-ink-3"
+            >
+              {CALENDAR_EVENT_TYPES.map((type) => (
+                <span key={type} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: EVENT_DOT_COLORS[type] }}
+                    aria-hidden="true"
+                  />
+                  {EVENT_LABELS[type]}
+                </span>
+              ))}
+            </div>
           </section>
 
-            {activeWorkspaces.length > 0 && (
-              <section className="flex-1 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-semibold text-[var(--color-muted)]">
-                    Study spaces
-                  </p>
-                  <button
-                    type="button"
-                    aria-pressed={!workspaceFilterId}
-                    onClick={() => setWorkspaceFilterId(null)}
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors duration-150 ${
-                      workspaceFilterId
-                        ? "border-[var(--color-border)] bg-[var(--color-panel-subtle)] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-                        : "border-[var(--color-border-strong)] bg-[var(--color-selected)] text-[var(--color-ink)]"
-                    }`}
-                  >
-                    All
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeWorkspaces.map((workspace) => {
-                    const isActive = workspaceFilterId === workspace.id;
-                    return (
-                      <div
-                        key={workspace.id}
-                        className={`group flex max-w-full items-center rounded-full border transition-colors duration-150 ${
-                          isActive
-                            ? "border-[var(--color-border-strong)] bg-[var(--color-selected)]"
-                            : "border-[var(--color-border)] bg-[var(--color-panel-subtle)] hover:bg-[var(--color-hover)]"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() =>
-                            setWorkspaceFilterId((current) =>
-                              current === workspace.id ? null : workspace.id
-                            )
-                          }
-                          className="inline-flex min-w-0 items-center gap-1.5 py-1 pl-2.5 pr-1 text-[10px] font-medium text-[var(--color-ink)]"
-                          title={`Filter calendar by ${workspace.title}`}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: workspaceColors.get(workspace.id),
-                            }}
-                          />
-                          <span className="max-w-[180px] truncate">
-                            {workspace.title}
-                          </span>
-                          <span className="shrink-0 text-[9px] text-[var(--color-muted)]">
-                            {workspace.unmasteredCount}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Quick schedule for ${workspace.title}`}
-                          title={`Quick schedule for ${workspace.title}`}
-                          onClick={() => startAdd(selectedDate, workspace.id)}
-                          className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-panel)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                        >
-                          <Plus size={12} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {upcomingExams.length > 0 && (
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3.5">
-                <div className="mb-3 flex items-center justify-between">
-                  <p className="text-[11px] font-semibold text-[var(--color-muted)]">
-                    Coming up
-                  </p>
-                  <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-muted)]">
-                    {upcomingExams.length} {upcomingExams.length === 1 ? "exam" : "exams"}
-                  </span>
-                </div>
-                <div className="-mx-3.5 space-y-0">
-                  {upcomingExams.map((exam) => (
-                    <div
-                      key={exam.id}
-                      className="flex items-center justify-between gap-3 rounded-none px-3.5 py-2 transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => selectDate(parseLocalIsoDate(exam.dueDate))}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <span className="block truncate text-xs font-semibold text-[var(--color-ink)]">
-                          {exam.title}
-                        </span>
-                        <span className="mt-0.5 block text-[10px] text-[var(--color-muted)]">
-                          {exam.workspaceTitle ?? "General"} ·{" "}
-                          {parseLocalIsoDate(exam.dueDate).toLocaleDateString(
-                            undefined,
-                            { month: "short", day: "numeric" }
-                          )}
-                        </span>
-                      </button>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span
-                          className="rounded-full border px-2 py-0.5 text-[9px] font-semibold"
-                          style={eventToneStyle("exam")}
-                        >
-                          {examCountdown(exam.dueDate, today)}
-                        </span>
-                        {exam.workspaceId &&
-                          (() => {
-                            const workspace = activeWorkspaces.find(
-                              (item) => item.id === exam.workspaceId
-                            );
-                            if (!workspace) return null;
-                            const daysRemaining = differenceInIsoDays(
-                              today,
-                              exam.dueDate
-                            );
-                            const conceptsPerDay =
-                              daysRemaining > 0
-                                ? Math.ceil(
-                                    workspace.unmasteredCount / daysRemaining
-                                  )
-                                : 0;
-                            const isDisabled =
-                              daysRemaining <= 0 ||
-                              conceptsPerDay <= 0 ||
-                              pacingExamId === exam.id;
-                            return (
-                              <button
-                                type="button"
-                                disabled={isDisabled}
-                                onClick={() =>
-                                  void createExamPacingPlan(exam, workspace)
-                                }
-                                className="rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[9px] font-semibold text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-                                title={
-                                  daysRemaining <= 0
-                                    ? "No days remain before this exam"
-                                    : conceptsPerDay <= 0
-                                      ? "No concepts left to plan"
-                                      : `${conceptsPerDay} concepts per day`
-                                }
-                              >
-                                {pacingExamId === exam.id
-                                  ? "Creating…"
-                                  : "Create study plan"}
-                              </button>
-                            );
-                          })()}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-
-          <aside className="flex h-full min-w-0 flex-col gap-4 lg:sticky lg:top-0">
-            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3.5 shell:p-4">
-              <div className="mb-3 flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[9px] font-semibold text-[var(--color-muted)]">
-                    Your agenda
-                  </p>
-                  <h2 className="mt-0.5 font-serif text-lg font-semibold leading-tight text-[var(--color-ink)]">
+          {/* Day Agenda — directly below Month Grid on mobile (<lg), sticky right column on desktop (lg+) */}
+          <aside className="order-2 flex min-w-0 flex-col lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-0">
+            <section className="flex min-h-0 flex-1 flex-col rounded-card border border-hairline bg-raised p-4 shadow-card">
+              <div className="mb-3 flex items-start justify-between gap-2 border-b border-hairline pb-3">
+                <div className="min-w-0">
+                  <p className="text-[12px] font-medium text-ink-3">Agenda</p>
+                  <h2 className="mt-0.5 font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
                     {formatLongDate(selectedDate)}
                   </h2>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span
-                    aria-live="polite"
-                    className="rounded-full bg-[var(--color-panel-subtle)] px-2 py-1 text-[10px] font-medium text-[var(--color-muted)]"
-                  >
-                    {selectedEvents.length}{" "}
-                    {selectedEvents.length === 1 ? "event" : "events"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => startAdd(selectedDate)}
-                    aria-label={`Add event on ${formatLongDate(selectedDate)}`}
-                    title="Add event on this day"
-                    className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--color-border)] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
-                  >
-                    <Plus size={15} />
-                  </button>
-                </div>
+                <span
+                  aria-live="polite"
+                  className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3"
+                >
+                  {selectedEvents.length}
+                </span>
               </div>
 
               {selectedEvents.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-3.5">
-                  <p className="font-serif text-sm text-[var(--color-ink)]">
+                <div className="py-7">
+                  <p className="font-serif text-[16px] text-ink-1">
                     {workspaceFilterId
                       ? "No events for this study space."
-                      : "Nothing scheduled yet."}
+                      : "Nothing scheduled."}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
+                  <p className="mt-1 text-[13px] text-ink-3">
                     Add a task or study block below.
                   </p>
                 </div>
               ) : (
-                <div className="min-h-0 flex-1 -mx-3.5 divide-y divide-[var(--color-border)] overflow-y-auto overflow-x-hidden px-0 shell:-mx-4">
+                <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto overflow-x-hidden">
                   {selectedEvents.map((event) => {
                     const isEditing = editingEventId === event.id;
                     const linkedWorkspace =
@@ -1073,14 +944,25 @@ export default function StudyCalendarView({
                       ) ?? null;
                     const rowAction =
                       !isEditing && event.quizId && event.workspaceId
-                        ? () => onStartQuiz(event.workspaceId!, event.quizId!)
+                        ? {
+                            label: "Quiz",
+                            onClick: () => onStartQuiz(event.workspaceId!, event.quizId!),
+                          }
                         : !isEditing && linkedWorkspace
-                          ? () => onOpenWorkspace(linkedWorkspace.id)
-                          : undefined;
+                          ? {
+                              label: "Open",
+                              onClick: () => onOpenWorkspace(linkedWorkspace.id),
+                            }
+                          : null;
+                    const urgent =
+                      event.eventType === "exam" &&
+                      !event.isCompleted &&
+                      isUrgentExam(event.dueDate, today);
+
                     return (
                       <article
                         key={event.id}
-                        className={`group min-w-0 rounded-none px-3.5 py-2.5 transition-colors duration-150 hover:bg-[var(--color-hover)]/50 shell:px-4 ${
+                        className={`group min-w-0 py-3 transition-colors duration-[120ms] ${
                           event.isCompleted ? "opacity-60" : ""
                         }`}
                       >
@@ -1110,7 +992,7 @@ export default function StudyCalendarView({
                                 }
                               }}
                               aria-label="Event title"
-                              className="h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-panel)] px-2.5 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                              className="min-h-11 w-full rounded-control border border-strong-line bg-well px-2.5 text-[14px] text-ink-1 outline-none focus:border-[var(--color-accent)] shell:min-h-9"
                             />
                             <div className="grid grid-cols-2 gap-2">
                               <input
@@ -1118,96 +1000,131 @@ export default function StudyCalendarView({
                                 value={dateInputValue(draftDate)}
                                 onChange={(e) => setDraftDate(e.target.value)}
                                 aria-label="Event date"
-                                className="h-8 min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                                className={`${INLINE_INPUT_CLASS} font-mono`}
                               />
                               <input
                                 type="time"
                                 value={draftTime}
                                 onChange={(e) => setDraftTime(e.target.value)}
                                 aria-label="Event time"
-                                className="h-8 min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                                className={`${INLINE_INPUT_CLASS} font-mono`}
                               />
                             </div>
                             <div className="grid grid-cols-2 gap-2">
+                              <span className="relative block">
+                                <select
+                                  value={draftType}
+                                  onChange={(e) =>
+                                    setDraftType(e.target.value as CalendarEventType)
+                                  }
+                                  aria-label="Event type"
+                                  className={INLINE_SELECT_CLASS}
+                                >
+                                  {CALENDAR_EVENT_TYPES.map((type) => (
+                                    <option key={type} value={type}>
+                                      {EVENT_LABELS[type]}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                                  strokeWidth={ICON_STROKE_WIDTH}
+                                  aria-hidden="true"
+                                />
+                              </span>
+                              <span className="relative block">
+                                <select
+                                  value={draftWorkspaceId}
+                                  onChange={(e) => {
+                                    const next = e.target.value;
+                                    setDraftWorkspaceId(next);
+                                    if (draftQuizId) {
+                                      const q = quizOptions.find((o) => o.id === draftQuizId);
+                                      if (q?.workspaceId !== next) setDraftQuizId("");
+                                    }
+                                  }}
+                                  aria-label="Study space"
+                                  className={INLINE_SELECT_CLASS}
+                                >
+                                  <option value="">No study space</option>
+                                  {activeWorkspaces.map((workspace) => (
+                                    <option key={workspace.id} value={workspace.id}>
+                                      {workspace.title}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                                  strokeWidth={ICON_STROKE_WIDTH}
+                                  aria-hidden="true"
+                                />
+                              </span>
+                            </div>
+                            <span className="relative block">
                               <select
-                                value={draftType}
-                                onChange={(e) => setDraftType(e.target.value as CalendarEventType)}
-                                aria-label="Event type"
-                                className="h-8 min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                              >
-                                {CALENDAR_EVENT_TYPES.map((type) => (
-                                  <option key={type} value={type}>{EVENT_LABELS[type]}</option>
-                                ))}
-                              </select>
-                              <select
-                                value={draftWorkspaceId}
+                                value={draftQuizId}
                                 onChange={(e) => {
                                   const next = e.target.value;
-                                  setDraftWorkspaceId(next);
-                                  if (draftQuizId) {
-                                    const q = quizOptions.find((o) => o.id === draftQuizId);
-                                    if (q?.workspaceId !== next) setDraftQuizId("");
-                                  }
+                                  setDraftQuizId(next);
+                                  const q = quizOptions.find((o) => o.id === next);
+                                  if (q) setDraftWorkspaceId(q.workspaceId);
                                 }}
-                                aria-label="Study space"
-                                className="h-8 min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                                aria-label="Linked quiz"
+                                className={INLINE_SELECT_CLASS}
                               >
-                                <option value="">No study space</option>
-                                {activeWorkspaces.map((workspace) => (
-                                  <option key={workspace.id} value={workspace.id}>{workspace.title}</option>
-                                ))}
+                                <option value="">No quiz linked</option>
+                                {quizOptions
+                                  .filter(
+                                    (option) =>
+                                      !draftWorkspaceId ||
+                                      option.workspaceId === draftWorkspaceId
+                                  )
+                                  .map((option) => (
+                                    <option key={option.id} value={option.id}>
+                                      {option.workspaceTitle} — {option.title}
+                                    </option>
+                                  ))}
                               </select>
-                            </div>
-                            <select
-                              value={draftQuizId}
-                              onChange={(e) => {
-                                const next = e.target.value;
-                                setDraftQuizId(next);
-                                const q = quizOptions.find((o) => o.id === next);
-                                if (q) setDraftWorkspaceId(q.workspaceId);
-                              }}
-                              aria-label="Linked quiz"
-                              className="h-8 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                            >
-                              <option value="">No quiz linked</option>
-                              {quizOptions
-                                .filter((option) => !draftWorkspaceId || option.workspaceId === draftWorkspaceId)
-                                .map((option) => (
-                                  <option key={option.id} value={option.id}>
-                                    {option.workspaceTitle} â€” {option.title}
-                                  </option>
-                                ))}
-                            </select>
+                              <ChevronDown
+                                className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                                strokeWidth={ICON_STROKE_WIDTH}
+                                aria-hidden="true"
+                              />
+                            </span>
                             <textarea
                               value={draftNotes}
                               onChange={(e) => setDraftNotes(e.target.value)}
                               rows={2}
                               aria-label="Notes"
                               placeholder="Notes (optional)"
-                              className="w-full resize-y rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1.5 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                              className="min-h-11 w-full resize-y rounded-control border border-hairline bg-well px-2.5 py-2 text-[13px] text-ink-1 outline-none focus:border-[var(--color-accent)]"
                             />
                             <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
+                              <Button
+                                variant="ghost"
+                                size="sm"
                                 onClick={() => setEditingEventId(null)}
-                                className="h-8 rounded-md px-2.5 text-xs font-medium text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
                                 aria-label="Cancel editing"
                               >
                                 Cancel
-                              </button>
-                              <button
-                                type="button"
+                              </Button>
+                              <Button
+                                variant="primary"
+                                size="sm"
                                 onClick={() => void saveEdit(event)}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--color-accent-button)] px-3 text-xs font-semibold text-[var(--color-accent-foreground)] hover:brightness-95"
                                 aria-label="Save changes"
                               >
-                                <Check size={14} />
+                                <Check
+                                  className="h-3.5 w-3.5"
+                                  strokeWidth={ICON_STROKE_WIDTH}
+                                  aria-hidden="true"
+                                />
                                 Save
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-start gap-2.5">
+                          <div className="flex items-start gap-2">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1219,75 +1136,98 @@ export default function StudyCalendarView({
                                   ? "Mark as not completed"
                                   : "Mark as completed"
                               }
-                              className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
-                                event.isCompleted
-                                  ? "border-[var(--color-success)] bg-[var(--color-success)] text-[var(--color-accent-foreground)]"
-                                  : "border-[var(--color-border-strong)] text-transparent hover:border-[var(--color-success)]"
-                              }`}
+                              className="-ml-2 -my-2 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-xs hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] shell:-ml-0.5 shell:-my-0.5 shell:min-h-6 shell:min-w-6"
                             >
-                              {event.isCompleted && <Check size={11} />}
+                              <span
+                                className={`grid h-4 w-4 place-items-center rounded-xs border transition-colors duration-[120ms] ${
+                                  event.isCompleted
+                                    ? "border-[var(--color-success)] bg-success text-accent-fg"
+                                    : "border-strong-line text-transparent hover:border-[var(--color-success)]"
+                                }`}
+                              >
+                                {event.isCompleted && (
+                                  <Check
+                                    className="h-3 w-3"
+                                    strokeWidth={ICON_STROKE_WIDTH}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
                             </button>
                             <span
-                              className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                              className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full"
                               style={{
                                 backgroundColor: EVENT_DOT_COLORS[event.eventType],
                               }}
+                              aria-hidden="true"
                             />
                             <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-[9px] font-semibold text-[var(--color-muted)]">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                                <span className="text-ink-3">
                                   {EVENT_LABELS[event.eventType]}
                                 </span>
                                 {event.eventType === "exam" && (
-                                  <span className="text-[9px] font-semibold text-[var(--color-accent)]">
+                                  <span
+                                    className={`font-mono font-medium tabular-nums ${
+                                      urgent ? "text-streak" : "text-accent"
+                                    }`}
+                                  >
                                     · {examCountdown(event.dueDate, today)}
                                   </span>
                                 )}
                               </div>
                               <h3
-                                className={`mt-1 break-words text-[13px] font-semibold leading-snug text-[var(--color-ink)] ${
+                                className={`mt-0.5 break-words text-[14px] font-medium leading-snug text-ink-1 ${
                                   event.isCompleted ? "line-through" : ""
                                 }`}
                               >
-                                {rowAction ? (
-                                  <button
-                                    type="button"
-                                    onClick={rowAction}
-                                    className="text-left hover:underline focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
-                                    title={
-                                      event.quizId
-                                        ? "Open linked quiz"
-                                        : "Open linked study space"
-                                    }
-                                  >
-                                    {event.title}
-                                  </button>
-                                ) : (
-                                  event.title
-                                )}
+                                {event.title}
                               </h3>
+                              {event.notes && (
+                                <p className="mt-1 line-clamp-2 whitespace-pre-line break-words text-[12.5px] leading-relaxed text-ink-2">
+                                  {event.notes}
+                                </p>
+                              )}
                               {(event.dueTime || event.workspaceTitle || event.quizTitle) && (
-                                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--color-muted)]">
+                                <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-ink-3">
                                   {event.dueTime && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <Clock3 size={11} />
-                                      {formatTime(event.dueTime)}
+                                    <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                                      <Clock
+                                        className="h-3 w-3"
+                                        strokeWidth={ICON_STROKE_WIDTH}
+                                        aria-hidden="true"
+                                      />
+                                      {formatEventTime(event.dueTime)}
                                     </span>
                                   )}
                                   {event.workspaceTitle && (
-                                    <span className="truncate">
-                                      {event.workspaceTitle}
-                                    </span>
+                                    <span className="truncate">{event.workspaceTitle}</span>
                                   )}
                                   {event.quizTitle && (
                                     <span className="inline-flex items-center gap-1 truncate">
-                                      <Link2 size={11} />
-                                      <span className="truncate">
-                                        {event.quizTitle}
-                                      </span>
+                                      <Link2
+                                        className="h-3 w-3"
+                                        strokeWidth={ICON_STROKE_WIDTH}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="truncate">{event.quizTitle}</span>
                                     </span>
                                   )}
                                 </div>
+                              )}
+                              {rowAction && (
+                                <button
+                                  type="button"
+                                  onClick={rowAction.onClick}
+                                  className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-control bg-accent-soft px-2.5 py-1 text-[12px] font-medium text-accent transition-opacity hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+                                >
+                                  {rowAction.label}
+                                  <ArrowRight
+                                    className="h-3 w-3"
+                                    strokeWidth={ICON_STROKE_WIDTH}
+                                    aria-hidden="true"
+                                  />
+                                </button>
                               )}
                             </div>
                             <div
@@ -1298,25 +1238,26 @@ export default function StudyCalendarView({
                                 type="button"
                                 onClick={() => beginEdit(event)}
                                 aria-label="Edit event"
-                                className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                                className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 opacity-100 transition-opacity duration-[120ms] hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0 shell:w-7 shell:min-w-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                               >
-                                <Pencil size={13} />
+                                <Pencil
+                                  className="h-3.5 w-3.5"
+                                  strokeWidth={ICON_STROKE_WIDTH}
+                                  aria-hidden="true"
+                                />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => requestRemoveEvent(event)}
+                                onClick={() => setPendingDeleteEvent(event)}
                                 aria-label="Delete event"
-                                className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] opacity-100 transition-opacity duration-150 hover:bg-[var(--color-hover)] hover:text-[var(--color-accent)] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                                className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 opacity-100 transition-opacity duration-[120ms] hover:bg-[var(--color-danger-soft)] hover:text-danger shell:h-7 shell:min-h-0 shell:w-7 shell:min-w-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                               >
-                                <Trash2 size={13} />
-                              </button>
-                              {rowAction && (
-                                <ChevronRight
-                                  size={14}
-                                  className="ml-0.5 text-[var(--color-muted)] opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                                <Trash2
+                                  className="h-3.5 w-3.5"
+                                  strokeWidth={ICON_STROKE_WIDTH}
                                   aria-hidden="true"
                                 />
-                              )}
+                              </button>
                             </div>
                           </div>
                         )}
@@ -1325,14 +1266,16 @@ export default function StudyCalendarView({
                   })}
                 </div>
               )}
+
+              {/* Quick-add bar with ScreenSpacePopover triggers */}
               <div
-                className="relative mt-3 border-t border-[var(--color-border)] pt-3"
+                className="relative mt-3 border-t border-hairline pt-3"
                 onFocusCapture={() => setIsQuickAddFocused(true)}
                 onBlurCapture={(event) => {
                   const nextFocused = event.relatedTarget as Node | null;
                   if (
-                    nextFocused &&
-                    event.currentTarget.contains(nextFocused)
+                    quickPopover !== null ||
+                    (nextFocused && event.currentTarget.contains(nextFocused))
                   ) {
                     return;
                   }
@@ -1341,7 +1284,7 @@ export default function StudyCalendarView({
               >
                 <form
                   onSubmit={(event) => void saveNewEvent(event)}
-                  className="flex min-w-0 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-1 focus-within:border-[var(--color-accent)]"
+                  className="flex min-w-0 items-center gap-1.5 rounded-control border border-hairline bg-well p-1 focus-within:border-[var(--color-accent)]"
                 >
                   <input
                     value={formTitle}
@@ -1349,255 +1292,406 @@ export default function StudyCalendarView({
                     maxLength={160}
                     placeholder="Add a task, study block, or deadline…"
                     aria-label="Quick-add event title"
-                    className="h-7 min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
+                    className="h-10 min-w-0 flex-1 bg-transparent px-2 text-[13px] text-ink-1 outline-none placeholder:text-ink-3 shell:h-7"
                   />
                   <button
                     type="submit"
                     disabled={isSaving || !formTitle.trim()}
                     aria-label="Add calendar event"
                     title="Add event (Enter)"
-                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] transition-colors duration-150 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="btn-tactile btn-tactile-primary grid h-10 w-10 shrink-0 place-items-center rounded-control disabled:opacity-40 shell:h-7 shell:w-7"
                   >
                     {isSaving ? (
-                      <LoaderCircle size={13} className="animate-spin" />
+                      <LoaderCircle
+                        className="h-3.5 w-3.5 animate-spin"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                     ) : (
-                      <Plus size={14} />
+                      <Plus
+                        className="h-3.5 w-3.5"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
                     )}
                   </button>
                 </form>
+
                 <div
-                  ref={quickAddRef}
-                  className={`flex flex-wrap gap-1.5 transition-all duration-200 ${
+                  className={`flex flex-wrap items-center gap-1.5 transition-all duration-200 ${
                     isQuickAddFocused ||
                     formTitle.trim().length > 0 ||
                     quickPopover !== null
-                      ? "mt-2 max-h-24 opacity-100"
+                      ? "mt-2 max-h-40 opacity-100"
                       : "pointer-events-none max-h-0 overflow-hidden opacity-0"
                   }`}
                 >
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-controls="quick-popover-type"
-                      aria-expanded={quickPopover === "type"}
-                      onClick={() =>
-                        setQuickPopover((current) =>
-                          current === "type" ? null : "type"
-                        )
-                      }
-                      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                    >
-                      Type · {EVENT_LABELS[formType]}
-                      <ChevronDown size={11} />
-                    </button>
-                    {quickPopover === "type" && (
-                      <div
-                        id="quick-popover-type"
-                        role="dialog"
-                        aria-label="Choose event type"
-                        className="absolute left-0 top-full z-30 mt-1.5 w-40 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
-                      >
-                        {CALENDAR_EVENT_TYPES.map((type) => (
-                          <button
-                            key={type}
-                            type="button"
-                            onClick={() => {
-                              setFormType(type);
-                              setQuickPopover(null);
-                            }}
-                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-ink)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                          >
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: EVENT_DOT_COLORS[type] }}
-                            />
-                            {EVENT_LABELS[type]}
-                            {formType === type && (
-                              <Check size={12} className="ml-auto text-[var(--color-success)]" />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    ref={typeTriggerRef}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={quickPopover === "type"}
+                    onClick={() => toggleQuickPopover("type", typeTriggerRef.current)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0"
+                  >
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: EVENT_DOT_COLORS[formType] }}
+                      aria-hidden="true"
+                    />
+                    {EVENT_LABELS[formType]}
+                    <ChevronDown className="h-3 w-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                  </button>
 
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-controls="quick-popover-time"
-                      aria-expanded={quickPopover === "time"}
-                      onClick={() =>
-                        setQuickPopover((current) =>
-                          current === "time" ? null : "time"
-                        )
-                      }
-                      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                    >
-                      <Clock3 size={11} />
-                      {formTime ? formatTime(formTime) : "Time"}
-                    </button>
-                    {quickPopover === "time" && (
-                      <div
-                        id="quick-popover-time"
-                        role="dialog"
-                        aria-label="Choose event time"
-                        className="absolute left-0 top-full z-30 mt-1.5 flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
-                      >
-                        <input
-                          type="time"
-                          value={formTime}
-                          onChange={(event) => setFormTime(event.target.value)}
-                          aria-label="Optional event time"
-                          className="h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 text-[11px] text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                        />
-                        {formTime && (
-                          <button
-                            type="button"
-                            onClick={() => setFormTime("")}
-                            aria-label="Clear event time"
-                            className="rounded px-1 text-[10px] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-                          >
-                            Clear
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setQuickPopover(null)}
-                          aria-label="Done choosing time"
-                          className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-                        >
-                          <Check size={13} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    ref={timeTriggerRef}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={quickPopover === "time"}
+                    onClick={() => toggleQuickPopover("time", timeTriggerRef.current)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0"
+                  >
+                    <Clock className="h-3 w-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    <span className={formTime ? "font-mono tabular-nums" : undefined}>
+                      {formTime ? formatEventTime(formTime) : "Time"}
+                    </span>
+                  </button>
 
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-controls="quick-popover-workspace"
-                      aria-expanded={quickPopover === "workspace"}
-                      onClick={() =>
-                        setQuickPopover((current) =>
-                          current === "workspace" ? null : "workspace"
-                        )
-                      }
-                      className="inline-flex h-7 max-w-[150px] items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                    >
-                      <span className="truncate">
-                        {activeWorkspaces.find(
-                          (workspace) => workspace.id === formWorkspaceId
-                        )?.title ?? "Study space"}
-                      </span>
-                      <ChevronDown size={11} className="shrink-0" />
-                    </button>
-                    {quickPopover === "workspace" && (
-                      <div
-                        id="quick-popover-workspace"
-                        role="dialog"
-                        aria-label="Choose study space"
-                        className="absolute left-0 top-full z-30 mt-1.5 max-h-52 w-56 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleWorkspaceChange("");
-                            setQuickPopover(null);
-                          }}
-                          className="w-full rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-                        >
-                          No study space
-                        </button>
-                        {activeWorkspaces.map((workspace) => (
-                          <button
-                            key={workspace.id}
-                            type="button"
-                            onClick={() => {
-                              handleWorkspaceChange(workspace.id);
-                              setQuickPopover(null);
-                            }}
-                            className="w-full truncate rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
-                          >
-                            {workspace.title}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    ref={workspaceTriggerRef}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={quickPopover === "workspace"}
+                    onClick={() =>
+                      toggleQuickPopover("workspace", workspaceTriggerRef.current)
+                    }
+                    className="inline-flex min-h-11 max-w-[150px] items-center gap-1.5 rounded-control border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0"
+                  >
+                    <span className="truncate">
+                      {activeWorkspaces.find(
+                        (workspace) => workspace.id === formWorkspaceId
+                      )?.title ?? "Study space"}
+                    </span>
+                    <ChevronDown
+                      className="h-3 w-3 shrink-0"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </button>
 
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-controls="quick-popover-quiz"
-                      aria-expanded={quickPopover === "quiz"}
-                      onClick={() =>
-                        setQuickPopover((current) =>
-                          current === "quiz" ? null : "quiz"
-                        )
-                      }
-                      className="inline-flex h-7 max-w-[150px] items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[11px] font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-                    >
-                      <span className="truncate">
-                        {quizOptions.find((option) => option.id === formQuizId)
-                          ?.title ?? "Quiz"}
-                      </span>
-                      <ChevronDown size={11} className="shrink-0" />
-                    </button>
-                    {quickPopover === "quiz" && (
-                      <div
-                        id="quick-popover-quiz"
-                        role="dialog"
-                        aria-label="Choose quiz"
-                        className="absolute right-0 top-full z-30 mt-1.5 max-h-52 w-60 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_10%,transparent)]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            chooseQuiz("");
-                            setQuickPopover(null);
-                          }}
-                          className="w-full rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
-                        >
-                          No quiz
-                        </button>
-                        {quizOptions
-                          .filter(
-                            (option) =>
-                              !formWorkspaceId ||
-                              option.workspaceId === formWorkspaceId
-                          )
-                          .map((option) => (
-                            <button
-                              key={option.id}
-                              type="button"
-                              onClick={() => {
-                                chooseQuiz(option.id);
-                                setQuickPopover(null);
-                              }}
-                              className="w-full truncate rounded-md px-2 py-1.5 text-left text-[11px] text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
-                            >
-                              {option.workspaceTitle} · {option.title}
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    ref={quizTriggerRef}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={quickPopover === "quiz"}
+                    onClick={() => toggleQuickPopover("quiz", quizTriggerRef.current)}
+                    className="inline-flex min-h-11 max-w-[150px] items-center gap-1.5 rounded-control border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0"
+                  >
+                    <span className="truncate">
+                      {quizOptions.find((option) => option.id === formQuizId)?.title ??
+                        "Quiz"}
+                    </span>
+                    <ChevronDown
+                      className="h-3 w-3 shrink-0"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => startAdd(selectedDate, formWorkspaceId, true)}
+                    className="ml-auto inline-flex min-h-11 items-center rounded-control px-2 text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0"
+                  >
+                    More…
+                  </button>
                 </div>
+
                 {formError && (
-                  <p role="alert" className="mt-2 text-[10px] text-[var(--color-accent)]">
+                  <p role="alert" className="mt-2 text-[12px] text-danger">
                     {formError}
                   </p>
                 )}
               </div>
             </section>
-
           </aside>
+
+          {/* Upcoming Exams (14-day horizon) — below Agenda on mobile (<lg), below Month Grid on desktop (lg+) */}
+          {upcomingExams.length > 0 && (
+            <section className="order-3 rounded-card border border-hairline bg-raised p-4 shadow-card lg:col-start-1 lg:row-start-2">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[13px] font-medium text-ink-1">
+                    Upcoming exams
+                  </h2>
+                  <p className="text-[12px] text-ink-3">Next {UPCOMING_EXAM_HORIZON_DAYS} days</p>
+                </div>
+                <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                  {upcomingExams.length}
+                </span>
+              </div>
+              <div className="divide-y divide-hairline border-t border-hairline">
+                {upcomingExams.map((exam) => {
+                  const urgent = isUrgentExam(exam.dueDate, today);
+                  const workspace = exam.workspaceId
+                    ? activeWorkspaces.find((item) => item.id === exam.workspaceId) ?? null
+                    : null;
+                  const daysRemaining = differenceInIsoDays(today, exam.dueDate);
+                  const conceptsPerDay =
+                    workspace && daysRemaining > 0
+                      ? Math.ceil(workspace.unmasteredCount / daysRemaining)
+                      : 0;
+                  const hasMastery =
+                    workspace &&
+                    typeof workspace.nodeCount === "number" &&
+                    workspace.nodeCount > 0;
+                  const masteryPct =
+                    hasMastery && workspace.nodeCount
+                      ? Math.round(
+                          ((workspace.masteredCount ?? 0) / workspace.nodeCount) * 100
+                        )
+                      : 0;
+                  const isPlanDisabled =
+                    !workspace ||
+                    daysRemaining <= 0 ||
+                    conceptsPerDay <= 0 ||
+                    pacingExamId === exam.id;
+
+                  return (
+                    <div
+                      key={exam.id}
+                      className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => selectDate(parseLocalIsoDate(exam.dueDate))}
+                        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-control text-left transition-colors hover:bg-[var(--color-hover)]/60"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span
+                            className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                              urgent ? "bg-streak" : "bg-accent"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span className="block truncate text-[14px] font-medium text-ink-1">
+                              {exam.title}
+                            </span>
+                            <span className="mt-0.5 block text-[12px] text-ink-3">
+                              {exam.workspaceTitle ?? "General"} ·{" "}
+                              {parseLocalIsoDate(exam.dueDate).toLocaleDateString(
+                                undefined,
+                                { month: "short", day: "numeric" }
+                              )}
+                              {conceptsPerDay > 0 && ` · ${conceptsPerDay}/day pace`}
+                            </span>
+                          </div>
+                        </div>
+                        {hasMastery && workspace.nodeCount && (
+                          <div className="flex items-center gap-2 pl-3.5">
+                            <div className="w-24 max-w-full">
+                              <ProgressBar
+                                value={workspace.masteredCount ?? 0}
+                                max={workspace.nodeCount}
+                                size="sm"
+                                tone={masteryPct >= 80 ? "success" : "accent"}
+                                ariaLabel={`${workspace.title} mastery`}
+                              />
+                            </div>
+                            <span className="font-mono text-[11px] tabular-nums text-ink-3">
+                              {masteryPct}% ready
+                            </span>
+                          </div>
+                        )}
+                      </button>
+                      <div className="flex shrink-0 items-center gap-3 pl-3.5 sm:pl-0">
+                        <span
+                          className={`font-mono text-[12px] font-medium tabular-nums ${
+                            urgent ? "text-streak" : "text-accent"
+                          }`}
+                        >
+                          {examCountdown(exam.dueDate, today)}
+                        </span>
+                        {workspace && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={isPlanDisabled}
+                            onClick={() => void createExamPacingPlan(exam, workspace)}
+                            title={
+                              daysRemaining <= 0
+                                ? "No days remain before this exam"
+                                : conceptsPerDay <= 0
+                                  ? "No concepts left to plan"
+                                  : `${conceptsPerDay} concepts per day`
+                            }
+                          >
+                            {pacingExamId === exam.id
+                              ? "Creating…"
+                              : "Create study plan"}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       </div>
+
+      {/* Collision-aware quick-add popovers */}
+      <ScreenSpacePopover
+        open={quickPopover === "type"}
+        anchorRect={quickPopoverAnchor}
+        onClose={closeQuickPopover}
+        zIndex={POPOVER_Z_INDEX}
+        width={Math.min(180, popoverWidth)}
+        role="dialog"
+        excludeRefs={[typeTriggerRef]}
+        className="max-w-[calc(100vw-1rem)] rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
+      >
+        {CALENDAR_EVENT_TYPES.map((type) => (
+          <button
+            key={type}
+            type="button"
+            onClick={() => {
+              setFormType(type);
+              closeQuickPopover();
+            }}
+            className="flex min-h-10 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[12px] text-ink-1 transition-colors hover:bg-[var(--color-hover)] shell:min-h-0"
+          >
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: EVENT_DOT_COLORS[type] }}
+            />
+            {EVENT_LABELS[type]}
+            {formType === type && (
+              <Check
+                className="ml-auto h-3.5 w-3.5 text-accent"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        ))}
+      </ScreenSpacePopover>
+
+      <ScreenSpacePopover
+        open={quickPopover === "time"}
+        anchorRect={quickPopoverAnchor}
+        onClose={closeQuickPopover}
+        zIndex={POPOVER_Z_INDEX}
+        width={Math.min(240, popoverWidth)}
+        role="dialog"
+        excludeRefs={[timeTriggerRef]}
+        className="max-w-[calc(100vw-1rem)] rounded-card border border-hairline bg-overlay p-2 shadow-overlay"
+      >
+        <div className="flex items-center gap-2">
+          <input
+            type="time"
+            value={formTime}
+            onChange={(event) => setFormTime(event.target.value)}
+            aria-label="Optional event time"
+            className="min-h-10 min-w-0 flex-1 rounded-control border border-hairline bg-well px-2 font-mono text-[12px] text-ink-1 outline-none focus:border-[var(--color-accent)] shell:h-8 shell:min-h-0"
+          />
+          {formTime && (
+            <button
+              type="button"
+              onClick={() => setFormTime("")}
+              aria-label="Clear event time"
+              className="min-h-10 rounded-control px-2 text-[12px] text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0 shell:px-1.5"
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={closeQuickPopover}
+            aria-label="Done choosing time"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-control text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:w-7"
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+          </button>
+        </div>
+      </ScreenSpacePopover>
+
+      <ScreenSpacePopover
+        open={quickPopover === "workspace"}
+        anchorRect={quickPopoverAnchor}
+        onClose={closeQuickPopover}
+        zIndex={POPOVER_Z_INDEX}
+        width={popoverWidth}
+        role="dialog"
+        excludeRefs={[workspaceTriggerRef]}
+        className="max-w-[calc(100vw-1rem)] rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            handleWorkspaceChange("");
+            closeQuickPopover();
+          }}
+          className="min-h-10 w-full rounded-control px-2.5 py-1.5 text-left text-[12px] text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0"
+        >
+          No study space
+        </button>
+        {activeWorkspaces.map((workspace) => (
+          <button
+            key={workspace.id}
+            type="button"
+            onClick={() => {
+              handleWorkspaceChange(workspace.id);
+              closeQuickPopover();
+            }}
+            className="min-h-10 w-full truncate rounded-control px-2.5 py-1.5 text-left text-[12px] text-ink-1 hover:bg-[var(--color-hover)] shell:min-h-0"
+          >
+            {workspace.title}
+          </button>
+        ))}
+      </ScreenSpacePopover>
+
+      <ScreenSpacePopover
+        open={quickPopover === "quiz"}
+        anchorRect={quickPopoverAnchor}
+        onClose={closeQuickPopover}
+        zIndex={POPOVER_Z_INDEX}
+        width={popoverWidth}
+        role="dialog"
+        excludeRefs={[quizTriggerRef]}
+        className="max-w-[calc(100vw-1rem)] rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            chooseQuiz("");
+            closeQuickPopover();
+          }}
+          className="min-h-10 w-full rounded-control px-2.5 py-1.5 text-left text-[12px] text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0"
+        >
+          No quiz
+        </button>
+        {quizOptions
+          .filter(
+            (option) =>
+              !formWorkspaceId || option.workspaceId === formWorkspaceId
+          )
+          .map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => {
+                chooseQuiz(option.id);
+                closeQuickPopover();
+              }}
+              className="min-h-10 w-full truncate rounded-control px-2.5 py-1.5 text-left text-[12px] text-ink-1 hover:bg-[var(--color-hover)] shell:min-h-0"
+            >
+              {option.workspaceTitle} · {option.title}
+            </button>
+          ))}
+      </ScreenSpacePopover>
 
       {pendingDeleteEvent && (
         <ConfirmDeleteModal
@@ -1617,205 +1711,209 @@ export default function StudyCalendarView({
           if (!isSaving) {
             setIsAdding(false);
             setFormError("");
-            setQuickPopover(null);
+            closeQuickPopover();
           }
         }}
         titleId="new-event-title"
         preventClose={isSaving}
-        backdropClassName="bg-[color-mix(in_srgb,var(--color-ink)_35%,transparent)] backdrop-blur-[2px]"
-        panelClassName="w-full max-w-[460px] rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 shadow-[0_12px_36px_color-mix(in_srgb,var(--color-ink)_12%,transparent)]"
+        backdropClassName="bg-[var(--color-scrim)] backdrop-blur-[2px]"
+        panelClassName="max-h-[90dvh] w-full max-w-[460px] overflow-y-auto rounded-t-sheet border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay shell:rounded-modal"
       >
         <form onSubmit={(event) => void saveNewEvent(event)}>
-            <div className="mb-5 flex items-start justify-between">
-              <div>
-                <h2 id="new-event-title" className="mt-1 font-serif text-xl font-semibold text-[var(--color-ink)]">
-                  New event
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isSaving) {
-                    setIsAdding(false);
-                    setFormError("");
-                    setQuickPopover(null);
-                  }
-                }}
-                disabled={isSaving}
-                aria-label="Close"
-                className="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
-              >
-                <X size={17} />
-              </button>
-            </div>
+          <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3">
+            <h2
+              id="new-event-title"
+              className="font-serif text-[22px] font-medium tracking-[-0.02em] text-ink-1"
+            >
+              New event
+            </h2>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                if (!isSaving) {
+                  setIsAdding(false);
+                  setFormError("");
+                  closeQuickPopover();
+                }
+              }}
+              disabled={isSaving}
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            </Button>
+          </div>
 
-            <label className="mb-3 block">
-              <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                Title
-              </span>
-              <input
-                autoFocus
-                value={formTitle}
-                onChange={(event) => setFormTitle(event.target.value)}
-                placeholder="e.g. Review cellular respiration"
-                maxLength={180}
-                className="h-10 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 text-sm text-[var(--color-ink)] outline-none transition-colors duration-150 placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
-              />
-            </label>
+          <label className="mb-3 block">
+            <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
+              Title
+            </span>
+            <input
+              autoFocus
+              value={formTitle}
+              onChange={(event) => setFormTitle(event.target.value)}
+              placeholder="e.g. Review cellular respiration"
+              maxLength={180}
+              className={DIALOG_INPUT_CLASS}
+            />
+          </label>
 
-            <label className="mb-3 block">
-              <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                Notes <span className="font-normal text-[var(--color-muted)]">optional</span>
-              </span>
-              <textarea
-                value={formNotes}
-                onChange={(event) => setFormNotes(event.target.value)}
-                rows={2}
-                maxLength={1000}
-                placeholder="Add context or a reminder"
-                className="w-full resize-y rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-sm text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
-              />
-            </label>
+          <label className="mb-3 block">
+            <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
+              Notes <span className="font-normal text-ink-3">(optional)</span>
+            </span>
+            <textarea
+              value={formNotes}
+              onChange={(event) => setFormNotes(event.target.value)}
+              rows={2}
+              maxLength={1000}
+              placeholder="Add context or a reminder"
+              className="w-full resize-y rounded-control border border-hairline bg-well px-3 py-2 text-[14px] text-ink-1 outline-none placeholder:text-ink-3 focus:border-[var(--color-accent)]"
+            />
+          </label>
 
-            <div className="mb-3 grid grid-cols-2 gap-3">
-              <label>
-                <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                  Type
-                </span>
-                <span className="relative block">
-                  <select
-                    value={formType}
-                    onChange={(event) =>
-                      setFormType(event.target.value as CalendarEventType)
-                    }
-                    className="h-10 w-full appearance-none rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] pl-3 pr-8 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                  >
-                    {CALENDAR_EVENT_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {EVENT_LABELS[type]}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={14}
-                    className="pointer-events-none absolute right-3 top-3 text-[var(--color-muted)]"
-                  />
-                </span>
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                  Date
-                </span>
-                <input
-                  type="date"
-                  value={dateInputValue(formDate)}
-                  onChange={(event) => setFormDate(event.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                />
-              </label>
-            </div>
-
-            <div className="mb-3 grid grid-cols-2 gap-3">
-              <label>
-                <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                  Time <span className="font-normal text-[var(--color-muted)]">optional</span>
-                </span>
-                <input
-                  type="time"
-                  value={formTime}
-                  onChange={(event) => setFormTime(event.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-semibold text-[var(--color-ink)]">
-                  Study space
-                </span>
-                <span className="relative block">
-                  <select
-                    value={formWorkspaceId}
-                    onChange={(event) => handleWorkspaceChange(event.target.value)}
-                    className="h-10 w-full appearance-none rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] pl-3 pr-8 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                  >
-                    <option value="">No study space</option>
-                    {activeWorkspaces.map((workspace) => (
-                      <option key={workspace.id} value={workspace.id}>
-                        {workspace.title}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={14}
-                    className="pointer-events-none absolute right-3 top-3 text-[var(--color-muted)]"
-                  />
-                </span>
-              </label>
-            </div>
-
-            <label className="mb-4 block">
-              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ink)]">
-                <Link2 size={13} />
-                Link a quiz <span className="font-normal text-[var(--color-muted)]">optional</span>
+          <div className="mb-3 grid grid-cols-2 gap-3">
+            <label>
+              <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
+                Type
               </span>
               <span className="relative block">
                 <select
-                  value={formQuizId}
-                  onChange={(event) => chooseQuiz(event.target.value)}
-                  className="h-10 w-full appearance-none rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] pl-3 pr-8 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                  value={formType}
+                  onChange={(event) =>
+                    setFormType(event.target.value as CalendarEventType)
+                  }
+                  className={DIALOG_SELECT_CLASS}
                 >
-                  <option value="">No quiz linked</option>
-                  {quizOptions
-                    .filter(
-                      (option) =>
-                        !formWorkspaceId || option.workspaceId === formWorkspaceId
-                    )
-                    .map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.workspaceTitle} · {option.title}
-                      </option>
-                    ))}
+                  {CALENDAR_EVENT_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {EVENT_LABELS[type]}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown
-                  size={14}
-                  className="pointer-events-none absolute right-3 top-3 text-[var(--color-muted)]"
+                  className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
                 />
               </span>
             </label>
+            <label>
+              <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
+                Date
+              </span>
+              <input
+                type="date"
+                value={dateInputValue(formDate)}
+                onChange={(event) => setFormDate(event.target.value)}
+                className={`${DIALOG_INPUT_CLASS} font-mono text-[13px]`}
+              />
+            </label>
+          </div>
 
-            {formError && (
-              <p role="alert" className="mb-3 text-xs font-medium text-[var(--color-accent)]">
-                {formError}
-              </p>
-            )}
-            <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => {
-                  setIsAdding(false);
-                  setFormError("");
-                  setQuickPopover(null);
-                }}
-                className="h-9 rounded-lg px-3 text-sm font-medium text-[var(--color-muted)] transition-colors duration-150 hover:bg-[var(--color-hover)]"
+          <div className="mb-3 grid grid-cols-2 gap-3">
+            <label>
+              <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
+                Time <span className="font-normal text-ink-3">(optional)</span>
+              </span>
+              <input
+                type="time"
+                value={formTime}
+                onChange={(event) => setFormTime(event.target.value)}
+                className={`${DIALOG_INPUT_CLASS} font-mono text-[13px]`}
+              />
+            </label>
+            <label>
+              <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
+                Study space
+              </span>
+              <span className="relative block">
+                <select
+                  value={formWorkspaceId}
+                  onChange={(event) => handleWorkspaceChange(event.target.value)}
+                  className={DIALOG_SELECT_CLASS}
+                >
+                  <option value="">No study space</option>
+                  {activeWorkspaces.map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>
+                      {workspace.title}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+              </span>
+            </label>
+          </div>
+
+          <label className="mb-4 block">
+            <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-ink-1">
+              <Link2
+                className="h-3.5 w-3.5 text-ink-3"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              Link a quiz <span className="font-normal text-ink-3">(optional)</span>
+            </span>
+            <span className="relative block">
+              <select
+                value={formQuizId}
+                onChange={(event) => chooseQuiz(event.target.value)}
+                className={DIALOG_SELECT_CLASS}
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-4 text-sm font-semibold text-[var(--color-accent-foreground)] transition-colors duration-150 hover:brightness-95 disabled:opacity-60"
-              >
-                {isSaving && <LoaderCircle size={14} className="animate-spin" />}
-                Save event
-              </button>
-            </div>
-          </form>
+                <option value="">No quiz linked</option>
+                {quizOptions
+                  .filter(
+                    (option) =>
+                      !formWorkspaceId || option.workspaceId === formWorkspaceId
+                  )
+                  .map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.workspaceTitle} · {option.title}
+                    </option>
+                  ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+            </span>
+          </label>
+
+          {formError && (
+            <p role="alert" className="mb-3 text-[12px] font-medium text-danger">
+              {formError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2 border-t border-hairline pt-3.5">
+            <Button
+              variant="ghost"
+              disabled={isSaving}
+              onClick={() => {
+                setIsAdding(false);
+                setFormError("");
+                closeQuickPopover();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={isSaving}>
+              {isSaving && (
+                <LoaderCircle
+                  className="h-3.5 w-3.5 animate-spin"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+              )}
+              Save event
+            </Button>
+          </div>
+        </form>
       </Dialog>
     </main>
   );
 }
-
-
-
-
-

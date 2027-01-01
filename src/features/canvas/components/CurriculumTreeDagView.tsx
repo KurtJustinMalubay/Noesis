@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useState,
   type Dispatch,
@@ -15,6 +16,8 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ModalShell } from "../../../shared/ui/ModalShell";
 import type {
   CanvasLayoutMode,
   CurriculumTree,
@@ -51,6 +54,8 @@ import { DagCanvas } from "./DagCanvas";
 import { StudyPathView } from "./StudyPathView";
 import { PathMapToggle, type StudyViewMode } from "./PathMapToggle";
 import { FloatingProgressHeader } from "../../../shared/layout/FloatingProgressHeader";
+
+import { PATH_TOP_FADE_MASK, useScrolledPast } from "../../../hooks/useScrolledPast";
 import { GenerationStatus } from "../../../shared/ui/GenerationStatus";
 import { summarizeCurriculumProgress } from "../../../utils/curriculumProgress";
 import { getCurriculumSectionLabels } from "../../../utils/curriculumSections";
@@ -182,6 +187,9 @@ export function CurriculumTreeDagView({
   const [sourceDocument, setSourceDocument] =
     useState<CurriculumSourceDocument | null>(null);
   const [workspaceToLink, setWorkspaceToLink] = useState("");
+  const [pathActionNodeId, setPathActionNodeId] = useState<string | null>(null);
+  const pathActionTitleId = useId();
+  const pathActionDescId = useId();
   const [restoringWorkspaceId, setRestoringWorkspaceId] = useState<string | null>(
     null
   );
@@ -190,8 +198,12 @@ export function CurriculumTreeDagView({
 
   const selectedTree =
     trees.find((tree) => tree.id === selectedTreeId) ?? null;
-  const selectedNode =
-    nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const {
+    isScrolledPast: isLearnPathScrolled,
+    onScroll: handleLearnPathScroll,
+  } = useScrolledPast(8, selectedTree?.id ?? null);
+  const pathActionNode =
+    nodes.find((node) => node.id === pathActionNodeId) ?? null;
   const linkedWorkspaceIds = useMemo(
     () => new Set(nodes.flatMap((node) => node.workspace_id ?? [])),
     [nodes]
@@ -326,6 +338,7 @@ export function CurriculumTreeDagView({
     if (!isActive) return;
     let active = true;
     setSelectedNodeId(null);
+    setPathActionNodeId(null);
     setUndoStack([]);
     setRedoStack([]);
     if (!selectedTreeId) {
@@ -578,24 +591,235 @@ export function CurriculumTreeDagView({
     );
   };
 
-  const linkSelectedWorkspace = async (event: React.FormEvent) => {
+  const linkWorkspaceToNode = async (
+    event: React.FormEvent,
+    targetNode: CurriculumTreeNode | null,
+    onLinked?: () => void
+  ) => {
     event.preventDefault();
-    if (
-      !selectedTree ||
-      !selectedNode ||
-      !workspaceToLink ||
-      isSaving
-    ) {
+    if (!selectedTree || !targetNode || !workspaceToLink || isSaving) {
       return;
     }
     await mutateGraph(() =>
       linkCurriculumTreeWorkspace(
         selectedTree.id,
-        selectedNode.id,
+        targetNode.id,
         workspaceToLink
       )
     );
     setWorkspaceToLink("");
+    onLinked?.();
+  };
+
+  const renderSubjectWorkspaceActions = (
+    curriculumNode: CurriculumTreeNode | undefined,
+    title: string,
+    options?: {
+      hideHeader?: boolean;
+      fullWidth?: boolean;
+      onActionComplete?: () => void;
+    }
+  ) => {
+    const activeWorkspace = curriculumNode?.workspace_id
+      ? workspaces.find((item) => item.id === curriculumNode.workspace_id)
+      : undefined;
+    const archivedWorkspace = !activeWorkspace
+      ? findArchivedWorkspaceMatch(curriculumNode, archivedWorkspaces)
+      : undefined;
+
+    return (
+      <div
+        className={`flex flex-col gap-2.5 ${
+          options?.fullWidth ? "w-full" : "w-[264px] max-w-[calc(100vw-2.5rem)] p-1"
+        }`}
+      >
+        {!options?.hideHeader && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate text-[13px] font-medium text-ink-1">
+              {title}
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-ink-3">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  activeWorkspace
+                    ? "bg-success"
+                    : archivedWorkspace
+                      ? "bg-warning"
+                      : "bg-ink-4"
+                }`}
+                aria-hidden="true"
+              />
+              <span
+                className={
+                  activeWorkspace
+                    ? "text-success"
+                    : archivedWorkspace
+                      ? "text-warning"
+                      : "text-ink-3"
+                }
+              >
+                {activeWorkspace
+                  ? "Linked"
+                  : archivedWorkspace
+                    ? "Archived"
+                    : "Unlinked"}
+              </span>
+            </span>
+          </div>
+        )}
+
+        {activeWorkspace ? (
+          <button
+            type="button"
+            onClick={() => {
+              options?.onActionComplete?.();
+              void onSelectWorkspace(activeWorkspace.id).catch(
+                (cause: unknown) =>
+                  onToast(
+                    cause instanceof Error ? cause.message : String(cause)
+                  )
+              );
+            }}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-control bg-accent-btn px-3 text-[12px] font-medium text-accent-fg transition-opacity hover:brightness-105 shell:min-h-8"
+          >
+            Open study space
+            <ArrowUpRight
+              className="h-3.5 w-3.5"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
+          </button>
+        ) : archivedWorkspace ? (
+          <div className="flex flex-col gap-2">
+            <div className="rounded-control border border-hairline bg-well px-2.5 py-2">
+              <p className="text-[11px] text-ink-3">
+                Archived study space found
+              </p>
+              <p className="mt-0.5 truncate text-[13px] font-medium text-ink-1">
+                {archivedWorkspace.title}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={restoringWorkspaceId === archivedWorkspace.id}
+                onClick={() => {
+                  setRestoringWorkspaceId(archivedWorkspace.id);
+                  void (async () => {
+                    await onRestoreWorkspace(archivedWorkspace.id);
+                    if (
+                      selectedTree &&
+                      curriculumNode &&
+                      !curriculumNode.workspace_id
+                    ) {
+                      await mutateGraph(() =>
+                        linkCurriculumTreeWorkspace(
+                          selectedTree.id,
+                          curriculumNode.id,
+                          archivedWorkspace.id
+                        )
+                      );
+                    }
+                    options?.onActionComplete?.();
+                    onToast(`Restored "${archivedWorkspace.title}".`);
+                  })()
+                    .catch((cause: unknown) =>
+                      onToast(
+                        cause instanceof Error ? cause.message : String(cause)
+                      )
+                    )
+                    .finally(() => {
+                      setRestoringWorkspaceId((current) =>
+                        current === archivedWorkspace.id ? null : current
+                      );
+                    });
+                }}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-control bg-accent-btn px-2.5 text-[12px] font-medium text-accent-fg transition-opacity hover:brightness-105 disabled:opacity-50 shell:min-h-8"
+              >
+                <RotateCcw
+                  className="h-3 w-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+                {restoringWorkspaceId === archivedWorkspace.id
+                  ? "Restoring…"
+                  : "Restore"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (curriculumNode) {
+                    options?.onActionComplete?.();
+                    onCreateWorkspaceForNode(curriculumNode);
+                  }
+                }}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-control border border-hairline bg-well px-2.5 text-[12px] font-medium text-ink-1 transition-colors hover:bg-[var(--color-hover)] shell:min-h-8"
+              >
+                <Plus
+                  className="h-3 w-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+                Create new
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (curriculumNode) {
+                  options?.onActionComplete?.();
+                  onCreateWorkspaceForNode(curriculumNode);
+                }
+              }}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-control bg-accent-btn px-3 text-[12px] font-medium text-accent-fg transition-opacity hover:brightness-105 shell:min-h-8"
+            >
+              <Plus
+                className="h-3.5 w-3.5"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              Create study space
+            </button>
+            {linkableWorkspaces.length > 0 && (
+              <form
+                onSubmit={(event) =>
+                  void linkWorkspaceToNode(
+                    event,
+                    curriculumNode ?? null,
+                    options?.onActionComplete
+                  )
+                }
+                className="flex items-center gap-1.5"
+              >
+                <select
+                  value={workspaceToLink}
+                  onChange={(event) => setWorkspaceToLink(event.target.value)}
+                  aria-label="Study space to link to this subject"
+                  className="min-h-11 min-w-0 flex-1 rounded-control border border-hairline bg-well px-2 text-xs text-ink-1 outline-none focus:border-strong-line shell:min-h-8 shell:text-[12px]"
+                >
+                  <option value="">Link existing study space…</option>
+                  {linkableWorkspaces.map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>
+                      {workspace.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={isSaving || !workspaceToLink}
+                  className="min-h-11 shrink-0 rounded-control border border-hairline bg-raised px-3 text-xs font-medium text-ink-1 transition-colors hover:bg-[var(--color-hover)] disabled:opacity-40 shell:min-h-8 shell:px-2.5 shell:text-[12px]"
+                >
+                  Link
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const restoreSnapshot = async (
@@ -670,7 +894,11 @@ export function CurriculumTreeDagView({
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-[var(--color-muted)]">
-        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+        <LoaderCircle
+          className="mr-2 h-4 w-4 animate-spin"
+          strokeWidth={ICON_STROKE_WIDTH}
+          aria-hidden="true"
+        />
         Loading curriculum maps…
       </div>
     );
@@ -682,7 +910,7 @@ export function CurriculumTreeDagView({
           {error && (
             <p
               role="alert"
-              className="mx-5 mt-4 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+              className="mx-5 mt-4 rounded-control border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger)]"
             >
               {error}
             </p>
@@ -691,15 +919,21 @@ export function CurriculumTreeDagView({
           {isCreatingTree ? (
             <form
               onSubmit={(event) => void createTree(event)}
-              className="m-auto w-full max-w-xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 shadow-sm"
+              className="m-auto w-full max-w-xl rounded-card border border-hairline bg-raised p-6 shadow-card"
             >
               <div className="flex items-start gap-3">
-                <span className="rounded-xl bg-[var(--color-accent-soft)] p-2 text-[var(--color-accent)]">
-                  <Sparkles className="h-4 w-4" />
+                <span className="rounded-control border border-hairline bg-well p-2 text-ink-2">
+                  <Sparkles
+                    className="h-4 w-4"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
                 </span>
                 <div>
-                  <h3 className="text-sm font-bold">Generate a curriculum map</h3>
-                  <p className="mt-1 text-[11px] leading-5 text-[var(--color-muted)]">
+                  <h3 className="font-serif text-[22px] font-medium leading-tight tracking-[-0.02em] text-ink-1">
+                    Generate a curriculum map
+                  </h3>
+                  <p className="mt-1 text-[13px] leading-relaxed text-ink-2">
                     Describe what you want to learn, or add a syllabus. AI suggests subjects and prerequisite connections when supported.
                   </p>
                 </div>
@@ -709,20 +943,38 @@ export function CurriculumTreeDagView({
                 onChange={(event) => setTreePrompt(event.target.value)}
                 rows={3}
                 placeholder="e.g. Computer Science, third year, first semester"
-                className="mt-4 w-full resize-y rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] p-3 text-sm text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
+                className="mt-4 w-full resize-y rounded-control border border-hairline bg-well p-3 text-sm text-ink-1 outline-none placeholder:text-ink-4 focus:border-accent"
               />
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                {["CS Year 2", "Organic Chemistry", "Maritime Law"].map(
+                  (example) => (
+                    <button
+                      key={example}
+                      type="button"
+                      onClick={() => setTreePrompt(example)}
+                      className="inline-flex min-h-11 items-center rounded-control border border-hairline bg-raised px-3 py-1.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-accent hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-8"
+                    >
+                      {example}
+                    </button>
+                  )
+                )}
+              </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={isGenerating}
                   onClick={() => void handlePickSource()}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold hover:bg-[var(--color-hover)]"
+                  className="inline-flex items-center gap-2 rounded-control border border-hairline bg-raised px-3 py-2 text-[12px] font-medium text-ink-1 transition-colors hover:bg-[var(--color-hover)] disabled:opacity-50"
                 >
-                  <FileUp className="h-3.5 w-3.5" />
+                  <FileUp
+                    className="h-3.5 w-3.5 text-ink-2"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
                   Add syllabus
                 </button>
                 {sourceDocument && (
-                  <span className="max-w-[240px] truncate text-[11px] text-[var(--color-muted)]">
+                  <span className="max-w-[240px] truncate text-[12px] text-ink-3">
                     {sourceDocument.name}
                   </span>
                 )}
@@ -738,19 +990,27 @@ export function CurriculumTreeDagView({
                   type="button"
                   disabled={isGenerating}
                   onClick={() => onSetCreatingTree(false)}
-                  className="rounded-lg px-3 py-2 text-xs font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:opacity-50"
+                  className="rounded-control px-3 py-2 text-[13px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isGenerating || (!treePrompt.trim() && !sourceDocument)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-control bg-accent-btn px-3.5 py-2 text-[13px] font-medium text-accent-fg transition hover:brightness-105 disabled:opacity-50"
                 >
                   {isGenerating ? (
-                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                    <LoaderCircle
+                      className="h-3.5 w-3.5 animate-spin"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles
+                      className="h-3.5 w-3.5"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
                   )}
                   {isGenerating ? "Generating…" : "Generate map"}
                 </button>
@@ -758,53 +1018,80 @@ export function CurriculumTreeDagView({
             </form>
           ) : !selectedTree ? (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <GitBranch className="h-9 w-9 text-[var(--color-muted)]" />
-              <h3 className="mt-3 text-base font-semibold">No curriculum maps yet</h3>
-              <p className="mt-1 max-w-md text-xs leading-5 text-[var(--color-muted)]">
+              <GitBranch
+                className="h-8 w-8 text-ink-4"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              <h3 className="mt-3 font-serif text-[22px] font-medium leading-tight tracking-[-0.02em] text-ink-1">
+                No curriculum maps yet
+              </h3>
+              <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-ink-2">
                 Create a curriculum for a semester, year, or program. Add subjects, connect what comes first, and link each subject to a study space.
               </p>
               <button
                 type="button"
                 onClick={() => onSetCreatingTree(true)}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2.5 text-xs font-semibold text-[var(--color-accent-foreground)]"
+                className="mt-5 inline-flex items-center gap-2 rounded-control bg-accent-btn px-3.5 py-2 text-[13px] font-medium text-accent-fg transition hover:brightness-105"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles
+                  className="h-3.5 w-3.5"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
                 Generate a map
               </button>
             </div>
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-canvas)] px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-clip">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate font-serif text-[16px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
                     {selectedTree.title}
-                  </span>
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-muted)]">
-                    {mapProgress.masteredCount}/{mapProgress.nodeCount}
                   </span>
                 </div>
                 <PathMapToggle mode={learnViewMode} onChange={handleLearnViewModeChange} />
               </div>
-              <div className="hidden shell:block">
-                <FloatingProgressHeader
-                  title={selectedTree.title}
-                  masteredCount={mapProgress.masteredCount}
-                  totalCount={mapProgress.nodeCount}
-                  label="Curriculum"
-                />
-                <div className="absolute right-4 top-4 z-20">
-                  <PathMapToggle mode={learnViewMode} onChange={handleLearnViewModeChange} />
+              {learnViewMode === "path" ? (
+                <div className="hidden shrink-0 items-center justify-between gap-4 border-b border-hairline bg-canvas px-6 py-3 shell:flex">
+                  <div className="flex min-w-0 items-center gap-4">
+                    <h1 className="truncate font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
+                      {selectedTree.title}
+                    </h1>
+                  </div>
+                  <PathMapToggle
+                    mode={learnViewMode}
+                    onChange={handleLearnViewModeChange}
+                  />
                 </div>
-              </div>
+              ) : (
+                <div className="hidden shell:block">
+                  <FloatingProgressHeader
+                    title={selectedTree.title}
+                    masteredCount={mapProgress.masteredCount}
+                    totalCount={mapProgress.nodeCount}
+                    label="Curriculum"
+                  />
+                  <div className="absolute right-4 top-4 z-20">
+                    <PathMapToggle
+                      mode={learnViewMode}
+                      onChange={handleLearnViewModeChange}
+                    />
+                  </div>
+                </div>
+              )}
               {learnViewMode === "path" ? (
                 <div
-                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-24 pt-4 shell:pt-16 sm:px-4 lg:pb-8"
-                  style={{
-                    maskImage:
-                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
-                    WebkitMaskImage:
-                      "linear-gradient(to bottom, transparent 0px, rgba(0, 0, 0, 0.25) 24px, rgba(0, 0, 0, 0.8) 48px, black 64px)",
-                  }}
+                  onScroll={handleLearnPathScroll}
+                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-10 pt-4 sm:px-4 shell:px-6 shell:pb-10 shell:pt-5 lg:pb-8"
+                  style={
+                    isLearnPathScrolled
+                      ? {
+                          maskImage: PATH_TOP_FADE_MASK,
+                          WebkitMaskImage: PATH_TOP_FADE_MASK,
+                        }
+                      : undefined
+                  }
                 >
                   <StudyPathView
                     nodes={graphNodes}
@@ -813,6 +1100,7 @@ export function CurriculumTreeDagView({
                     selectedNodeId={selectedNodeId}
                     entityLabel="subjects"
                     ctaLabel="Open"
+                    hideEstimates
                     onSelectNode={(id) => setSelectedNodeId(id)}
                     onStartNode={(id) => {
                       const curriculumNode = nodes.find((item) => item.id === id);
@@ -832,6 +1120,12 @@ export function CurriculumTreeDagView({
                       );
                       if (archivedWs) {
                         void onRestoreWorkspace(archivedWs.id);
+                        return;
+                      }
+                      if (linkableWorkspaces.length > 0) {
+                        setSelectedNodeId(id);
+                        setWorkspaceToLink("");
+                        setPathActionNodeId(id);
                         return;
                       }
                       onCreateWorkspaceForNode(curriculumNode);
@@ -856,190 +1150,9 @@ export function CurriculumTreeDagView({
                       const curriculumNode = nodes.find(
                         (item) => item.id === node.id
                       );
-                      const activeWorkspace = curriculumNode?.workspace_id
-                        ? workspaces.find(
-                            (item) => item.id === curriculumNode.workspace_id
-                          )
-                        : undefined;
-                      const archivedWorkspace = !activeWorkspace
-                        ? findArchivedWorkspaceMatch(
-                            curriculumNode,
-                            archivedWorkspaces
-                          )
-                        : undefined;
-
-                      return (
-                        <div className="flex w-[264px] max-w-[calc(100vw-2.5rem)] flex-col gap-2.5 p-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="min-w-0 truncate text-xs font-semibold text-[var(--color-ink)]">
-                              {node.title}
-                            </span>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${
-                                activeWorkspace
-                                  ? "bg-[color-mix(in_srgb,var(--color-success)_14%,var(--color-panel))] text-[var(--color-success)]"
-                                  : archivedWorkspace
-                                    ? "bg-[color-mix(in_srgb,var(--color-warning)_14%,var(--color-panel))] text-[var(--color-warning)]"
-                                    : "bg-[var(--color-panel-subtle)] text-[var(--color-muted)]"
-                              }`}
-                            >
-                              {activeWorkspace
-                                ? "Linked"
-                                : archivedWorkspace
-                                  ? "Archived"
-                                  : "Unlinked"}
-                            </span>
-                          </div>
-
-                          {activeWorkspace ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void onSelectWorkspace(activeWorkspace.id).catch(
-                                  (cause: unknown) =>
-                                    onToast(
-                                      cause instanceof Error
-                                        ? cause.message
-                                        : String(cause)
-                                    )
-                                )
-                              }
-                              className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95"
-                            >
-                              Open study space
-                              <ArrowUpRight className="h-3.5 w-3.5" />
-                            </button>
-                          ) : archivedWorkspace ? (
-                            <div className="flex flex-col gap-2">
-                              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-2">
-                                <p className="text-[9px] font-semibold text-[var(--color-muted)]">
-                                  Archived study space found
-                                </p>
-                                <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--color-ink)]">
-                                  {archivedWorkspace.title}
-                                </p>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={
-                                    restoringWorkspaceId ===
-                                    archivedWorkspace.id
-                                  }
-                                  onClick={() => {
-                                    setRestoringWorkspaceId(
-                                      archivedWorkspace.id
-                                    );
-                                    void (async () => {
-                                      await onRestoreWorkspace(
-                                        archivedWorkspace.id
-                                      );
-                                      if (
-                                        selectedTree &&
-                                        curriculumNode &&
-                                        !curriculumNode.workspace_id
-                                      ) {
-                                        await mutateGraph(() =>
-                                          linkCurriculumTreeWorkspace(
-                                            selectedTree.id,
-                                            curriculumNode.id,
-                                            archivedWorkspace.id
-                                          )
-                                        );
-                                      }
-                                      onToast(
-                                        `Restored "${archivedWorkspace.title}".`
-                                      );
-                                    })()
-                                      .catch((cause: unknown) =>
-                                        onToast(
-                                          cause instanceof Error
-                                            ? cause.message
-                                            : String(cause)
-                                        )
-                                      )
-                                      .finally(() => {
-                                        setRestoringWorkspaceId((current) =>
-                                          current === archivedWorkspace.id
-                                            ? null
-                                            : current
-                                        );
-                                      });
-                                  }}
-                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-2.5 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95 disabled:opacity-50"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                  {restoringWorkspaceId === archivedWorkspace.id
-                                    ? "Restoring…"
-                                    : "Restore"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (curriculumNode) {
-                                      onCreateWorkspaceForNode(curriculumNode);
-                                    }
-                                  }}
-                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 text-[11px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)]"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                  Create new
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (curriculumNode) {
-                                    onCreateWorkspaceForNode(curriculumNode);
-                                  }
-                                }}
-                                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3 text-[11px] font-semibold text-[var(--color-accent-foreground)] transition-opacity hover:opacity-95"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                Create study space
-                              </button>
-                              {linkableWorkspaces.length > 0 && (
-                                <form
-                                  onSubmit={(event) =>
-                                    void linkSelectedWorkspace(event)
-                                  }
-                                  className="flex items-center gap-1.5"
-                                >
-                                  <select
-                                    value={workspaceToLink}
-                                    onChange={(event) =>
-                                      setWorkspaceToLink(event.target.value)
-                                    }
-                                    aria-label="Study space to link to this subject"
-                                    className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 text-[10px] text-[var(--color-ink)] outline-none focus:border-[var(--color-border-strong)]"
-                                  >
-                                    <option value="">
-                                      Link existing study space…
-                                    </option>
-                                    {linkableWorkspaces.map((workspace) => (
-                                      <option
-                                        key={workspace.id}
-                                        value={workspace.id}
-                                      >
-                                        {workspace.title}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <button
-                                    type="submit"
-                                    disabled={isSaving || !workspaceToLink}
-                                    className="h-8 shrink-0 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 text-[10px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)] disabled:opacity-40"
-                                  >
-                                    Link
-                                  </button>
-                                </form>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                      return renderSubjectWorkspaceActions(
+                        curriculumNode,
+                        node.title
                       );
                     }}
                     showDots={showDots}
@@ -1067,6 +1180,28 @@ export function CurriculumTreeDagView({
                     onRedo={redo}
               />
               )}
+
+              <ModalShell
+                open={Boolean(pathActionNode)}
+                onClose={() => setPathActionNodeId(null)}
+                titleId={pathActionTitleId}
+                descriptionId={pathActionNode ? pathActionDescId : undefined}
+                title={pathActionNode?.title}
+                subtitle="Create a new study space or link an existing one to this subject."
+                presentation="sheet"
+                closeLabel="Close link options"
+              >
+                {pathActionNode &&
+                  renderSubjectWorkspaceActions(
+                    pathActionNode,
+                    pathActionNode.title,
+                    {
+                      hideHeader: true,
+                      fullWidth: true,
+                      onActionComplete: () => setPathActionNodeId(null),
+                    }
+                  )}
+              </ModalShell>
 
             </div>
           )}

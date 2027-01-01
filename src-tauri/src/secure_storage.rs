@@ -8,8 +8,10 @@ const MAX_CREDENTIAL_BYTES: usize = 2_500;
 
 #[cfg(any(windows, target_os = "android"))]
 fn validate_key(key: &str) -> Result<(), String> {
-    let valid_key = matches!(key, "gemini-api-key" | "opencode-password")
-        || key
+    let valid_key = matches!(
+        key,
+        "gemini-api-key" | "opencode-password" | "web-search-api-key"
+    ) || key
             .strip_prefix("openai-api-key-")
             .map(|preset| {
                 matches!(
@@ -121,5 +123,31 @@ pub fn set_ai_credential(app: tauri::AppHandle, key: String, secret: String) -> 
             "Secure AI credential storage is currently supported on Windows and Android only."
                 .to_string(),
         )
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "android")))]
+mod tests {
+    use super::validate_key;
+
+    #[test]
+    fn validates_supported_credential_identifiers() {
+        for key in [
+            "gemini-api-key",
+            "opencode-password",
+            "web-search-api-key",
+            "openai-api-key-openai",
+            "openai-api-key-openrouter",
+            "openai-api-key-groq",
+            "openai-api-key-deepseek",
+            "openai-api-key-ollama",
+            "openai-api-key-lmstudio",
+            "openai-api-key-foundry",
+            "openai-api-key-custom",
+        ] {
+            assert!(validate_key(key).is_ok(), "expected valid key: {key}");
+        }
+        assert!(validate_key("openai-api-key-unknown").is_err());
+        assert!(validate_key("other-key").is_err());
     }
 }

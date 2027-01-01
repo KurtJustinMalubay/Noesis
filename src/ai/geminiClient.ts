@@ -16,10 +16,22 @@ import { fitRequestToProviderBudget } from "./tokenOptimizer.ts";
 import {
   estimateAiTokens,
   recordAiUsage,
+  recordGroundingUsage,
   type AiUsageFeature,
 } from "./usage.ts";
 
 export type ModelTier = "fast" | "synthesis";
+
+export interface GeminiGroundingChunk {
+  title: string;
+  uri: string;
+}
+
+export interface GeminiGroundingMetadata {
+  chunks: GeminiGroundingChunk[];
+  queryCount: number;
+  webSearchQueries: string[];
+}
 
 export interface GeminiRequestOptions {
   tier: ModelTier;
@@ -38,17 +50,27 @@ export interface GeminiRequestOptions {
   signal?: AbortSignal;
   rateLimitMode?: "retry" | "fallback" | "fail-fast";
   feature?: AiUsageFeature;
+  enableGoogleSearch?: boolean;
+  onGroundingMetadata?: (meta: GeminiGroundingMetadata) => void;
 }
 
 export type GeminiJsonValidator<T> = (
   value: unknown
 ) => T | Promise<T>;
 
+interface GeminiGroundingPayload {
+  webSearchQueries?: string[];
+  groundingChunks?: Array<{
+    web?: { uri?: string; title?: string };
+  }>;
+}
+
 interface GeminiApiResponse {
   candidates?: Array<{
     content?: {
       parts?: Array<{ text?: string }>;
     };
+    groundingMetadata?: GeminiGroundingPayload;
   }>;
   error?: {
     code?: number;
@@ -518,20 +540,18 @@ export async function fetchOpenCodeModels(
 
 function formatOpenCodePrompt(opts: GeminiRequestOptions): string {
   const sections = [
-    "This is a text-only request from Noesis. Answer the educational request directly; do not perform coding or other agent tasks.",
-    `Noesis instructions:\n${opts.systemInstruction}`,
-    `Learner request and context:\n${opts.userPrompt}`,
+    "Text-only Noesis request. Answer directly; no coding/agent actions.",
+    `Instructions:\n${opts.systemInstruction}`,
+    `Input:\n${opts.userPrompt}`,
   ];
   if (opts.jsonSchema) {
     sections.push(
-      `Required JSON schema:\n${JSON.stringify(opts.jsonSchema)}\nReturn only valid JSON matching this schema, without Markdown fences or extra prose.`
+      `Schema:\n${JSON.stringify(opts.jsonSchema)}\nValid JSON only, no fences/prose.`
     );
   }
   const outputLimit =
     opts.maxOutputTokens ?? getLocalOutputTokenBudget();
-  sections.push(
-    `Output guidance: aim for no more than approximately ${outputLimit} tokens. OpenCode's session API cannot enforce this cap, so keep the answer concise.`
-  );
+  sections.push(`Target <=${outputLimit} output tokens; stay concise.`);
   return sections.join("\n\n");
 }
 
@@ -776,6 +796,14 @@ async function generateOpenCodeText(
   const text = getOpenCodeAssistantText(responseText);
   recordResponseUsage(opts, text, null);
   return text;
+}
+
+export function isLocalAiSettings(settings = loadAiSettings()): boolean {
+  return (
+    (settings.provider === "openai-compatible" &&
+      isLocalAiEndpoint(settings.localBaseUrl)) ||
+    settings.provider === "opencode"
+  );
 }
 
 export function isLocalAiEndpoint(baseUrl: string): boolean {
@@ -1305,46 +1333,77 @@ function getGeminiRequestBody(opts: GeminiRequestOptions): Record<string, unknow
     generationConfig.responseSchema = opts.jsonSchema;
   }
 
-  return {
+  const body: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: opts.systemInstruction }] },
     contents: [{ role: "user", parts: [{ text: opts.userPrompt }] }],
     generationConfig,
   };
+  if (opts.enableGoogleSearch && !opts.jsonSchema) {
+    body.tools = [{ google_search: {} }];
+  }
+  return body;
 }
 
-function toStandardJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(schema)) {
-    if (key === "type" && typeof value === "string") {
-      result[key] = value.toLowerCase();
-    } else if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
-      const props: Record<string, unknown> = {};
-      for (const [propKey, propVal] of Object.entries(value as Record<string, unknown>)) {
-        props[propKey] =
-          propVal && typeof propVal === "object" && !Array.isArray(propVal)
-            ? toStandardJsonSchema(propVal as Record<string, unknown>)
-            : propVal;
+function toStandardJsonSchema(
+  schema: Record<string, unknown>
+): { schema: Record<string, unknown>; strict: boolean } {
+  let strict = true;
+  const convert = (node: Record<string, unknown>): Record<string, unknown> => {
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "type" && typeof value === "string") {
+        result[key] = value.toLowerCase();
+      } else if (
+        key === "properties" &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      ) {
+        const props: Record<string, unknown> = {};
+        for (const [propKey, propVal] of Object.entries(
+          value as Record<string, unknown>
+        )) {
+          props[propKey] =
+            propVal && typeof propVal === "object" && !Array.isArray(propVal)
+              ? convert(propVal as Record<string, unknown>)
+              : propVal;
+        }
+        result[key] = props;
+      } else if (
+        key === "items" &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      ) {
+        result[key] = convert(value as Record<string, unknown>);
+      } else {
+        result[key] = value;
       }
-      result[key] = props;
-    } else if (key === "items" && value && typeof value === "object" && !Array.isArray(value)) {
-      result[key] = toStandardJsonSchema(value as Record<string, unknown>);
-    } else {
-      result[key] = value;
     }
-  }
-  if (result.type === "object") {
-    if (!("additionalProperties" in result)) {
-      result.additionalProperties = false;
+    if (result.type === "object") {
+      if (!("additionalProperties" in result)) {
+        result.additionalProperties = false;
+      }
+      if (
+        result.properties &&
+        typeof result.properties === "object" &&
+        !Array.isArray(result.properties)
+      ) {
+        const allKeys = Object.keys(result.properties as Record<string, unknown>);
+        const explicitRequired = Array.isArray(result.required)
+          ? result.required.filter((entry): entry is string => typeof entry === "string")
+          : null;
+        if (!explicitRequired) {
+          result.required = allKeys;
+        } else if (explicitRequired.length < allKeys.length) {
+          strict = false;
+          result.required = explicitRequired;
+        }
+      }
     }
-    if (
-      result.properties &&
-      typeof result.properties === "object" &&
-      !Array.isArray(result.properties)
-    ) {
-      result.required = Object.keys(result.properties as Record<string, unknown>);
-    }
-  }
-  return result;
+    return result;
+  };
+  return { schema: convert(schema), strict };
 }
 
 function getOpenAiRequestBody(
@@ -1353,27 +1412,25 @@ function getOpenAiRequestBody(
   stream: boolean
 ): Record<string, unknown> {
   const settings = loadAiSettings();
-  const systemInstruction = opts.jsonSchema
-    ? `${opts.systemInstruction}\nReturn ONLY valid JSON matching this schema: ${JSON.stringify(
-        toStandardJsonSchema(opts.jsonSchema)
-      )}`
-    : opts.systemInstruction;
+  const standardSchema = opts.jsonSchema
+    ? toStandardJsonSchema(opts.jsonSchema)
+    : null;
   return {
     model,
     messages: [
-      { role: "system", content: systemInstruction },
+      { role: "system", content: opts.systemInstruction },
       { role: "user", content: opts.userPrompt },
     ],
     temperature: getTemperature(opts),
     top_p: settings.localTopP,
     max_tokens: opts.maxOutputTokens,
-    response_format: opts.jsonSchema
+    response_format: standardSchema
       ? {
           type: "json_schema",
           json_schema: {
             name: "noesis_response",
-            strict: true,
-            schema: toStandardJsonSchema(opts.jsonSchema),
+            strict: standardSchema.strict,
+            schema: standardSchema.schema,
           },
         }
       : undefined,
@@ -1391,6 +1448,19 @@ function getOpenAiFallbackBody(
   delete body.top_p;
   delete body.response_format;
   delete body.max_completion_tokens;
+  if (opts.jsonSchema && Array.isArray(body.messages)) {
+    const standardSchema = toStandardJsonSchema(opts.jsonSchema).schema;
+    body.messages = (
+      body.messages as Array<{ role: string; content: string }>
+    ).map((message) =>
+      message.role === "system"
+        ? {
+            ...message,
+            content: `${message.content}\nReturn valid JSON matching schema: ${JSON.stringify(standardSchema)}`,
+          }
+        : message
+    );
+  }
   if (body.max_tokens === undefined && typeof completionTokens === "number") {
     body.max_tokens = completionTokens;
   }
@@ -1423,10 +1493,66 @@ function extractTextContent(content: unknown): string {
     .join("");
 }
 
+function extractGeminiGroundingMetadata(
+  payload: GeminiApiResponse
+): GeminiGroundingMetadata | null {
+  const raw = payload.candidates?.[0]?.groundingMetadata;
+  if (!raw || typeof raw !== "object") return null;
+  const webSearchQueries = Array.isArray(raw.webSearchQueries)
+    ? raw.webSearchQueries.filter((q): q is string => typeof q === "string" && Boolean(q.trim()))
+    : [];
+  const chunks: GeminiGroundingChunk[] = [];
+  const seenUris = new Set<string>();
+  if (Array.isArray(raw.groundingChunks)) {
+    for (const chunk of raw.groundingChunks) {
+      const uri = typeof chunk?.web?.uri === "string" ? chunk.web.uri.trim() : "";
+      if (!uri || seenUris.has(uri)) continue;
+      if (!/^https?:\/\//i.test(uri)) continue;
+      seenUris.add(uri);
+      const title =
+        typeof chunk?.web?.title === "string" && chunk.web.title.trim()
+          ? chunk.web.title.trim()
+          : uri;
+      chunks.push({ title, uri });
+    }
+  }
+  const queryCount = webSearchQueries.length;
+  if (queryCount === 0 && chunks.length === 0) return null;
+  return { chunks, queryCount, webSearchQueries };
+}
+
+function mergeGroundingMetadata(
+  current: GeminiGroundingMetadata | null,
+  incoming: GeminiGroundingMetadata | null
+): GeminiGroundingMetadata | null {
+  if (!incoming) return current;
+  if (!current) return incoming;
+  const seenUris = new Set(current.chunks.map((c) => c.uri));
+  const mergedChunks = [...current.chunks];
+  for (const chunk of incoming.chunks) {
+    if (seenUris.has(chunk.uri)) continue;
+    seenUris.add(chunk.uri);
+    mergedChunks.push(chunk);
+  }
+  const mergedQueries = Array.from(
+    new Set([...current.webSearchQueries, ...incoming.webSearchQueries])
+  );
+  return {
+    chunks: mergedChunks,
+    webSearchQueries: mergedQueries,
+    queryCount: Math.max(mergedQueries.length, current.queryCount, incoming.queryCount),
+  };
+}
+
 function getResponseText(
   provider: AiProvider,
   responseText: string
-): { text: string; error?: string; usage: ProviderTokenUsage | null } {
+): {
+  text: string;
+  error?: string;
+  usage: ProviderTokenUsage | null;
+  grounding?: GeminiGroundingMetadata | null;
+} {
   if (provider === "gemini") {
     const data = JSON.parse(responseText) as GeminiApiResponse;
     return {
@@ -1436,6 +1562,7 @@ function getResponseText(
           .join("") ?? "",
       error: data.error?.message,
       usage: getProviderTokenUsage(provider, data),
+      grounding: extractGeminiGroundingMetadata(data),
     };
   }
 
@@ -1444,6 +1571,7 @@ function getResponseText(
     text: extractTextContent(data.choices?.[0]?.message?.content),
     error: data.error?.message,
     usage: getProviderTokenUsage(provider, data),
+    grounding: null,
   };
 }
 
@@ -1513,6 +1641,7 @@ async function generateGeminiTextOnce(
       text: string;
       error?: string;
       usage: ProviderTokenUsage | null;
+      grounding?: GeminiGroundingMetadata | null;
     };
     try {
       result = getResponseText(config.provider, responseText);
@@ -1538,6 +1667,12 @@ async function generateGeminiTextOnce(
       );
     }
     recordResponseUsage(requestOptions, result.text, result.usage);
+    if (result.grounding) {
+      if (result.grounding.queryCount > 0) {
+        recordGroundingUsage(result.grounding.queryCount);
+      }
+      requestOptions.onGroundingMetadata?.(result.grounding);
+    }
     return result.text;
   });
 }
@@ -1762,6 +1897,9 @@ async function streamGeminiTextOnce(
     const resultChunks: string[] = [];
     let resultLength = 0;
     let streamUsage: ProviderTokenUsage | null = null;
+    const streamGrounding: { value: GeminiGroundingMetadata | null } = {
+      value: null,
+    };
 
     const consumeEvent = (event: string) => {
       const data = event
@@ -1772,6 +1910,17 @@ async function streamGeminiTextOnce(
       if (!data || data === "[DONE]") return;
       streamUsage =
         getProviderUsageFromText(config.provider, data) ?? streamUsage;
+      if (isGemini) {
+        try {
+          const parsed = JSON.parse(data) as GeminiApiResponse;
+          streamGrounding.value = mergeGroundingMetadata(
+            streamGrounding.value,
+            extractGeminiGroundingMetadata(parsed)
+          );
+        } catch {
+          // Ignore malformed chunk JSON here; getStreamText reports non-syntax errors.
+        }
+      }
       let text: string;
       try {
         text = getStreamText(config.provider, config.model, data);
@@ -1841,6 +1990,12 @@ async function streamGeminiTextOnce(
     }
     const text = resultChunks.join("");
     recordResponseUsage(requestOptions, text, streamUsage);
+    if (streamGrounding.value) {
+      if (streamGrounding.value.queryCount > 0) {
+        recordGroundingUsage(streamGrounding.value.queryCount);
+      }
+      requestOptions.onGroundingMetadata?.(streamGrounding.value);
+    }
     return text;
   });
 }
@@ -1904,10 +2059,8 @@ export async function parseOrRepairGeminiJson<T>(
             : 2400
         ),
         systemInstruction:
-          "Return ONLY valid compact JSON matching the exact schema. Escape all quotes and newlines inside strings. No markdown fences or prose.",
-        userPrompt: `Repair this response into valid JSON matching the schema and validation requirements.\nSchema: ${JSON.stringify(
-          opts.jsonSchema
-        )}\nValidation issue: ${describe(initialError)}\nResponse:\n${raw}`,
+          "Fix invalid JSON to match schema. Valid compact JSON only. Escape quotes/newlines. No fences/prose.",
+        userPrompt: `Error: ${describe(initialError)}\nRaw:\n${raw}`,
       });
       return await parseAndValidate(repaired);
     } catch (repairError) {

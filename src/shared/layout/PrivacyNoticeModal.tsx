@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useNoesisStore } from "../../store/useNoesisStore";
+import { ICON_STROKE_WIDTH } from "../ui/Icon";
 import { CURRENT_TERMS_VERSION } from "../../utils/terms";
 import { PrivacyTermsContent } from "./PrivacyTermsContent";
 
@@ -24,7 +25,7 @@ export function PrivacyNoticeModal({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    content.current?.focus();
+    content.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (content.current?.closest("[inert]")) return;
       if (event.key === "Escape") {
@@ -94,17 +95,17 @@ export function PrivacyNoticeModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-notice-title"
-      className="flex max-h-[min(86vh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.22)]"
+      className="flex max-h-[min(86vh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-modal border border-hairline bg-overlay text-ink-1 shadow-overlay"
     >
-      <header className="flex shrink-0 items-center gap-3 border-b border-[var(--color-border)] px-6 py-4">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-          <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+      <header className="flex shrink-0 items-center gap-3 border-b border-hairline px-6 py-4">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent">
+          <ShieldCheck className="h-5 w-5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
         </span>
         <div>
-          <h2 id="privacy-notice-title" className="text-base font-bold">
+          <h2 id="privacy-notice-title" className="text-base font-bold text-ink-1">
             Terms of Service &amp; Privacy Notice
           </h2>
-          <p className="text-xs text-[var(--color-muted)]">
+          <p className="text-xs text-ink-2">
             Review the agreement and privacy details before continuing.
           </p>
         </div>
@@ -117,8 +118,8 @@ export function PrivacyNoticeModal({
       >
         <PrivacyTermsContent />
       </div>
-      <footer className="flex shrink-0 flex-col gap-3 border-t border-[var(--color-border)] px-6 py-4">
-        <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-[var(--color-ink)]">
+      <footer className="flex shrink-0 flex-col gap-3 border-t border-hairline px-6 py-4">
+        <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-ink-1">
           <input
             ref={acceptCheckbox}
             type="checkbox"

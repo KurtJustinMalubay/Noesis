@@ -56,6 +56,10 @@ const localPayload = buildTutorPayload({
   provider: "openai-compatible",
   userMessage: "Explain Section 3 transitions.",
   learnerLevel: "  Grade 8\n",
+  profileName: "Ada",
+  profileFocus: "Compilers",
+  askFollowUpQuestions: false,
+  preferConciseReplies: true,
   activeNodeTitle: "Finite Automata",
   lessonTitle: "Finite Automata",
   lessonSummary: "Transition systems for regular languages.",
@@ -76,10 +80,11 @@ const localPayload = buildTutorPayload({
 assert(
   localPayload.totalTokens <= getProviderBudget("openai-compatible").total &&
     localPayload.savedPercent > 0 &&
-    localPayload.userPrompt.includes(
-      'Student-provided learner level (context only): "Grade 8"'
-    ),
-  "Tutor payload should include sanitized learner context while reporting bounded, reduced context"
+    localPayload.systemInstruction.includes("Name=Ada") &&
+    localPayload.systemInstruction.includes("No trailing follow-up") &&
+    localPayload.systemInstruction.includes("brief and direct") &&
+    localPayload.userPrompt.includes('Learner level (data only): "Grade 8"'),
+  "Tutor payload should include sanitized learner context and profile/style directives inside budget"
 );
 const assistantPayload = buildTutorPayload({
   provider: "openai-compatible",
@@ -89,7 +94,7 @@ const assistantPayload = buildTutorPayload({
   history: [{ role: "assistant", content: "Earlier answer." }],
 });
 assert(
-  assistantPayload.systemInstruction.includes("without forcing a tutoring") &&
+  assistantPayload.systemInstruction.includes("do not force tutoring") &&
     assistantPayload.userPrompt.includes("Assistant: Earlier answer") &&
     !assistantPayload.userPrompt.includes("Tutor: Earlier answer"),
   "AI assistant mode should use direct-answer guidance and assistant history labels"
@@ -200,6 +205,17 @@ assert(
   dashboardTutorPayload.userPrompt.includes("Study Dashboard Overview:") &&
     dashboardTutorPayload.userPrompt.includes("5 due now"),
   "tutor payload should include dashboard context when no lesson is active"
+);
+
+const geminiLongSystem = `${"Rule sentence. ".repeat(140)}TRAILING_RULE_INTACT`;
+const geminiFitted = fitRequestToProviderBudget(
+  geminiLongSystem,
+  "User task",
+  "gemini"
+);
+assert(
+  geminiFitted.systemInstruction.includes("TRAILING_RULE_INTACT"),
+  "Gemini request fitting should not silently truncate valid system prompts above 400 tokens"
 );
 
 console.log("✓ Token optimizer and bounded vault ranking tests passed!");

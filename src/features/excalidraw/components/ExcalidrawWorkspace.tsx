@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   GitBranch,
   LoaderCircle,
+  MoreHorizontal,
+  Pencil,
   Pin,
   Plus,
   Shapes,
+  Trash2,
   X,
 } from "lucide-react";
 import { Excalidraw } from "@excalidraw/excalidraw";
@@ -17,6 +21,8 @@ import type {
   ExcalidrawProps,
 } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
+import { getDb } from "../../../db/client";
+import { serializeDbWrite } from "../../../db/writeQueue";
 import {
   createPluginBoard,
   listPluginBoards,
@@ -27,10 +33,14 @@ import {
 import { EXCALIDRAW_PLUGIN_ID } from "../../../plugins/registry";
 import type { AppearanceMode } from "../../../ai/keyStore";
 import type { GraphNode } from "../../../types/domain";
+import { usePopupLayer } from "../../../hooks/usePopupLayer";
 import { handleExcalidrawTrackpadZoom } from "../../../utils/excalidrawTrackpadZoom";
 import { SidebarRecentList } from "../../workspace/components/SidebarRecentList";
 import { SidebarRecentRow } from "../../workspace/components/SidebarRecentRow";
+import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
+import { Button } from "../../../shared/ui/Button";
 import { Dialog } from "../../../shared/ui/Dialog";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
 
 interface ExcalidrawWorkspaceProps {
   workspaceId: string;
@@ -86,6 +96,34 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// Local helpers kept here to respect Phase 5.4 file ownership; can move to pluginBoardRepo.ts.
+async function renamePluginBoardRecord(
+  id: string,
+  title: string,
+  updatedAt = Date.now()
+): Promise<void> {
+  const db = await getDb();
+  const result = await serializeDbWrite(() =>
+    db.execute(
+      "UPDATE plugin_boards SET title = $1, updated_at = $2 WHERE id = $3",
+      [title, updatedAt, id]
+    )
+  );
+  if (result.rowsAffected === 0) {
+    throw new Error("The Excalidraw board no longer exists.");
+  }
+}
+
+async function deletePluginBoardRecord(id: string): Promise<void> {
+  const db = await getDb();
+  const result = await serializeDbWrite(() =>
+    db.execute("DELETE FROM plugin_boards WHERE id = $1", [id])
+  );
+  if (result.rowsAffected === 0) {
+    throw new Error("The Excalidraw board no longer exists.");
+  }
+}
+
 export function ExcalidrawWorkspace({
   workspaceId,
   openBoardRequest,
@@ -98,7 +136,7 @@ export function ExcalidrawWorkspace({
   createBoardRequest,
   onCreateBoardRequestHandled,
   boardSearchQuery,
-  onSelectNode: _onSelectNode,
+  onSelectNode,
   onToast,
 }: ExcalidrawWorkspaceProps) {
   const [boards, setBoards] = useState<PluginBoard[]>([]);
@@ -416,17 +454,118 @@ export function ExcalidrawWorkspace({
   );
   const [newBoardTitle, setNewBoardTitle] = useState("");
   const [isCreatingBoard, setIsCreatingBoard] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const [renamingBoard, setRenamingBoard] = useState<PluginBoard | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [isRenamingBoard, setIsRenamingBoard] = useState(false);
+  const [deletingBoard, setDeletingBoard] = useState<PluginBoard | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const closeMoreMenu = useCallback(() => setIsMoreMenuOpen(false), []);
+  usePopupLayer(isMoreMenuOpen, closeMoreMenu);
 
   useEffect(() => {
-    if (!isNewBoardModalOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isCreatingBoard) {
-        setIsNewBoardModalOpen(false);
-      }
+    if (!isMoreMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && moreMenuRef.current?.contains(target)) return;
+      setIsMoreMenuOpen(false);
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isNewBoardModalOpen, isCreatingBoard]);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [isMoreMenuOpen]);
+
+  useEffect(() => {
+    setIsMoreMenuOpen(false);
+  }, [activeBoardId]);
+
+  const openNewBoardModal = () => {
+    setIsMoreMenuOpen(false);
+    setNewBoardNodeId(selectedNode?.id ?? nodes[0]?.id ?? "");
+    setNewBoardTitle("");
+    setIsNewBoardModalOpen(true);
+  };
+
+  const openRenameBoardModal = (board: PluginBoard) => {
+    setIsMoreMenuOpen(false);
+    setRenameTitle(board.title);
+    setRenameError("");
+    setRenamingBoard(board);
+  };
+
+  const handleConfirmRenameBoard = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!renamingBoard || isRenamingBoard) return;
+    const trimmed = renameTitle.trim();
+    if (!trimmed) {
+      setRenameError("Enter a board name.");
+      return;
+    }
+    setIsRenamingBoard(true);
+    setRenameError("");
+    const updatedAt = Date.now();
+    try {
+      await renamePluginBoardRecord(renamingBoard.id, trimmed, updatedAt);
+      setBoards((items) =>
+        items
+          .map((item) =>
+            item.id === renamingBoard.id
+              ? { ...item, title: trimmed, updated_at: updatedAt }
+              : item
+          )
+          .sort(
+            (left, right) =>
+              right.updated_at - left.updated_at ||
+              right.created_at - left.created_at
+          )
+      );
+      setRenamingBoard(null);
+      onToast(`Renamed board to "${trimmed}".`);
+    } catch (error) {
+      onToast(`Couldn't rename board: ${errorMessage(error)}`);
+    } finally {
+      setIsRenamingBoard(false);
+    }
+  };
+
+  const handleConfirmDeleteBoard = async () => {
+    if (!deletingBoard) return;
+    const target = deletingBoard;
+    if (pendingSceneRef.current?.boardId === target.id) {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingSceneRef.current = null;
+    }
+    await deletePluginBoardRecord(target.id);
+    const remaining = boards.filter((board) => board.id !== target.id);
+    setBoards(remaining);
+    if (activeBoardId === target.id) {
+      setActiveBoardId(remaining[0]?.id ?? null);
+      setSceneError(null);
+    }
+    setDeletingBoard(null);
+    onToast(`Deleted "${target.title}".`);
+  };
+
+  const handleResetCorruptBoard = async (board: PluginBoard) => {
+    const updatedAt = Date.now();
+    try {
+      await savePluginBoardScene(board.id, EMPTY_SCENE, updatedAt, true);
+      setBoards((items) =>
+        items.map((item) =>
+          item.id === board.id
+            ? { ...item, scene_json: EMPTY_SCENE, updated_at: updatedAt }
+            : item
+        )
+      );
+      setSceneError(null);
+      onToast(`Reset "${board.title}" to a blank board.`);
+    } catch (error) {
+      onToast(`Couldn't reset board: ${errorMessage(error)}`);
+    }
+  };
 
   const handleConfirmNewBoard = async () => {
     if (isCreatingBoard) return;
@@ -482,14 +621,14 @@ export function ExcalidrawWorkspace({
             onClick={() => void toggleBoardPin(board, !isPinned)}
             title={isPinned ? "Unpin board" : "Pin board"}
             aria-label={`${isPinned ? "Unpin" : "Pin"} ${board.title}`}
-            className={`mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-selected)] hover:text-[var(--color-accent)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
-              isPinned ? "opacity-100 text-[var(--color-accent)]" : ""
+            className={`mobile-action-control rounded-xs p-1 text-ink-3 opacity-0 transition hover:bg-[var(--color-selected)] hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+              isPinned ? "opacity-100 text-accent" : ""
             }`}
           >
             {updatingPinnedBoardId === board.id ? (
-              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             ) : (
-              <Pin className="h-3.5 w-3.5" />
+              <Pin className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             )}
           </button>
         }
@@ -501,22 +640,22 @@ export function ExcalidrawWorkspace({
     <>
       {sidebarPortalTarget &&
         createPortal(
-          <aside className="flex w-full min-w-0 shrink-0 flex-col bg-[var(--color-sidebar)]">
+          <aside className="flex w-full min-w-0 shrink-0 flex-col bg-rail">
             <div className={sidebarCollapsed ? "space-y-2 py-1" : "space-y-2"}>
           {loadError &&
             (sidebarCollapsed ? (
               <div
                 role="alert"
                 title={`Couldn't load boards: ${loadError}`}
-                className="mx-auto grid h-10 w-10 place-items-center rounded-lg text-rose-700"
+                className="mx-auto grid h-10 w-10 place-items-center rounded-control text-danger"
               >
-                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                <AlertTriangle className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 <span className="sr-only">Couldn't load boards: {loadError}</span>
               </div>
             ) : (
               <p
                 role="alert"
-                className="rounded-lg border border-rose-300 bg-rose-50 p-2 text-[10px] leading-4 text-rose-800"
+                className="rounded-card border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] p-2 text-[12px] leading-4 text-danger"
               >
                 Couldn't load boards: {loadError}
               </p>
@@ -525,7 +664,7 @@ export function ExcalidrawWorkspace({
             boardsLoaded &&
             !loadError &&
             workspaceBoards.length === 0 && (
-            <p className="px-2.5 text-[11px] leading-5 text-[var(--color-muted)]">
+            <p className="px-2.5 text-[12px] leading-5 text-ink-3">
               Select New board to create a board.
             </p>
           )}
@@ -534,7 +673,7 @@ export function ExcalidrawWorkspace({
             !loadError &&
             workspaceBoards.length > 0 &&
             visibleBoards.length === 0 && (
-              <p className="px-2.5 py-3 text-[11px] text-[var(--color-muted)]">
+              <p className="px-2.5 py-3 text-[12px] text-ink-3">
                 No boards match "{boardSearchQuery.trim()}".
               </p>
             )}
@@ -555,8 +694,130 @@ export function ExcalidrawWorkspace({
         )}
 
       <div
-        className="excalidraw-workspace flex h-full min-h-0 min-w-0 flex-1 bg-[var(--color-panel)]"
+        className="excalidraw-workspace flex h-full min-h-0 min-w-0 flex-1 flex-col bg-raised"
       >
+        {(activeBoard || workspaceBoards.length > 0) && (
+          <div
+            className={`${
+              activeBoard ? "flex" : "flex shell:hidden"
+            } min-h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 py-1.5 shell:min-h-10 shell:px-4 shell:py-1`}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {workspaceBoards.length > 1 || (!activeBoard && workspaceBoards.length > 0) ? (
+                <div className="relative min-w-0 max-w-[260px]">
+                  <select
+                    aria-label="Switch board"
+                    value={activeBoard?.id ?? ""}
+                    onChange={(event) => {
+                      const next = workspaceBoards.find(
+                        (board) => board.id === event.target.value
+                      );
+                      if (next) activateBoard(next);
+                    }}
+                    className="min-h-11 w-full max-w-[260px] appearance-none truncate rounded-control border border-transparent bg-transparent py-1 pl-2 pr-7 text-[13px] font-medium text-ink-1 outline-none transition-colors hover:bg-[var(--color-hover)] focus:border-strong-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-8"
+                  >
+                    {!activeBoard && (
+                      <option value="">Select a board…</option>
+                    )}
+                    {workspaceBoards.map((board) => (
+                      <option key={board.id} value={board.id}>
+                        {board.title}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                </div>
+              ) : (
+                <span className="truncate px-1 text-[13px] font-medium text-ink-1">
+                  {activeBoard?.title}
+                </span>
+              )}
+              {activeBoard?.node_id && (() => {
+                const linkedNode = nodes.find(
+                  (node) => node.id === activeBoard.node_id
+                );
+                if (!linkedNode) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => void onSelectNode(linkedNode.id)}
+                    className="hidden min-w-0 max-w-[200px] items-center gap-1 rounded-control px-2 py-1 text-[12px] text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 shell:inline-flex"
+                    title={`Open concept: ${linkedNode.title}`}
+                  >
+                    <GitBranch
+                      className="h-3 w-3 shrink-0"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{linkedNode.title}</span>
+                  </button>
+                );
+              })()}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={openNewBoardModal}
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                <span>
+                  New<span className="hidden sm:inline"> board</span>
+                </span>
+              </Button>
+
+              {activeBoard && (
+                <div ref={moreMenuRef} className="relative">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Board actions"
+                    aria-haspopup="menu"
+                    aria-expanded={isMoreMenuOpen}
+                    onClick={() => setIsMoreMenuOpen((open) => !open)}
+                  >
+                    <MoreHorizontal className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                  </Button>
+                  {isMoreMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Board options"
+                      className="absolute right-0 top-full z-40 mt-1.5 w-44 rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => openRenameBoardModal(activeBoard)}
+                        className="flex min-h-11 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] font-medium text-ink-1 transition-colors hover:bg-[var(--color-hover)] shell:min-h-8"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                        Rename board
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsMoreMenuOpen(false);
+                          setDeletingBoard(activeBoard);
+                        }}
+                        className="flex min-h-11 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] font-medium text-danger transition-colors hover:bg-[var(--color-danger-soft)] shell:min-h-8"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                        Delete board
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <div
           className="relative h-full min-h-0 min-w-0 w-full flex-1"
           onWheelCapture={(event) =>
@@ -581,31 +842,62 @@ export function ExcalidrawWorkspace({
               }
             />
           ) : activeBoard && sceneError ? (
-            <div className="flex h-full items-center justify-center p-8 text-center">
-              <p className="max-w-md text-xs leading-5 text-rose-700">
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+              <p className="max-w-md text-[13px] leading-5 text-danger">
                 Couldn't open this board: {sceneError}
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleResetCorruptBoard(activeBoard)}
+                >
+                  Reset board
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setDeletingBoard(activeBoard)}
+                >
+                  Delete board
+                </Button>
+              </div>
             </div>
           ) : activeBoard ? (
             <SceneValidator
               board={activeBoard}
               onError={setSceneError}
             />
+          ) : !boardsLoaded ? (
+            <div className="flex h-full items-center justify-center bg-canvas p-8 text-center">
+              <div className="flex items-center gap-2 text-[13px] text-ink-3">
+                <LoaderCircle
+                  className="h-4 w-4 animate-spin"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+                <span>Loading boards…</span>
+              </div>
+            </div>
           ) : (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-              <Shapes className="h-8 w-8 text-[var(--color-muted)]" />
-              <p className="mt-3 text-sm font-semibold">Your boards</p>
-              <p className="mt-1 max-w-xs text-[11px] leading-5 text-[var(--color-muted)]">
-                Create a board to sketch diagrams and notes.
-              </p>
-              <button
-                type="button"
-                onClick={() => setIsNewBoardModalOpen(true)}
-                className="btn-tactile btn-tactile-primary mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                New board
-              </button>
+            <div className="flex h-full flex-col items-center justify-center bg-canvas p-8 text-center">
+              <div className="flex max-w-sm flex-col items-center rounded-card border border-hairline bg-raised px-6 py-7 shadow-card">
+                <Shapes className="h-7 w-7 text-ink-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                <h2 className="mt-3 font-serif text-[20px] font-medium tracking-[-0.015em] text-ink-1">
+                  Your boards
+                </h2>
+                <p className="mt-1 max-w-xs text-[13px] leading-5 text-ink-2">
+                  Create a board to sketch diagrams and notes.
+                </p>
+                <Button
+                  variant="primary"
+                  className="mt-4"
+                  onClick={openNewBoardModal}
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                  New board
+                </Button>
+              </div>
             </div>
           )}
         </div>
@@ -618,107 +910,211 @@ export function ExcalidrawWorkspace({
         }}
         titleId="new-excalidraw-board-title"
         preventClose={isCreatingBoard}
-        backdropClassName="bg-[#253641]/25 backdrop-blur-[3px]"
-        panelClassName="w-full max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 text-[var(--color-ink)] shadow-[0_24px_70px_rgba(27,39,47,0.2)]"
+        backdropClassName="bg-[var(--color-scrim)] backdrop-blur-[2px]"
+        panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-t-sheet border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay shell:rounded-modal"
       >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Plus className="h-4 w-4 text-[var(--color-accent)]" />
-                <span id="new-excalidraw-board-title">New board</span>
+        <div className="flex items-center justify-between">
+          <h2
+            id="new-excalidraw-board-title"
+            className="font-serif text-[20px] font-medium tracking-[-0.015em] text-ink-1"
+          >
+            New board
+          </h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={isCreatingBoard}
+            onClick={() => setIsNewBoardModalOpen(false)}
+            aria-label="Close new board dialog"
+          >
+            <X className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div className="mt-4 space-y-3.5">
+          <div>
+            <p className="text-[13px] font-medium text-ink-1">Concept</p>
+            {nodes.length === 0 ? (
+              <p className="mt-1.5 rounded-control border border-hairline bg-well px-3 py-2 text-[12px] text-ink-3">
+                No concepts in this study space yet.
+              </p>
+            ) : (
+              <div
+                role="listbox"
+                aria-label="Select concept for new board"
+                className="mt-1.5 max-h-48 divide-y divide-hairline overflow-y-auto rounded-card border border-hairline bg-well p-1"
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={newBoardNodeId === ""}
+                  onClick={() => setNewBoardNodeId("")}
+                  className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] transition-colors shell:min-h-8 ${
+                    newBoardNodeId === ""
+                      ? "bg-[var(--color-selected)] font-medium text-ink-1"
+                      : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Shapes className="h-3.5 w-3.5 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    <span className="truncate">General board (no concept)</span>
+                  </span>
+                  {newBoardNodeId === "" && (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                  )}
+                </button>
+                {nodes.map((node) => {
+                  const active = newBoardNodeId === node.id;
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => setNewBoardNodeId(node.id)}
+                      className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] transition-colors shell:min-h-8 ${
+                        active
+                          ? "bg-[var(--color-selected)] font-medium text-ink-1"
+                          : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                        <span className="truncate">{node.title}</span>
+                      </span>
+                      {active && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                disabled={isCreatingBoard}
-                onClick={() => setIsNewBoardModalOpen(false)}
-                aria-label="Close new board dialog"
-                className="rounded-lg p-1 text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-40"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            )}
+          </div>
 
-            <div className="mt-4 space-y-3">
-              <div>
-                <p className="text-[11px] font-semibold text-[var(--color-ink)]">
-                  Concept
-                </p>
-                {nodes.length === 0 ? (
-                  <p className="mt-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]">
-                    No concepts in this study space yet.
-                  </p>
-                ) : (
-                  <div
-                    role="listbox"
-                    aria-label="Select concept for new board"
-                    className="mt-1.5 max-h-48 space-y-0.5 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] p-1"
-                  >
-                    {nodes.map((node) => {
-                      const active = newBoardNodeId === node.id;
-                      return (
-                        <button
-                          key={node.id}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => setNewBoardNodeId(node.id)}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                            active
-                              ? "bg-[var(--color-selected)] font-semibold text-[var(--color-ink)]"
-                              : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
-                            <span className="truncate">{node.title}</span>
-                          </span>
-                          {active && (
-                            <Check className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+          <label className="block text-[13px] font-medium text-ink-1">
+            Board name{" "}
+            <span className="font-normal text-ink-3">(optional)</span>
+            <input
+              type="text"
+              maxLength={100}
+              value={newBoardTitle}
+              onChange={(event) => setNewBoardTitle(event.target.value)}
+              placeholder={(() => {
+                const selected = nodes.find((n) => n.id === newBoardNodeId);
+                return selected ? `${selected.title} board` : "Untitled board";
+              })()}
+              className="mt-1.5 w-full select-text rounded-control border border-hairline bg-well px-3 py-2 text-[14px] font-normal text-ink-1 outline-none placeholder:text-ink-3 focus:border-[var(--color-accent)]"
+            />
+          </label>
+        </div>
 
-              <label className="block text-[11px] font-semibold text-[var(--color-ink)]">
-                Board name{" "}
-                <span className="font-normal text-[var(--color-muted)]">
-                  (optional)
-                </span>
-                <input
-                  type="text"
-                  maxLength={100}
-                  value={newBoardTitle}
-                  onChange={(event) => setNewBoardTitle(event.target.value)}
-                  placeholder={(() => {
-                    const selected = nodes.find((n) => n.id === newBoardNodeId);
-                    return selected ? `${selected.title} board` : "Untitled board";
-                  })()}
-                  className="mt-1.5 w-full select-text rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] px-3 py-2 text-xs font-normal text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
-                />
-              </label>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={isCreatingBoard}
-                onClick={() => setIsNewBoardModalOpen(false)}
-                className="rounded-lg px-3.5 py-2 text-xs font-medium text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-40"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isCreatingBoard}
-                onClick={() => void handleConfirmNewBoard()}
-                className="rounded-lg bg-[var(--color-accent-button)] px-4 py-2 text-xs font-semibold text-white transition hover:brightness-95 disabled:opacity-50"
-              >
-                {isCreatingBoard ? "Creating…" : "Create board"}
-              </button>
-            </div>
+        <div className="mt-5 flex justify-end gap-2 border-t border-hairline pt-3.5">
+          <Button
+            variant="ghost"
+            disabled={isCreatingBoard}
+            onClick={() => setIsNewBoardModalOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={isCreatingBoard}
+            onClick={() => void handleConfirmNewBoard()}
+          >
+            {isCreatingBoard ? "Creating…" : "Create board"}
+          </Button>
+        </div>
       </Dialog>
+
+      <Dialog
+        open={renamingBoard !== null}
+        onClose={() => {
+          if (!isRenamingBoard) {
+            setRenamingBoard(null);
+            setRenameError("");
+          }
+        }}
+        titleId="rename-excalidraw-board-title"
+        preventClose={isRenamingBoard}
+        backdropClassName="bg-[var(--color-scrim)] backdrop-blur-[2px]"
+        panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-t-sheet border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay shell:rounded-modal"
+      >
+        <form onSubmit={(event) => void handleConfirmRenameBoard(event)}>
+          <div className="flex items-center justify-between">
+            <h2
+              id="rename-excalidraw-board-title"
+              className="font-serif text-[20px] font-medium tracking-[-0.015em] text-ink-1"
+            >
+              Rename board
+            </h2>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={isRenamingBoard}
+              onClick={() => {
+                setRenamingBoard(null);
+                setRenameError("");
+              }}
+              aria-label="Close rename board dialog"
+            >
+              <X className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            </Button>
+          </div>
+          <label className="mt-4 block text-[13px] font-medium text-ink-1">
+            Board name
+            <input
+              autoFocus
+              type="text"
+              maxLength={100}
+              value={renameTitle}
+              onChange={(event) => {
+                setRenameTitle(event.target.value);
+                if (renameError) setRenameError("");
+              }}
+              className="mt-1.5 w-full select-text rounded-control border border-hairline bg-well px-3 py-2 text-[14px] font-normal text-ink-1 outline-none placeholder:text-ink-3 focus:border-[var(--color-accent)]"
+            />
+          </label>
+          {renameError && (
+            <p role="alert" className="mt-2 text-[12px] text-danger">
+              {renameError}
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2 border-t border-hairline pt-3.5">
+            <Button
+              variant="ghost"
+              disabled={isRenamingBoard}
+              onClick={() => {
+                setRenamingBoard(null);
+                setRenameError("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={isRenamingBoard}
+            >
+              {isRenamingBoard ? "Saving…" : "Save name"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {deletingBoard && (
+        <ConfirmDeleteModal
+          title="Delete board?"
+          itemName={deletingBoard.title}
+          description="This permanently removes this board and its drawing. This can't be undone."
+          deleteLabel="Delete board"
+          onCancel={() => setDeletingBoard(null)}
+          onConfirm={handleConfirmDeleteBoard}
+          onError={(error) =>
+            onToast(`Couldn't delete board: ${errorMessage(error)}`)
+          }
+        />
+      )}
     </>
   );
 }

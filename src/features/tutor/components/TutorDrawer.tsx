@@ -8,29 +8,31 @@ import {
   type FormEvent,
   type TransitionEvent,
 } from "react";
+import { scrollWithinContainer } from "../../../utils/scrollWithinContainer";
 import {
+  ArrowRight,
   BookOpen,
-  Bot,
   CalendarDays,
   Check,
-  ChevronLeft,
   Database,
-  Expand,
   FolderPlus,
   GitBranch,
   GraduationCap,
+  HelpCircle,
   History,
   Layers,
+  Lightbulb,
   LoaderCircle,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   MoreHorizontal,
   PanelRightClose,
   Pencil,
   Plus,
-  Settings2,
   Send,
-  Shrink,
+  SlidersHorizontal,
   Square,
   Trash2,
   Volume2,
@@ -75,6 +77,8 @@ import {
 } from "../../../db/repositories/tutorRepo";
 import type { GraphNode } from "../../../types/domain";
 import { RichContent } from "../../../shared/ui/RichContent";
+import { ToggleSwitch } from "../../../shared/ui/ToggleSwitch";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
 import { GenerationStatus } from "../../../shared/ui/GenerationStatus";
 import type { TutorPayload } from "../../../ai/tokenOptimizer";
 import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
@@ -92,9 +96,11 @@ export type TutorSlashAction =
 
 export interface TutorCommandRequest {
   requestId: number;
-  action: "new_chat" | "open_thread" | "set_expanded";
+  action: "new_chat" | "open_thread" | "set_expanded" | "ask_prompt";
   threadId?: string;
   expanded?: boolean;
+  prompt?: string;
+  lessonNodeId?: string | null;
 }
 
 interface TutorDrawerProps {
@@ -259,6 +265,15 @@ function localIsoDate(): string {
 }
 
 const TUTOR_SETTINGS_KEY = "noesis.tutor-chat-settings.v1";
+const TUTOR_TELEMETRY_KEY = "noesis.showTutorTelemetry";
+
+function shouldShowTutorTelemetry(): boolean {
+  try {
+    return localStorage.getItem(TUTOR_TELEMETRY_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 const DEFAULT_TUTOR_SETTINGS: TutorChatSettings = {
   interactionStyle: "tutor",
   askFollowUpQuestions: true,
@@ -332,6 +347,7 @@ function errorMessage(error: unknown): string {
 
 const TutorMessageBubble = memo(function TutorMessageBubble({
   message,
+  isFirst = false,
   isActiveStream,
   streamStage,
   isSpeaking,
@@ -344,6 +360,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
   onAddStudyPlan,
 }: {
   message: TutorMessage;
+  isFirst?: boolean;
   isActiveStream: boolean;
   streamStage?: "gathering_context" | "thinking" | null;
   isSpeaking: boolean;
@@ -366,30 +383,34 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
       ? readStudyPlanPreview(message.content, studyPlanWorkspaceIds)
       : null;
   const isUser = message.role === "user";
-  const bubbleClass = isExpanded
-    ? isUser
-      ? "mb-5 ml-auto w-fit max-w-[78%] min-w-0 rounded-[var(--radius-card)] bg-[var(--color-accent-soft)] px-4 py-3 text-sm text-[var(--color-ink)] break-words [overflow-wrap:anywhere]"
-      : "mb-6 flex min-w-0 max-w-full items-start gap-3.5 text-sm text-[var(--color-ink)] break-words [overflow-wrap:anywhere]"
-    : `mb-3 min-w-0 max-w-full rounded-xl p-3 text-xs break-words [overflow-wrap:anywhere] ${
-        isUser
-          ? "ml-6 bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
-          : "mr-4 border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-[0_2px_8px_rgba(35,51,60,0.04)]"
-      }`;
+  const rowClass = `${isFirst ? "" : "border-t border-hairline pt-4"} ${
+    isExpanded ? "mb-5" : "mb-4"
+  } min-w-0 max-w-full break-words [overflow-wrap:anywhere]`;
   return (
-    <div className={bubbleClass}>
-      {isExpanded && !isUser && (
-        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-          <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-      {message.attached_lesson_title && (
-        <p className="mb-2 flex items-center gap-1 border-b border-[var(--color-border)] pb-1.5 text-[9px] font-semibold text-[var(--color-accent)]">
-          <BookOpen className="h-3 w-3" />
-          {message.attached_lesson_title}
-        </p>
-      )}
-      <div className={`prose lesson-prose max-w-none break-words [overflow-wrap:anywhere] select-text ${isExpanded ? "prose-sm" : "prose-xs"}`}>
+    <div className={rowClass}>
+      <div className="mb-1.5 flex items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink-3">
+          {!isUser && (
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+            />
+          )}
+          {isUser ? "You" : "Tutor"}
+        </span>
+      </div>
+      <div
+        className={
+          isUser
+            ? `rounded-card border border-hairline bg-well px-3.5 py-2.5 text-ink-1 ${
+                isExpanded ? "text-[14px] leading-[1.6]" : "text-[13px] leading-[1.55]"
+              }`
+            : `min-w-0 text-ink-1 ${
+                isExpanded ? "text-[14px] leading-[1.65]" : "text-[13px] leading-[1.6]"
+              }`
+        }
+      >
+      <div className="prose lesson-prose max-w-none break-words [overflow-wrap:anywhere] select-text [font-size:inherit] [line-height:inherit]">
         {message.content ? (
           <RichContent>{visibleTutorContent(message.content)}</RichContent>
         ) : message.role === "assistant" && isActiveStream ? (
@@ -407,43 +428,45 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
         {message.role === "assistant" &&
           isActiveStream &&
           message.content && (
-            <span className="ml-1 inline-block h-3 w-1 bg-[var(--color-accent)] opacity-75 align-middle" />
+            <span className="ml-1 inline-block h-3 w-1 bg-accent opacity-75 align-middle" />
           )}
       </div>
       {plan && (
         <section
           aria-label="Study calendar preview"
-          className="mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3"
+          className="mt-3 rounded-card border border-hairline bg-raised p-3 shadow-card"
         >
-          <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-ink)]">
-            <CalendarDays className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+          <h4 className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-ink-1">
+            <CalendarDays className="h-3.5 w-3.5 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             Study calendar plan
           </h4>
-          <div className="space-y-2">
+          <div className="divide-y divide-hairline border-t border-hairline">
             {plan.events.map((planEvent, index) => {
               const isSelected = plan.selectedIndexes.includes(index);
               return (
                 <div
                   key={`${message.id}-plan-${index}`}
-                  className="flex items-start gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] p-2"
+                  className="flex items-start gap-2.5 py-2.5"
                 >
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    disabled={plan.addedCount !== null || isAddingStudyPlan}
-                    onChange={(event) =>
-                      onUpdateStudyPlan(message, {
-                        ...plan,
-                        selectedIndexes: event.target.checked
-                          ? [...plan.selectedIndexes, index]
-                          : plan.selectedIndexes.filter(
-                              (selectedIndex) => selectedIndex !== index
-                            ),
-                      })
-                    }
-                    aria-label={`Select ${planEvent.title}`}
-                    className="mt-1 accent-[var(--color-accent)]"
-                  />
+                  <label className="-ml-1 flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center shell:min-h-8 shell:min-w-8">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      disabled={plan.addedCount !== null || isAddingStudyPlan}
+                      onChange={(event) =>
+                        onUpdateStudyPlan(message, {
+                          ...plan,
+                          selectedIndexes: event.target.checked
+                            ? [...plan.selectedIndexes, index]
+                            : plan.selectedIndexes.filter(
+                                (selectedIndex) => selectedIndex !== index
+                              ),
+                        })
+                      }
+                      aria-label={`Select ${planEvent.title}`}
+                      className="h-5 w-5 accent-[var(--color-accent)]"
+                    />
+                  </label>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <input
                       type="text"
@@ -467,7 +490,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
                         });
                       }}
                       aria-label={`Event ${index + 1} title`}
-                      className="w-full rounded border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink)] disabled:opacity-70"
+                      className="min-h-11 w-full rounded-control border border-hairline bg-well px-2.5 py-1 text-[12px] font-medium text-ink-1 outline-none focus:border-strong-line disabled:opacity-70 shell:min-h-8"
                     />
                     <input
                       type="date"
@@ -490,7 +513,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
                         });
                       }}
                       aria-label={`Event ${index + 1} date`}
-                      className="rounded border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[10px] text-[var(--color-ink)] disabled:opacity-70"
+                      className="min-h-11 rounded-control border border-hairline bg-well px-2 py-1 font-mono text-[11px] text-ink-2 outline-none focus:border-strong-line disabled:opacity-70 shell:min-h-8"
                     />
                   </div>
                 </div>
@@ -498,7 +521,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
             })}
           </div>
           {plan.addedCount !== null ? (
-            <p className="mt-2 text-[10px] font-semibold text-[var(--color-accent)]" role="status">
+            <p className="mt-2 border-t border-hairline pt-2 text-[12px] font-medium text-success" role="status">
               Added {plan.addedCount} {plan.addedCount === 1 ? "event" : "events"}
             </p>
           ) : (
@@ -506,7 +529,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
               type="button"
               onClick={() => onAddStudyPlan(message, plan)}
               disabled={!plan.selectedIndexes.length || isAddingStudyPlan}
-              className="mt-2 rounded-md bg-[var(--color-accent-button)] px-3 py-1.5 text-[10px] font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+              className="btn-tactile btn-tactile-primary mt-2 min-h-11 rounded-control px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50 shell:min-h-9"
             >
               {isAddingStudyPlan
                 ? "Adding…"
@@ -516,7 +539,7 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
         </section>
       )}
       {message.citations.length > 0 && (
-        <p className="mt-2 border-t border-[var(--color-border)] pt-1.5 text-[10px] text-[var(--color-accent)]">
+        <p className="mt-2.5 border-t border-hairline pt-2 text-[12px] text-ink-3">
           Sources: {message.citations.join(", ")}
         </p>
       )}
@@ -527,22 +550,28 @@ const TutorMessageBubble = memo(function TutorMessageBubble({
             onClick={() => onToggleSpeak(message)}
             aria-label={isSpeaking ? "Stop reading message" : "Read message aloud"}
             title={isSpeaking ? "Stop reading" : "Read aloud"}
-            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
+            className={`inline-flex items-center gap-1 rounded-control px-2 py-1 text-[12px] font-medium transition ${
               isSpeaking
-                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                ? "bg-accent-soft text-accent"
+                : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
             }`}
           >
             {isSpeaking ? (
-              <VolumeX className="h-3 w-3" />
+              <VolumeX className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             ) : (
-              <Volume2 className="h-3 w-3" />
+              <Volume2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             )}
             <span>{isSpeaking ? "Stop" : "Listen"}</span>
           </button>
         </div>
       )}
       </div>
+      {message.attached_lesson_title && (
+        <span className="mt-1.5 inline-flex min-w-0 max-w-full items-center gap-1 text-[11px] text-ink-4">
+          <BookOpen className="h-3 w-3 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+          <span className="truncate">{message.attached_lesson_title}</span>
+        </span>
+      )}
     </div>
   );
 });
@@ -568,7 +597,7 @@ export function TutorDrawer({
   const [isRendered, setIsRendered] = useState(isOpen);
   const [isVisible, setIsVisible] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [input, setInput] = useState("");
+  const [draft, setDraft] = useState("");
   const [threads, setThreads] = useState<TutorThread[]>([]);
   const [deleteConfirmation, setDeleteConfirmation] =
     useState<TutorDeleteConfirmation | null>(null);
@@ -593,8 +622,10 @@ export function TutorDrawer({
     Pick<TutorPayload, "totalTokens" | "savedPercent"> | null
   >(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const [showTutorTelemetry, setShowTutorTelemetry] = useState(
+    shouldShowTutorTelemetry
+  );
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(
     null
   );
@@ -611,6 +642,9 @@ export function TutorDrawer({
   const activeThreadIdRef = useRef<string | null>(null);
   const skipLoadThreadRef = useRef<string | null>(null);
   const skipAutoSelectThreadRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const detachedLessonIdsRef = useRef<Set<string>>(new Set());
+  const preserveAutoAttachRef = useRef<TutorLessonContext | null>(null);
   const threadLoadGenerationRef = useRef(0);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
@@ -634,7 +668,7 @@ export function TutorDrawer({
     composer.style.height = `${Math.min(composer.scrollHeight, maxHeight)}px`;
     composer.style.overflowY =
       composer.scrollHeight > maxHeight ? "auto" : "hidden";
-  }, [input, isRendered]);
+  }, [draft, isRendered]);
   const isLoadingOlderRef = useRef(false);
   const shouldStickToBottomRef = useRef(true);
   const forceScrollToBottomRef = useRef(false);
@@ -781,7 +815,7 @@ export function TutorDrawer({
       icon: Trash2,
     },
   ];
-  const slashTokenMatch = input.trimStart().match(/^\/[a-z]*$/i);
+  const slashTokenMatch = draft.trimStart().match(/^\/[a-z]*$/i);
   const filteredSlashCommands = slashTokenMatch
     ? slashCommands.filter((item) =>
         item.command.startsWith(slashTokenMatch[0].toLowerCase())
@@ -795,7 +829,7 @@ export function TutorDrawer({
 
   useEffect(() => {
     if (!isSlashAutocompleteOpen) return;
-    slashItemRefs.current[clampedSlashMenuIndex]?.scrollIntoView({
+    scrollWithinContainer(slashItemRefs.current[clampedSlashMenuIndex], {
       block: "nearest",
     });
   }, [isSlashAutocompleteOpen, clampedSlashMenuIndex]);
@@ -819,18 +853,35 @@ export function TutorDrawer({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) {
-      setDeleteConfirmation(null);
-      setIsActionsMenuOpen(false);
-      setIsHistoryOpen(false);
-      setIsSettingsOpen(false);
-      stopSpeaking();
-      setSpeakingMessageId(null);
-      stopDictationRef.current?.();
-      stopDictationRef.current = null;
-      setIsListening(false);
+    if (isOpen) {
+      setShowTutorTelemetry(shouldShowTutorTelemetry());
+      return;
     }
+    preserveAutoAttachRef.current = null;
+    setDeleteConfirmation(null);
+    setIsActionsMenuOpen(false);
+    setIsHistoryOpen(false);
+    stopSpeaking();
+    setSpeakingMessageId(null);
+    stopDictationRef.current?.();
+    stopDictationRef.current = null;
+    setIsListening(false);
   }, [isOpen]);
+
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (
+      isOpen &&
+      !wasOpen &&
+      activeLesson &&
+      !detachedLessonIdsRef.current.has(activeLesson.id)
+    ) {
+      const lessonContext = toLessonContext(activeLesson);
+      preserveAutoAttachRef.current = lessonContext;
+      setAttachedLesson(lessonContext);
+    }
+  }, [isOpen, activeLesson]);
 
   useEffect(() => {
     return () => {
@@ -930,7 +981,7 @@ export function TutorDrawer({
     stopDictationRef.current = startDictation({
       onFinalTranscript: (transcript) => {
         if (!transcript) return;
-        setInput((current) =>
+        setDraft((current) =>
           current.trim() ? `${current.trimEnd()} ${transcript}` : transcript
         );
       },
@@ -962,12 +1013,8 @@ export function TutorDrawer({
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      if (isSettingsOpen) {
-        setIsSettingsOpen(false);
-        setIsActionsMenuOpen(true);
-      } else if (isHistoryOpen) {
+      if (isHistoryOpen) {
         setIsHistoryOpen(false);
-        setIsActionsMenuOpen(true);
       } else if (isActionsMenuOpen) {
         setIsActionsMenuOpen(false);
       } else {
@@ -976,10 +1023,10 @@ export function TutorDrawer({
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [isActionsMenuOpen, isHistoryOpen, isOpen, isSettingsOpen, onClose]);
+  }, [isActionsMenuOpen, isHistoryOpen, isOpen, onClose]);
 
   useEffect(() => {
-    if (!isOpen || (!isActionsMenuOpen && !isSettingsOpen && !isHistoryOpen)) {
+    if (!isOpen || (!isActionsMenuOpen && !isHistoryOpen)) {
       return;
     }
     const handleOutsidePointerDown = (event: PointerEvent) => {
@@ -988,14 +1035,13 @@ export function TutorDrawer({
         !popoverContainerRef.current?.contains(event.target)
       ) {
         setIsActionsMenuOpen(false);
-        setIsSettingsOpen(false);
         setIsHistoryOpen(false);
       }
     };
     document.addEventListener("pointerdown", handleOutsidePointerDown);
     return () =>
       document.removeEventListener("pointerdown", handleOutsidePointerDown);
-  }, [isActionsMenuOpen, isHistoryOpen, isOpen, isSettingsOpen]);
+  }, [isActionsMenuOpen, isHistoryOpen, isOpen]);
 
   useEffect(() => {
     enterFramesRef.current.forEach((frame) => cancelAnimationFrame(frame));
@@ -1059,7 +1105,9 @@ export function TutorDrawer({
         if (!active) return;
         setThreads(loadedThreads);
         const currentId = activeThreadIdRef.current;
+        const preserveLesson = preserveAutoAttachRef.current;
         if (!currentId && skipAutoSelectThreadRef.current) {
+          preserveAutoAttachRef.current = null;
           return;
         }
         const currentThread = loadedThreads.find(
@@ -1068,9 +1116,14 @@ export function TutorDrawer({
         const nextThread = currentThread ?? loadedThreads[0] ?? null;
         if (nextThread?.id !== currentId) {
           setCurrentThread(nextThread?.id ?? null);
-          setAttachedLesson(nextThread?.lessonContext ?? null);
+          setAttachedLesson(preserveLesson ?? nextThread?.lessonContext ?? null);
         } else if (nextThread && !currentId) {
-          setAttachedLesson(nextThread.lessonContext);
+          setAttachedLesson(preserveLesson ?? nextThread.lessonContext);
+        } else if (preserveLesson) {
+          setAttachedLesson(preserveLesson);
+        }
+        if (preserveLesson) {
+          preserveAutoAttachRef.current = null;
         }
       })
       .catch((error: unknown) => onToast(`Unable to load tutor history: ${errorMessage(error)}`));
@@ -1231,41 +1284,44 @@ export function TutorDrawer({
 
   const stopGeneration = () => controllerRef.current?.abort();
 
-  const handleSend = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const prompt = input.trim();
+  const handleSend = async (
+    event?: FormEvent<HTMLFormElement> | null,
+    promptOverride?: string
+  ) => {
+    event?.preventDefault();
+    const prompt = (promptOverride ?? draft).trim();
     if (!prompt) return;
 
     const workspaceMatch = prompt.match(
       /^\/(?:study-space|workspace)(?:\s+([\s\S]*))?$/i
     );
     if (workspaceMatch && onSlashAction) {
-      setInput("");
+      setDraft("");
       onSlashAction("new_workspace", workspaceMatch[1]?.trim() || undefined);
       return;
     }
     if (/^\/curriculum$/i.test(prompt) && onSlashAction) {
-      setInput("");
+      setDraft("");
       onSlashAction("new_curriculum");
       return;
     }
     if (/^\/quiz$/i.test(prompt) && onSlashAction) {
-      setInput("");
+      setDraft("");
       onSlashAction("start_quiz");
       return;
     }
     if (/^\/flashcards$/i.test(prompt) && onSlashAction && flashcardsEnabled) {
-      setInput("");
+      setDraft("");
       onSlashAction("open_flashcards");
       return;
     }
     if (/^\/vault$/i.test(prompt) && onSlashAction) {
-      setInput("");
+      setDraft("");
       onSlashAction("open_vault");
       return;
     }
     if (/^\/clear$/i.test(prompt)) {
-      setInput("");
+      setDraft("");
       if (activeThreadIdRef.current) {
         void requestChatHistoryClear();
       } else {
@@ -1363,12 +1419,12 @@ export function TutorDrawer({
       await insertTutorMessage(userMessage);
       await insertTutorMessage(assistantMessage);
     } catch (error) {
-      setInput(prompt);
+      setDraft(prompt);
       onToast(`Unable to save tutor message: ${errorMessage(error)}`);
       return;
     }
 
-    setInput("");
+    setDraft("");
     shouldStickToBottomRef.current = true;
     setMessages((current) =>
       activeThreadIdRef.current === threadId
@@ -1528,6 +1584,7 @@ export function TutorDrawer({
   const createNewChat = () => {
     stopGeneration();
     skipAutoSelectThreadRef.current = true;
+    preserveAutoAttachRef.current = null;
     setCurrentThread(null);
     setAttachedLesson(null);
     setPayloadMetrics(null);
@@ -1539,6 +1596,11 @@ export function TutorDrawer({
 
   const createNewChatRef = useRef(createNewChat);
   createNewChatRef.current = createNewChat;
+  const activeLessonRef = useRef(activeLesson);
+  activeLessonRef.current = activeLesson;
+  const updateAttachedLessonRef = useRef<
+    (lessonContext: TutorLessonContext | null) => Promise<void>
+  >(async () => {});
 
   useEffect(() => {
     if (!commandRequest) return;
@@ -1550,10 +1612,36 @@ export function TutorDrawer({
     } else if (commandRequest.action === "open_thread" && commandRequest.threadId) {
       stopGeneration();
       skipAutoSelectThreadRef.current = false;
+      preserveAutoAttachRef.current = null;
       setCurrentThread(commandRequest.threadId);
       setPayloadMetrics(null);
       setIsHistoryOpen(false);
       setRenamingThreadId(null);
+    } else if (commandRequest.action === "ask_prompt") {
+      setIsHistoryOpen(false);
+      setIsActionsMenuOpen(false);
+      const currentActiveLesson = activeLessonRef.current;
+      if (
+        currentActiveLesson &&
+        commandRequest.lessonNodeId !== null &&
+        (!commandRequest.lessonNodeId ||
+          currentActiveLesson.id === commandRequest.lessonNodeId)
+      ) {
+        const lessonContext = toLessonContext(currentActiveLesson);
+        detachedLessonIdsRef.current.delete(currentActiveLesson.id);
+        preserveAutoAttachRef.current = lessonContext;
+        void updateAttachedLessonRef.current(lessonContext);
+      }
+      if (typeof commandRequest.prompt === "string") {
+        setDraft(commandRequest.prompt);
+      }
+      window.requestAnimationFrame(() => {
+        const composer = composerRef.current;
+        if (!composer) return;
+        composer.focus();
+        const end = composer.value.length;
+        composer.setSelectionRange(end, end);
+      });
     }
     onCommandHandled?.(commandRequest.requestId);
   }, [commandRequest, onCommandHandled]);
@@ -1675,6 +1763,7 @@ export function TutorDrawer({
     }
     setAttachedLesson(lessonContext);
   };
+  updateAttachedLessonRef.current = updateAttachedLesson;
 
   const handleClearChat = async (threadId: string) => {
     if (threadId === activeThreadIdRef.current) stopGeneration();
@@ -1730,8 +1819,6 @@ export function TutorDrawer({
   const activeThread = threads.find(
     (thread) => thread.id === activeThreadId
   );
-  const isTutorPopoverOpen =
-    isActionsMenuOpen || isSettingsOpen || isHistoryOpen;
   const availableLesson = activeLesson
     ? toLessonContext(activeLesson)
     : null;
@@ -1741,7 +1828,7 @@ export function TutorDrawer({
       onTransitionEnd={handleTransitionEnd}
       aria-hidden={!isOpen}
       inert={!isOpen}
-      className={`tutor-drawer-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] ${
+      className={`tutor-drawer-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-hairline bg-canvas ${
         isExpanded ? "tutor-drawer-panel-expanded" : ""
       } ${
         isVisible ? "tutor-drawer-panel-visible" : ""
@@ -1750,158 +1837,117 @@ export function TutorDrawer({
       {/* Header */}
       <div
         ref={popoverContainerRef}
-        className="relative flex min-w-0 items-center gap-3 border-b border-[var(--color-border)] px-3 py-3"
+        className="relative flex min-h-14 min-w-0 items-center gap-2 border-b border-hairline bg-canvas px-3.5 py-2"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-            <Bot className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-xs font-bold text-[var(--color-ink)]">
-              {chatSettings.interactionStyle === "tutor"
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full bg-accent"
+          />
+          <h3
+            className="truncate whitespace-nowrap font-serif text-[16px] font-medium tracking-[-0.015em] text-ink-1"
+            title={
+              activeThread?.title ??
+              (chatSettings.interactionStyle === "tutor"
                 ? "Socratic tutor"
-                : "AI assistant"}
-            </h3>
-            <p className="truncate text-[10px] text-[var(--color-muted)]">
-              {activeThread?.title ??
-                (chatSettings.interactionStyle === "tutor"
-                  ? "Guided learning · study materials"
-                  : "Direct answers · study materials")}
-            </p>
-          </div>
+                : "AI assistant")
+            }
+          >
+            {chatSettings.interactionStyle === "tutor"
+              ? "Socratic tutor"
+              : "AI assistant"}
+          </h3>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setIsActionsMenuOpen(false);
+              setIsHistoryOpen((open) => !open);
+            }}
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-control text-[12px] font-medium transition shell:min-h-8 ${
+              isExpanded ? "px-2.5 shell:min-w-0" : "shell:h-8 shell:w-8 shell:min-w-8"
+            } ${
+              isHistoryOpen
+                ? "bg-well text-ink-1"
+                : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
+            }`}
+            aria-label="Chat history"
+            aria-expanded={isHistoryOpen}
+            title="Chat history"
+          >
+            <History className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            {isExpanded && <span>History</span>}
+          </button>
           <button
             type="button"
             onClick={() => void createNewChat()}
-            className="grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+            className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-8 shell:w-8 shell:min-h-8 shell:min-w-8"
             aria-label="New chat"
             title="New chat"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => setIsExpanded((e) => !e)}
             data-panel-expand="true"
-            className="panel-expand-toggle hidden h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] shell:grid"
+            className="panel-expand-toggle hidden min-h-11 min-w-11 place-items-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 shell:grid shell:h-8 shell:w-8 shell:min-h-8 shell:min-w-8"
             aria-label={isExpanded ? "Collapse tutor panel" : "Expand tutor panel"}
             aria-pressed={isExpanded}
             title={isExpanded ? "Collapse" : "Expand"}
           >
             {isExpanded ? (
-              <Shrink className="h-4 w-4" aria-hidden="true" />
+              <Minimize2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             ) : (
-              <Expand className="h-4 w-4" aria-hidden="true" />
+              <Maximize2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             )}
           </button>
           <button
             type="button"
             onClick={() => {
-              setIsSettingsOpen(false);
               setIsHistoryOpen(false);
               setIsActionsMenuOpen((open) => !open);
             }}
-            className={`grid h-9 w-9 place-items-center rounded-lg transition hover:bg-[var(--color-hover)] ${
-              isTutorPopoverOpen
-                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                : "text-[var(--color-muted)]"
+            className={`grid min-h-11 min-w-11 place-items-center rounded-control transition shell:h-8 shell:w-8 shell:min-h-8 shell:min-w-8 ${
+              isActionsMenuOpen
+                ? "bg-well text-ink-1"
+                : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
             }`}
             aria-label="More tutor actions"
-            aria-expanded={isTutorPopoverOpen}
+            aria-expanded={isActionsMenuOpen}
             title="More tutor actions"
           >
-            <MoreHorizontal className="h-4 w-4" />
+            <MoreHorizontal className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="group/close grid h-9 w-9 place-items-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+            className="group/close grid min-h-11 min-w-11 place-items-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] shell:h-8 shell:w-8 shell:min-h-8 shell:min-w-8"
             aria-label="Close tutor panel"
             title="Close tutor panel"
           >
-            <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" aria-hidden="true" />
+            <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
           </button>
         </div>
 
         <AnimatedPresence
           present={isActionsMenuOpen}
           motion="popover"
-          className="absolute right-12 top-full z-40 mt-2 w-56"
+          className="absolute right-3 top-full z-40 mt-1.5 w-64"
           exitDuration={170}
         >
           <div
-            role="menu"
             aria-label="Tutor actions"
-            className="motion-popover overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[0_16px_44px_rgba(31,43,51,0.18)]"
+            className="motion-popover space-y-3 rounded-card border border-hairline bg-overlay p-3 shadow-overlay"
           >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                setIsHistoryOpen(false);
-                setIsSettingsOpen((open) => !open);
-              }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
-            >
-              <Settings2 className="h-4 w-4 text-[var(--color-muted)]" />
-              Chat settings
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                setIsSettingsOpen(false);
-                setIsHistoryOpen((open) => !open);
-              }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
-            >
-              <History className="h-4 w-4 text-[var(--color-muted)]" />
-              Chat history
-            </button>
-            <div className="my-1 border-t border-[var(--color-border)]" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                void requestChatHistoryClear();
-              }}
-              disabled={
-                !activeThreadId || preparingDeleteThreadId === activeThreadId
-              }
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-[var(--color-warning)] transition hover:bg-[var(--color-warning)]/10 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Trash2 className="h-4 w-4" />
-              Clear current chat
-            </button>
-          </div>
-        </AnimatedPresence>
-
-        <AnimatedPresence
-          present={isSettingsOpen}
-          motion="popover"
-          className="absolute right-3 top-full z-30 mt-2 w-64"
-          exitDuration={170}
-        >
-          <div className="motion-popover space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-3 shadow-[0_16px_44px_rgba(31,43,51,0.18)]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsSettingsOpen(false);
-                setIsActionsMenuOpen(true);
-              }}
-              className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-[10px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Back to tutor actions
-            </button>
-            <p className="font-mono text-[9px] font-semibold text-[var(--color-muted)]">
-              Chat behavior
-            </p>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--color-panel-subtle)] p-1">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              <p className="text-[12px] font-medium text-ink-3">
+                Chat settings
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-0.5 rounded-control border border-hairline bg-well p-0.5">
               <button
                 type="button"
                 aria-pressed={chatSettings.interactionStyle === "tutor"}
@@ -1911,10 +1957,10 @@ export function TutorDrawer({
                     interactionStyle: "tutor",
                   })
                 }
-                className={`rounded-md px-2 py-2 text-[10px] font-semibold transition ${
+                className={`rounded-xs px-2 py-1.5 text-[12px] font-medium transition ${
                   chatSettings.interactionStyle === "tutor"
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-sm"
-                    : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                    ? "border border-hairline bg-raised text-ink-1"
+                    : "border border-transparent text-ink-2 hover:text-ink-1"
                 }`}
               >
                 Socratic tutor
@@ -1928,87 +1974,93 @@ export function TutorDrawer({
                     interactionStyle: "assistant",
                   })
                 }
-                className={`rounded-md px-2 py-2 text-[10px] font-semibold transition ${
+                className={`rounded-xs px-2 py-1.5 text-[12px] font-medium transition ${
                   chatSettings.interactionStyle === "assistant"
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-sm"
-                    : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                    ? "border border-hairline bg-raised text-ink-1"
+                    : "border border-transparent text-ink-2 hover:text-ink-1"
                 }`}
               >
                 AI assistant
               </button>
             </div>
-            <p className="text-[10px] leading-4 text-[var(--color-muted)]">
+            <p className="text-[12px] leading-4 text-ink-3">
               {chatSettings.interactionStyle === "tutor"
                 ? "Guides you with questions and explanations."
                 : "Answers directly without forcing a tutoring style."}
             </p>
-            <label className="flex items-center justify-between gap-3 text-[11px] text-[var(--color-ink)]">
-              <span>Ask follow-up questions</span>
-              <input
-                type="checkbox"
-                checked={chatSettings.askFollowUpQuestions}
-                onChange={(event) =>
-                  updateChatSettings({
-                    ...chatSettings,
-                    askFollowUpQuestions: event.target.checked,
-                  })
+            <div className="divide-y divide-hairline border-t border-hairline">
+              <div className="flex items-center justify-between gap-3 py-2.5 text-[12px] text-ink-1">
+                <span>Ask follow-up questions</span>
+                <ToggleSwitch
+                  checked={chatSettings.askFollowUpQuestions}
+                  onChange={(next) =>
+                    updateChatSettings({
+                      ...chatSettings,
+                      askFollowUpQuestions: next,
+                    })
+                  }
+                  aria-label="Ask follow-up questions"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 text-[12px] text-ink-1">
+                <span>Prefer concise replies</span>
+                <ToggleSwitch
+                  checked={chatSettings.preferConciseReplies}
+                  onChange={(next) =>
+                    updateChatSettings({
+                      ...chatSettings,
+                      preferConciseReplies: next,
+                    })
+                  }
+                  aria-label="Prefer concise replies"
+                />
+              </div>
+            </div>
+            <div className="border-t border-hairline pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsActionsMenuOpen(false);
+                  void requestChatHistoryClear();
+                }}
+                disabled={
+                  !activeThreadId || preparingDeleteThreadId === activeThreadId
                 }
-                aria-label="Ask follow-up questions"
-                className="accent-[var(--color-accent)]"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3 text-[11px] text-[var(--color-ink)]">
-              <span>Prefer concise replies</span>
-              <input
-                type="checkbox"
-                checked={chatSettings.preferConciseReplies}
-                onChange={(event) =>
-                  updateChatSettings({
-                    ...chatSettings,
-                    preferConciseReplies: event.target.checked,
-                  })
-                }
-                aria-label="Prefer concise replies"
-                className="accent-[var(--color-accent)]"
-              />
-            </label>
+                className="flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-[12px] font-medium text-danger transition hover:bg-[var(--color-danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                Clear current chat
+              </button>
+            </div>
           </div>
         </AnimatedPresence>
 
         <AnimatedPresence
           present={isHistoryOpen}
           motion="popover"
-          className="absolute right-3 top-full z-30 mt-2 w-[min(340px,calc(100vw-32px))]"
+          className="absolute right-3 top-full z-30 mt-1.5 w-[min(340px,calc(100vw-32px))]"
           exitDuration={170}
         >
-          <div className="motion-popover origin-top-right max-h-[min(60vh,480px)] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-2 shadow-[0_16px_44px_rgba(31,43,51,0.18)]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsHistoryOpen(false);
-                setIsActionsMenuOpen(true);
-              }}
-              className="mb-1 inline-flex items-center gap-1 rounded-md px-1 py-1 text-[10px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Back to tutor actions
-            </button>
+          <div className="motion-popover origin-top-right max-h-[min(60vh,480px)] overflow-y-auto rounded-card border border-hairline bg-overlay p-2 shadow-overlay">
+            <p className="px-2 pb-1.5 pt-0.5 text-[12px] font-medium text-ink-3">
+              Chat history
+            </p>
             {groupedThreads.length === 0 ? (
-              <p className="px-3 py-5 text-center text-xs text-[var(--color-muted)]">
+              <p className="px-3 py-5 text-center text-[13px] text-ink-3">
                 No tutor chats yet.
               </p>
             ) : (
               groupedThreads.map((group) => (
                 <section key={group.title} className="mb-2 last:mb-0">
-                  <h4 className="px-2 py-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+                  <h4 className="px-2 py-1 text-[12px] font-medium text-ink-3">
                     {group.title}
                   </h4>
                   {group.threads.map((thread) => (
                     <div
                       key={thread.id}
-                      className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 ${
+                      className={`group flex items-center gap-1 rounded-control px-2 py-1.5 ${
                         thread.id === activeThreadId
-                          ? "bg-[var(--color-accent-soft)]"
+                          ? "bg-accent-soft text-accent"
                           : "hover:bg-[var(--color-hover)]"
                       }`}
                     >
@@ -2029,15 +2081,15 @@ export function TutorDrawer({
                                 setRenameValue("");
                               }
                             }}
-                            className="min-w-0 flex-1 rounded border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1 text-[11px] text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                            className="min-w-0 flex-1 rounded-xs border border-hairline bg-raised px-2 py-1 text-[12px] text-ink-1 outline-none focus:border-strong-line"
                             aria-label="Chat title"
                           />
                           <button
                             type="submit"
-                            className="rounded p-1 text-[var(--color-accent)] hover:bg-[var(--color-panel)]"
+                            className="rounded-xs p-1 text-accent hover:bg-raised"
                             aria-label="Save chat title"
                           >
-                            <Check className="h-3 w-3" />
+                            <Check className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} />
                           </button>
                         </form>
                       ) : (
@@ -2045,7 +2097,7 @@ export function TutorDrawer({
                           <button
                             type="button"
                             onClick={() => selectThread(thread)}
-                            className="min-w-0 flex-1 truncate text-left text-[11px] text-[var(--color-ink)]"
+                            className="min-w-0 flex-1 truncate text-left text-[13px] text-ink-1 hover:bg-transparent"
                           >
                             {thread.title}
                           </button>
@@ -2055,24 +2107,24 @@ export function TutorDrawer({
                               setRenamingThreadId(thread.id);
                               setRenameValue(thread.title);
                             }}
-                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-[var(--color-panel)] hover:text-[var(--color-ink)] group-hover:opacity-100 focus:opacity-100"
+                            className="mobile-action-control grid place-items-center rounded-xs p-1 text-ink-3 opacity-0 transition hover:bg-raised hover:text-ink-1 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none),(pointer:coarse)]:opacity-100"
                             title="Rename chat"
                             aria-label={`Rename ${thread.title}`}
                           >
-                            <Pencil className="h-3 w-3" />
+                            <Pencil className="h-3 w-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
                             onClick={() => void requestThreadDeletion(thread)}
                             disabled={preparingDeleteThreadId === thread.id}
-                            className="mobile-action-control rounded p-1 text-[var(--color-muted)] opacity-0 transition hover:bg-rose-50 hover:text-rose-700 group-hover:opacity-100 focus:opacity-100"
+                            className="mobile-action-control grid place-items-center rounded-xs p-1 text-ink-3 opacity-0 transition hover:bg-[var(--color-danger-soft)] hover:text-danger group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 disabled:opacity-40 [@media(hover:none),(pointer:coarse)]:opacity-100"
                             title="Delete chat"
                             aria-label={`Delete ${thread.title}`}
                           >
                             {preparingDeleteThreadId === thread.id ? (
                               <LoaderCircle className="h-3 w-3 animate-spin" />
                             ) : (
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="h-3 w-3" strokeWidth={ICON_STROKE_WIDTH} />
                             )}
                           </button>
                         </>
@@ -2089,78 +2141,232 @@ export function TutorDrawer({
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className={`mobile-native-scroll min-h-0 flex-1 overflow-y-auto bg-[var(--color-panel-subtle)] select-text ${
-          isExpanded ? "px-4 py-6" : "p-4"
+        className={`mobile-native-scroll min-h-0 flex-1 overflow-y-auto bg-canvas select-text ${
+          isExpanded ? "px-6 py-7" : "px-4 py-4"
         }`}
       >
-        <div className={isExpanded ? "mx-auto max-w-3xl" : undefined}>
+        <div className={isExpanded ? "mx-auto max-w-2xl" : undefined}>
         <div ref={topSentinelRef} className="h-px" />
         {isLoadingOlder && (
           <div
             aria-live="polite"
-            className="sticky top-1 z-10 mx-auto -mb-6 flex h-6 w-fit items-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-[10px] text-[var(--color-muted)] shadow-sm"
+            className="sticky top-1 z-10 mx-auto -mb-6 flex h-6 w-fit items-center rounded-control border border-hairline bg-overlay px-2.5 text-[12px] text-ink-3 shadow-overlay"
           >
             Loading earlier messages…
           </div>
         )}
         {isLoadingThread ? (
           <div className="flex h-full items-center justify-center">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
           </div>
         ) : messages.length === 0 ? (
           <div
             className={
               isExpanded
-                ? "mx-auto my-12 max-w-xl text-center text-sm leading-6 text-[var(--color-muted)]"
-                : "rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 text-xs leading-5 text-[var(--color-muted)]"
+                ? "mx-auto my-10 max-w-lg text-center"
+                : "py-5"
             }
           >
-            {isExpanded && (
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-card)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-                <Bot className="h-6 w-6" aria-hidden="true" />
-              </div>
-            )}
-            <p
+            <h4
               className={
                 isExpanded
-                  ? "font-serif text-2xl font-semibold tracking-tight text-[var(--color-ink)]"
-                  : "font-medium text-[var(--color-ink)]"
+                  ? "font-serif text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1"
+                  : "font-serif text-[22px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1"
               }
             >
               {chatSettings.interactionStyle === "tutor"
                 ? "What would you like to learn?"
                 : "What can I help you with?"}
-            </p>
-            <p className={isExpanded ? "mt-2 text-sm" : "mt-1.5"}>
+            </h4>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               {chatSettings.interactionStyle === "tutor"
-                ? "Ask about a concept or your notes. Switch to AI assistant in settings for direct answers."
-                : "Ask anything, or attach a lesson to include it as context."}
+                ? "Guided questions to help you reason through ideas."
+                : "Clear, direct explanations grounded in your notes."}
             </p>
+
+            {/* Quick 1-tap mode switcher */}
             <div
-              className={`mt-4 flex flex-wrap gap-2 ${
-                isExpanded ? "mt-6 justify-center" : ""
+              role="group"
+              aria-label="Tutor response style"
+              className={`mt-4 inline-flex items-center gap-0.5 rounded-control border border-hairline bg-well p-0.5 ${
+                isExpanded ? "mx-auto" : ""
               }`}
             >
-              {[
-                "Explain a concept step by step",
-                "Help me make a study plan",
-              ].map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => {
-                    setInput(prompt);
-                    composerRef.current?.focus();
-                  }}
-                  className={`rounded-full border border-[var(--color-border)] px-3 py-2 font-medium text-[var(--color-accent)] transition hover:bg-[var(--color-accent-soft)] ${
-                    isExpanded
-                      ? "bg-[var(--color-panel)] px-4 py-2 text-xs shadow-sm"
-                      : "bg-[var(--color-panel-subtle)] text-[11px]"
-                  }`}
-                >
-                  {prompt}
-                </button>
-              ))}
+              <button
+                type="button"
+                aria-pressed={chatSettings.interactionStyle === "tutor"}
+                onClick={() =>
+                  updateChatSettings({
+                    ...chatSettings,
+                    interactionStyle: "tutor",
+                  })
+                }
+                className={`rounded-xs px-3 py-1 text-[12px] font-medium transition ${
+                  chatSettings.interactionStyle === "tutor"
+                    ? "bg-raised text-ink-1 shadow-card"
+                    : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
+                }`}
+              >
+                Socratic
+              </button>
+              <button
+                type="button"
+                aria-pressed={chatSettings.interactionStyle === "assistant"}
+                onClick={() =>
+                  updateChatSettings({
+                    ...chatSettings,
+                    interactionStyle: "assistant",
+                  })
+                }
+                className={`rounded-xs px-3 py-1 text-[12px] font-medium transition ${
+                  chatSettings.interactionStyle === "assistant"
+                    ? "bg-raised text-ink-1 shadow-card"
+                    : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
+                }`}
+              >
+                Direct
+              </button>
+            </div>
+
+            {attachedLesson ? (
+              <div className="mt-5 rounded-card border border-hairline bg-raised p-4 text-left shadow-card">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+                    <BookOpen
+                      className="h-4 w-4"
+                      strokeWidth={ICON_STROKE_WIDTH}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+                      Lesson context
+                    </p>
+                    <p className="truncate text-[13px] font-medium text-ink-1">
+                      {attachedLesson.title}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 grid gap-1.5">
+                  {[
+                    {
+                      label: "Explain with an analogy",
+                      icon: Lightbulb,
+                      prompt: `Explain ${attachedLesson.title} with a clear everyday analogy.`,
+                    },
+                    {
+                      label: "Quiz me on 1 tricky point",
+                      icon: HelpCircle,
+                      prompt: `Quiz me on 1 tricky point from ${attachedLesson.title}.`,
+                    },
+                    {
+                      label: "Walk through a worked example",
+                      icon: GraduationCap,
+                      prompt: `Walk through a worked example for ${attachedLesson.title}, step by step.`,
+                    },
+                  ].map((item) => {
+                    const ItemIcon = item.icon;
+                    return (
+                      <button
+                        key={item.label}
+                        type="button"
+                        disabled={isLoadingThread}
+                        onClick={() => void handleSend(null, item.prompt)}
+                        className="group/quick flex min-h-11 w-full items-center gap-2.5 rounded-control border border-hairline bg-canvas px-3 py-2 text-left text-[13px] font-medium text-ink-1 transition hover:border-strong-line hover:bg-well focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <ItemIcon
+                          className="h-3.5 w-3.5 shrink-0 text-ink-3 transition group-hover/quick:text-accent"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1">{item.label}</span>
+                        <Send
+                          className="h-3.5 w-3.5 shrink-0 text-ink-4 transition group-hover/quick:text-accent"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : availableLesson ? (
+              <button
+                type="button"
+                onClick={() => {
+                  detachedLessonIdsRef.current.delete(availableLesson.id);
+                  void updateAttachedLesson(availableLesson);
+                }}
+                className="group mt-5 flex w-full items-center gap-3 rounded-card border border-hairline bg-raised p-3.5 text-left shadow-card transition hover:border-strong-line hover:shadow-card-hover"
+              >
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-accent-soft text-accent">
+                  <BookOpen
+                    className="h-4 w-4"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+                    Active lesson
+                  </span>
+                  <span className="block truncate text-[13px] font-medium text-ink-1">
+                    Attach {availableLesson.title}
+                  </span>
+                </span>
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 text-ink-4 transition group-hover:translate-x-0.5 group-hover:text-accent"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+              </button>
+            ) : null}
+
+            <div className={`mt-5 ${isExpanded ? "mx-auto max-w-sm" : ""}`}>
+              <p className="mb-2 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+                {attachedLesson
+                  ? "Or start from a template"
+                  : "Start with a prompt"}
+              </p>
+              <div className="flex flex-col gap-2">
+                {[
+                  {
+                    label: "Explain a concept step by step",
+                    icon: Lightbulb,
+                    prompt: "Explain a concept step by step",
+                  },
+                  {
+                    label: "Help me make a study plan",
+                    icon: CalendarDays,
+                    prompt: "Help me make a study plan",
+                  },
+                ].map((item) => {
+                  const ItemIcon = item.icon;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => {
+                        setDraft(item.prompt);
+                        composerRef.current?.focus();
+                      }}
+                      className="group flex min-h-11 items-center gap-2.5 rounded-card border border-hairline bg-raised px-3.5 py-2.5 text-left text-[13px] font-medium text-ink-1 shadow-card transition hover:border-strong-line hover:bg-[var(--color-hover)] hover:shadow-card-hover"
+                    >
+                      <ItemIcon
+                        className="h-4 w-4 shrink-0 text-ink-3 transition group-hover:text-accent"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1">{item.label}</span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 shrink-0 text-ink-4 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100"
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         ) : (
@@ -2168,6 +2374,7 @@ export function TutorDrawer({
             <TutorMessageBubble
               key={message.id}
               message={message}
+              isFirst={index === 0}
               isExpanded={isExpanded}
               isActiveStream={
                 isSending && index === messages.length - 1
@@ -2210,69 +2417,59 @@ export function TutorDrawer({
         }
         className={
           isExpanded
-            ? "bg-[var(--color-panel-subtle)] px-4 pb-5 pt-2"
-            : "border-t border-[var(--color-border)] bg-[var(--color-panel)] p-3"
+            ? "border-t border-hairline bg-canvas px-6 pb-5 pt-3"
+            : "border-t border-hairline bg-canvas p-3"
         }
       >
         <div
           style={{
             paddingBottom: isDockedKeyboardVisible ? 0 : undefined,
           }}
-          className={
-            isExpanded
-              ? "mx-auto max-w-3xl rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-panel)] p-3 shadow-[0_6px_24px_rgba(35,51,60,0.06)]"
-              : undefined
-          }
+          className={isExpanded ? "mx-auto max-w-2xl" : undefined}
         >
-        <div className="mb-2 flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            disabled={!availableLesson}
-            onClick={() => {
-              if (!availableLesson) return;
-              void updateAttachedLesson(
-                attachedLesson?.id === availableLesson.id
-                  ? null
-                  : availableLesson
-              );
-            }}
-            title={
-              activeLesson
-                ? `Attach ${activeLesson.title} to this chat`
-                : "Open a lesson node first"
-            }
-            className="flex min-w-0 items-center gap-1.5 rounded-full border border-[var(--color-border)] px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-accent)] transition hover:bg-[var(--color-accent-soft)] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <BookOpen className="h-3 w-3 shrink-0" />
-            <span className="truncate">
-              {activeLesson
-                ? `+ Lesson context: ${activeLesson.title}`
-                : "+ Lesson context"}
-            </span>
-          </button>
-          {attachedLesson && (
-            <span className="flex min-w-0 items-center gap-1 rounded-full bg-[var(--color-accent-soft)] px-2 py-1 text-[9px] text-[var(--color-ink)]">
-              <span className="shrink-0 text-[var(--color-muted)]">
-                Attached:
-              </span>
-              <span className="truncate">{attachedLesson.title}</span>
+        {(attachedLesson || availableLesson) && (
+          <div className="mb-2 flex min-w-0 items-center gap-2">
+            {attachedLesson ? (
+              <div className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-control border border-accent/25 bg-accent-soft pl-2.5 pr-1 py-1 text-[12px] font-medium text-accent">
+                <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                <span className="truncate">{attachedLesson.title}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    detachedLessonIdsRef.current.add(attachedLesson.id);
+                    if (preserveAutoAttachRef.current?.id === attachedLesson.id) {
+                      preserveAutoAttachRef.current = null;
+                    }
+                    void updateAttachedLesson(null);
+                  }}
+                  className="grid h-5 w-5 shrink-0 place-items-center rounded-xs text-accent transition hover:bg-black/10"
+                  aria-label={`Detach ${attachedLesson.title} context`}
+                  title="Detach lesson context"
+                >
+                  <X className="h-3 w-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                </button>
+              </div>
+            ) : availableLesson ? (
               <button
                 type="button"
-                onClick={() => void updateAttachedLesson(null)}
-                className="grid h-6 w-6 shrink-0 place-items-center rounded-full hover:bg-[var(--color-panel)]"
-                aria-label={`Remove ${attachedLesson.title} context`}
-                title="Remove lesson context"
+                onClick={() => {
+                  detachedLessonIdsRef.current.delete(availableLesson.id);
+                  void updateAttachedLesson(availableLesson);
+                }}
+                title={`Attach ${availableLesson.title} to this chat`}
+                className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-control border border-hairline bg-raised px-2.5 py-1.5 text-[12px] font-medium text-ink-2 transition hover:border-strong-line hover:bg-well hover:text-ink-1"
               >
-                <X className="h-3 w-3" />
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                <span className="truncate">Attach lesson: {availableLesson.title}</span>
               </button>
-            </span>
-          )}
-        </div>
+            ) : null}
+          </div>
+        )}
         {isSlashAutocompleteOpen && (
           <div
             role="listbox"
             aria-label="Tutor slash commands"
-            className="mb-2 max-h-52 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1 shadow-md"
+            className="mb-2 max-h-52 overflow-y-auto rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
           >
             {filteredSlashCommands.map((item, index) => {
               const Icon = item.icon;
@@ -2289,31 +2486,31 @@ export function TutorDrawer({
                   onMouseEnter={() => setSlashMenuIndex(index)}
                   onClick={() => {
                     if (item.takesArg) {
-                      setInput(`${item.command} `);
+                      setDraft(`${item.command} `);
                       composerRef.current?.focus();
                     } else {
-                      setInput(item.command);
+                      setDraft(item.command);
                       window.requestAnimationFrame(() =>
                         composerRef.current?.form?.requestSubmit()
                       );
                     }
                   }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[11px] text-[var(--color-ink)] transition ${
+                  className={`flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-[12px] text-ink-1 transition ${
                     isHighlighted
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                      ? "bg-accent-soft text-accent"
                       : "hover:bg-[var(--color-hover)]"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
-                  <span className="shrink-0 font-mono font-semibold">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} />
+                  <span className="shrink-0 font-mono font-medium">
                     {item.command}
                   </span>
-                  <span className="truncate text-[var(--color-muted)]">
+                  <span className="truncate text-ink-3">
                     {item.description}
                   </span>
                   {isHighlighted && (
-                    <span className="ml-auto shrink-0 font-mono text-[9px] text-[var(--color-muted)]">
-                      {item.takesArg ? "Tab / â†µ" : "Tab · â†µ run"}
+                    <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-3">
+                      {item.takesArg ? "Tab / ↵" : "Tab · ↵ run"}
                     </span>
                   )}
                 </button>
@@ -2323,7 +2520,7 @@ export function TutorDrawer({
         )}
         <form
           onSubmit={(event) => void handleSend(event)}
-          className="tutor-composer flex items-end gap-2"
+          className="tutor-composer flex items-end gap-1.5 rounded-card border border-hairline bg-raised p-1.5 shadow-card transition-colors focus-within:border-[var(--color-accent)]"
           style={{
             paddingBottom: isDockedKeyboardVisible ? 0 : undefined,
           }}
@@ -2331,9 +2528,9 @@ export function TutorDrawer({
           <textarea
             ref={composerRef}
             rows={1}
-            value={input}
+            value={draft}
             onChange={(event) => {
-              setInput(event.target.value);
+              setDraft(event.target.value);
               setSlashMenuIndex(0);
             }}
             onKeyDown={(event) => {
@@ -2362,12 +2559,12 @@ export function TutorDrawer({
                   if (chosen) {
                     event.preventDefault();
                     if (event.key === "Tab" || chosen.takesArg) {
-                      setInput(
+                      setDraft(
                         chosen.takesArg ? `${chosen.command} ` : chosen.command
                       );
                       composerRef.current?.focus();
                     } else {
-                      setInput(chosen.command);
+                      setDraft(chosen.command);
                       window.requestAnimationFrame(() =>
                         composerRef.current?.form?.requestSubmit()
                       );
@@ -2388,7 +2585,7 @@ export function TutorDrawer({
             placeholder={
               chatSettings.interactionStyle === "tutor"
                 ? "Ask about a concept…"
-                  : "Ask anything…"
+                : "Ask anything…"
             }
             disabled={isLoadingThread}
             aria-label={
@@ -2396,7 +2593,7 @@ export function TutorDrawer({
                 ? "Ask tutor"
                 : "Ask the AI assistant"
             }
-            className="min-h-[40px] max-h-[124px] min-w-0 flex-1 resize-none select-text rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2.5 text-xs leading-5 text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-soft)] disabled:opacity-60"
+            className="min-h-[36px] max-h-[124px] min-w-0 flex-1 resize-none select-text bg-transparent px-2 py-2 text-[13px] leading-5 text-ink-1 placeholder:text-ink-4 outline-none focus:outline-none disabled:opacity-60"
           />
           <button
             type="button"
@@ -2405,42 +2602,42 @@ export function TutorDrawer({
             aria-pressed={isListening}
             aria-label={isListening ? "Stop voice input" : "Speak to tutor"}
             title={isListening ? "Stop voice input" : "Speak to tutor"}
-            className={`rounded-lg border p-2.5 transition disabled:opacity-50 ${
+            className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control p-2 transition shell:min-h-9 shell:min-w-9 ${
               isListening
-                ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                : "border-[var(--color-border)] bg-[var(--color-panel-subtle)] text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                ? "bg-[var(--color-danger-soft)] text-danger hover:brightness-95"
+                : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
             }`}
           >
             {isListening ? (
-              <MicOff className="h-4 w-4" />
+              <MicOff className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} />
             ) : (
-              <Mic className="h-4 w-4" />
+              <Mic className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} />
             )}
           </button>
           {isSending ? (
             <button
               type="button"
               onClick={stopGeneration}
-              className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-700 transition hover:bg-rose-100"
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] p-2 text-danger transition hover:brightness-95 shell:min-h-9 shell:min-w-9"
               aria-label="Stop response"
               title="Stop response"
             >
-              <Square className="h-4 w-4 fill-current" />
+              <Square className="h-4 w-4 fill-current" strokeWidth={ICON_STROKE_WIDTH} />
             </button>
           ) : (
             <button
               type="submit"
-              disabled={!input.trim() || isLoadingThread}
-              className="rounded-lg bg-[var(--color-accent-button)] p-2.5 text-white transition hover:brightness-95 disabled:opacity-50"
+              disabled={!draft.trim() || isLoadingThread}
+              className="btn-tactile btn-tactile-primary flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control p-2 disabled:opacity-40 shell:min-h-9 shell:min-w-9"
               aria-label="Send message"
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} />
             </button>
           )}
         </form>
-        {payloadMetrics && (
+        {showTutorTelemetry && payloadMetrics && (
           <div
-            className="mt-1.5 text-right font-mono text-[9px] text-[var(--color-muted)]"
+            className="mt-1.5 text-right font-mono text-[11px] tabular-nums text-ink-3"
             aria-label={`Tutor prompt uses about ${payloadMetrics.totalTokens} tokens, ${payloadMetrics.savedPercent}% saved`}
           >
             ~{payloadMetrics.totalTokens} tok · {payloadMetrics.savedPercent}% saved

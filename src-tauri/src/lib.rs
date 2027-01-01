@@ -10,6 +10,7 @@ mod kokoro;
 mod models;
 mod secure_storage;
 mod store_distribution;
+mod web_research;
 
 pub(crate) use db::get_sqlite_pool;
 
@@ -33,6 +34,8 @@ macro_rules! app_invoke_handler {
             commands::curriculum::restore_curriculum_tree_graph,
             ai::local_client::local_ai_request,
             ai::local_client::local_ai_stream,
+            web_research::web_search_open_sources,
+            web_research::web_search_byok,
             store_distribution::is_microsoft_store_install,
             drawio::drawio_runtime_status,
             drawio::drawio_download_runtime,

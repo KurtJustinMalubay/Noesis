@@ -21,6 +21,7 @@ import {
 } from "../../ai/quizService";
 import { getReviewsCompletedToday } from "../../ai/keyStore";
 import { scheduleNextReview } from "../../engine/sm2Scheduler";
+import { playReadyCue } from "../../lib/sound";
 import { areFlashcardsEnabled, discardStaleQuizDraftResults } from "../storeHelpers";
 import type { GetState, NoesisState, SetState } from "../storeTypes";
 
@@ -118,6 +119,7 @@ export const createQuizSlice = (set: SetState, get: GetState): QuizSlice => ({
     const previousQuestions = append ? get().diagnosticQuestions : [];
     const previousDraft = append ? get().diagnosticDraft : null;
     const controller = new AbortController();
+    const startedAt = Date.now();
     set({
       isLoadingDiagnostic: true,
       diagnosticProgress: null,
@@ -161,6 +163,9 @@ export const createQuizSlice = (set: SetState, get: GetState): QuizSlice => ({
         checkedQuizNodeIds,
         isConfiguringDiagnostic: false,
       });
+      if (Date.now() - startedAt >= 3000) {
+        playReadyCue();
+      }
     } catch (err) {
       if (controller.signal.aborted) {
         set({

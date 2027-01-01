@@ -1,45 +1,41 @@
-﻿# Noesis v2.1.0
+# Noesis v2.2.0
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,
 and reviewing with spaced repetition. Study space data, documents, and their
 full-text search index are stored locally in SQLite with FTS5.
 
-## What's new in v2.1.0
+## What's new in v2.2.0
 
-- **Today (Home) redesign:** a dominant next-quest card with session-length
-  presets (`Quick 5`, `Focus 15`, `Deep 30`) and a tactile `START (+20 XP)`
-  action, plus a compact momentum strip (streak, total XP, daily XP goal,
-  weekly dots), a due-review repair card, and three daily quests. Detailed
-  stats and history are collapsed under **Progress overview** to reduce
-  first-run clutter.
-- **Guided Study Path:** Study view now opens on a readable vertical path with
-  clear node states (Ready, Mastered, Needs review, Locked, Checkpoint),
-  section headers with progress, auto-scroll to the recommended node, and a
-  **Path / Map** toggle that preserves the full interactive DAG. The selected
-  mode is remembered per device.
-- **Mobile navigation:** a four-tab bottom bar (`Home`, `Study`, `Learn`,
-  `Review`) keeps the daily loop one tap away; the sidebar remains the home for
-  secondary tools. A compact momentum chip appears in the mobile header and
-  sidebar.
-- **Gamification engine:** persistent XP, levels, streaks with automatic
-  streak-freeze forgiveness, daily XP goals, daily quests, and an event ledger
-  (`xp_events`) with reference-based duplicate protection. XP is only awarded
-  for real study activity, never for navigation or settings changes.
-- **Focus-session feedback:** quiz and lesson actions award XP with combo
-  bonuses, missed objective questions are re-queued in the current session
-  (no hearts or lockouts), and a compact payoff panel summarizes XP, accuracy,
-  daily-goal progress, and completed quests. Sound cues and haptics respect
-  the in-app toggles and reduced-motion preferences.
-- **Browser dev preview:** running `npm run dev` in a plain browser (outside
-  Tauri) now loads a small sample dataset so the UI can be explored without
-  SQLite or the Tauri runtime. Real local data and all device features still
-  require `npm run tauri dev` or the packaged app; the preview is disabled in
-  production builds.
-- **Polish and fixes:** corrected UTF-8 mojibake in UI strings, tactile
-  press-button styling across primary actions, safer mobile spacing around
-  toasts and headers, and lesson-page hydration/legacy-page reconstruction
-  improvements.
+- **Scholar's Folio & Atelier:** persistent Ink economy, daily activity heatmap,
+  milestones, share cards, focus sprints, streak-stitch forgiveness, daily
+  warm-up rituals, exam readiness insights, and unlockable archival themes,
+  crests, and sound packs (SQLite schema v22).
+- **Calm Mode & study habits:** opt-in Calm Mode to hide XP/streaks/quests while
+  preserving spaced repetition, plus daily study reminders and focus sprint
+  controls.
+- **Grounded web research:** automatic vault-first source merging (`sourceMerger`)
+  with cached Rust open-source lookup (Wikipedia, Wikibooks, MDN, arXiv),
+  optional BYOK web search (Brave, Tavily, SearXNG), and Gemini Google Search
+  grounding fallback (SQLite schema v21).
+- **Procedural Web Audio SFX engine:** sculpted low-fatigue DSP acoustics across
+  all four Atelier sound packs (`Archival Studio`, `Warm Woodblock`,
+  `Soft Felt Piano`, `Fountain & Type`) with master gain and soft limiter, pitch
+  jitter, cooldown throttling, Read-Aloud TTS ducking, Settings volume/pack/preview
+  controls, and selective UI cues for page turns, locked nodes, concept unlocks,
+  and long AI generations.
+- **Leaner, more reliable AI pipeline:** compressed system and wrapper prompts
+  (~55–80% fewer prompt tokens), raised Gemini system budget to stop silent
+  truncation, removed duplicate/triple JSON schema injections, fixed OpenAI
+  strict-mode optional fields, dynamic quiz and grading rules per active format,
+  deduplicated lesson/quiz/worked-example context, and dead legacy generator cleanup.
+- **Lesson viewer & security fixes:** fixed mid-word table column collapse in
+  `LessonReader` (`overflow-wrap: break-word` with horizontal scroll), normalized
+  full-width `【n†L…】` citation markers to `[n]`, and added `web-search-api-key`
+  to the Rust secure credential allowlist.
+- **Design system & UI refinement:** updated shared UI primitives, typography,
+  themes, Settings, Quiz Arena, Study Path, Calendar, Dashboard, and Tutor
+  Drawer layouts.
 
 ## Features
 

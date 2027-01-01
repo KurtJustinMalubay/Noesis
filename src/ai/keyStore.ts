@@ -126,6 +126,10 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly OpenAiCompatiblePreset[] = [
   },
 ] as const;
 
+export type WebGroundingMode = "auto" | "always" | "off";
+export type WebSearchProvider = "auto" | "keyless" | "brave" | "tavily" | "searxng";
+export const DEFAULT_GEMINI_MONTHLY_GROUNDING_CAP = 4500;
+
 export interface AiSettings {
   provider: AiProvider;
   apiKey: string;
@@ -147,6 +151,11 @@ export interface AiSettings {
   localTemperature: number;
   localTopP: number;
   lessonDepth: "quick" | "standard" | "detailed";
+  webGroundingMode?: WebGroundingMode;
+  webSearchProvider?: WebSearchProvider;
+  webSearchApiKey?: string;
+  searxngBaseUrl?: string;
+  geminiMonthlyGroundingCap?: number;
 }
 
 export type AiProvider = "gemini" | "openai-compatible" | "opencode";
@@ -165,23 +174,48 @@ export const GEMINI_MODEL_OPTIONS = [
   { id: "gemini-4-carbon", label: "Gemini 4 Carbon · reasoning" },
 ] as const;
 
+/**
+ * Theme catalogue. IDs are persisted user preferences — never rename them.
+ * - `featured: true` marks the three flagship "Signature" themes (Paper, Graphite, Obsidian),
+ *   listed first so pickers can render them as a featured gallery.
+ * - `swatches` = [canvas, raised, accent] (legacy 3-dot preview, kept for back-compat).
+ * - `preview` = mini surface-ladder colors for live theme previews.
+ */
 export const APP_THEME_OPTIONS = [
-  { id: "daylight", label: "Windows 11 daylight", mode: "light", swatches: ["#f7f6f2", "#ffffff", "#2b6f66"] },
-  { id: "mica-dark", label: "Mica dark", mode: "dark", swatches: ["#1f2126", "#2a2c32", "#74b7ff"] },
-  { id: "warm-paper", label: "Warm paper", mode: "light", swatches: ["#f4eee3", "#fffaf2", "#8a5a2d"] },
-  { id: "nordic-frost", label: "Nordic frost", mode: "light", swatches: ["#ecf2f6", "#fbfdff", "#2f7298"] },
-  { id: "sage-studio", label: "Sage studio", mode: "light", swatches: ["#edf2e8", "#fbfdf8", "#4a7344"] },
-  { id: "midnight-dusk", label: "Midnight dusk", mode: "dark", swatches: ["#171522", "#211e30", "#ff7aab"] },
-  { id: "tako", label: "Tako", mode: "dark", swatches: ["#201e2f", "#2b2840", "#f5b07f"] },
-  { id: "nord-night", label: "Nord night", mode: "dark", swatches: ["#242a35", "#2f3643", "#8fcae0"] },
-  { id: "catppuccin-mocha", label: "Catppuccin mocha", mode: "dark", swatches: ["#1e1e2f", "#2c2d42", "#cba6f7"] },
-  { id: "tokyo-night", label: "Tokyo night", mode: "dark", swatches: ["#1a1b27", "#24283d", "#7ea6ff"] },
-  { id: "amoled-obsidian", label: "AMOLED Obsidian", mode: "dark", swatches: ["#050506", "#141418", "#6cb2ff"] },
-  { id: "strawberry-daiquiri", label: "Strawberry daiquiri", mode: "light", swatches: ["#fbf2f3", "#fffafb", "#bf2f57"] },
-  { id: "lavender-mist", label: "Lavender mist", mode: "light", swatches: ["#f4f1fa", "#fcfbff", "#6a53b5"] },
-  { id: "teal-turquoise", label: "Teal and turquoise", mode: "light", swatches: ["#eef7f6", "#fbfefe", "#0f7a6d"] },
-  { id: "catppuccin-latte", label: "Catppuccin latte", mode: "light", swatches: ["#eff1f6", "#fbfcfe", "#4a63d8"] },
+  { id: "daylight", label: "Paper", mode: "light", featured: true, swatches: ["#f8f7f4", "#ffffff", "#1f5e53"], preview: { rail: "#f2f0eb", canvas: "#f8f7f4", raised: "#ffffff", ink: "#191918", accent: "#1f5e53" } },
+  { id: "mica-dark", label: "Graphite", mode: "dark", featured: true, swatches: ["#111214", "#181a1d", "#5e9ce6"], preview: { rail: "#0c0d0f", canvas: "#111214", raised: "#181a1d", ink: "#ececef", accent: "#5e9ce6" } },
+  { id: "amoled-obsidian", label: "Obsidian", mode: "dark", featured: true, swatches: ["#060607", "#111215", "#6eb0ff"], preview: { rail: "#000000", canvas: "#060607", raised: "#111215", ink: "#ededf0", accent: "#6eb0ff" } },
+  { id: "warm-paper", label: "Warm paper", mode: "light", featured: false, swatches: ["#f4eee3", "#fffaf2", "#8a5a2d"], preview: { rail: "#ece3d2", canvas: "#f4eee3", raised: "#fffaf2", ink: "#352c22", accent: "#8a5a2d" } },
+  { id: "nordic-frost", label: "Nordic frost", mode: "light", featured: false, swatches: ["#ecf2f6", "#fbfdff", "#2f7298"], preview: { rail: "#e2ebf1", canvas: "#ecf2f6", raised: "#fbfdff", ink: "#203442", accent: "#2f7298" } },
+  { id: "sage-studio", label: "Sage studio", mode: "light", featured: false, swatches: ["#edf2e8", "#fbfdf8", "#4a7344"], preview: { rail: "#e3eadb", canvas: "#edf2e8", raised: "#fbfdf8", ink: "#2a382b", accent: "#4a7344" } },
+  { id: "midnight-dusk", label: "Midnight dusk", mode: "dark", featured: false, swatches: ["#171522", "#211e30", "#ff7aab"], preview: { rail: "#14121d", canvas: "#171522", raised: "#211e30", ink: "#f4f2f8", accent: "#ff7aab" } },
+  { id: "tako", label: "Tako", mode: "dark", featured: false, swatches: ["#201e2f", "#2b2840", "#f5b07f"], preview: { rail: "#1c1a2a", canvas: "#201e2f", raised: "#2b2840", ink: "#f7f5fb", accent: "#f5b07f" } },
+  { id: "nord-night", label: "Nord night", mode: "dark", featured: false, swatches: ["#242a35", "#2f3643", "#8fcae0"], preview: { rail: "#1f242d", canvas: "#242a35", raised: "#2f3643", ink: "#eef2f7", accent: "#8fcae0" } },
+  { id: "catppuccin-mocha", label: "Catppuccin mocha", mode: "dark", featured: false, swatches: ["#1e1e2f", "#2c2d42", "#cba6f7"], preview: { rail: "#181825", canvas: "#1e1e2f", raised: "#2c2d42", ink: "#dce3f8", accent: "#cba6f7" } },
+  { id: "tokyo-night", label: "Tokyo night", mode: "dark", featured: false, swatches: ["#1a1b27", "#24283d", "#7ea6ff"], preview: { rail: "#16161f", canvas: "#1a1b27", raised: "#24283d", ink: "#dbe2fb", accent: "#7ea6ff" } },
+  { id: "strawberry-daiquiri", label: "Strawberry daiquiri", mode: "light", featured: false, swatches: ["#fbf2f3", "#fffafb", "#bf2f57"], preview: { rail: "#f7e6e9", canvas: "#fbf2f3", raised: "#fffafb", ink: "#321920", accent: "#bf2f57" } },
+  { id: "lavender-mist", label: "Lavender mist", mode: "light", featured: false, swatches: ["#f4f1fa", "#fcfbff", "#6a53b5"], preview: { rail: "#ebe5f6", canvas: "#f4f1fa", raised: "#fcfbff", ink: "#241d35", accent: "#6a53b5" } },
+  { id: "teal-turquoise", label: "Teal and turquoise", mode: "light", featured: false, swatches: ["#eef7f6", "#fbfefe", "#0f7a6d"], preview: { rail: "#e2f0ee", canvas: "#eef7f6", raised: "#fbfefe", ink: "#16302d", accent: "#0f7a6d" } },
+  { id: "catppuccin-latte", label: "Catppuccin latte", mode: "light", featured: false, swatches: ["#eff1f6", "#fbfcfe", "#4a63d8"], preview: { rail: "#e6e9f1", canvas: "#eff1f6", raised: "#fbfcfe", ink: "#3c415a", accent: "#4a63d8" } },
+  { id: "matcha-parchment", label: "Matcha parchment", mode: "light", featured: false, swatches: ["#f2f4ec", "#fcfdf9", "#3f6a46"], preview: { rail: "#e7ece0", canvas: "#f2f4ec", raised: "#fcfdf9", ink: "#243126", accent: "#3f6a46" } },
+  { id: "sepia-manuscript", label: "Sepia manuscript", mode: "light", featured: false, swatches: ["#f5ecda", "#fcf7ec", "#7a4b25"], preview: { rail: "#ebe0ca", canvas: "#f5ecda", raised: "#fcf7ec", ink: "#302418", accent: "#7a4b25" } },
+  { id: "midnight-indigo", label: "Midnight indigo", mode: "dark", featured: false, swatches: ["#141926", "#1d2436", "#d8a85e"], preview: { rail: "#0f131f", canvas: "#141926", raised: "#1d2436", ink: "#eceff7", accent: "#d8a85e" } },
+  { id: "terracotta-folio", label: "Terracotta folio", mode: "light", featured: false, swatches: ["#f6eee8", "#fffaf6", "#9f4d34"], preview: { rail: "#ede1d8", canvas: "#f6eee8", raised: "#fffaf6", ink: "#31211c", accent: "#9f4d34" } },
 ] as const;
+
+export type AppThemeOption = (typeof APP_THEME_OPTIONS)[number];
+export type AppThemePreview = AppThemeOption["preview"];
+
+/** Flagship theme IDs in display order: Paper (light), Graphite (dark), Obsidian (OLED). */
+export const FLAGSHIP_THEME_IDS = ["daylight", "mica-dark", "amoled-obsidian"] as const;
+export type FlagshipThemeId = (typeof FLAGSHIP_THEME_IDS)[number];
+
+export const FLAGSHIP_THEME_OPTIONS = APP_THEME_OPTIONS.filter((option) => option.featured);
+export const SECONDARY_THEME_OPTIONS = APP_THEME_OPTIONS.filter((option) => !option.featured);
+
+export function isFlagshipTheme(id: string): id is FlagshipThemeId {
+  return (FLAGSHIP_THEME_IDS as readonly string[]).includes(id);
+}
 
 export type AppTheme = (typeof APP_THEME_OPTIONS)[number]["id"];
 export type AppearanceMode = "dark" | "light";
@@ -201,12 +235,14 @@ const EMPTY_AI_CREDENTIALS: AiCredentialValues = {
   apiKey: "",
   openAiApiKeys: {},
   openCodePassword: "",
+  webSearchApiKey: "",
 };
 
 interface AiCredentialValues {
   apiKey: string;
   openAiApiKeys: Partial<Record<OpenAiCompatiblePresetId, string>>;
   openCodePassword: string;
+  webSearchApiKey: string;
 }
 
 let aiCredentials = { ...EMPTY_AI_CREDENTIALS };
@@ -238,6 +274,11 @@ const DEFAULT_SETTINGS: AiSettings = {
   localTemperature: 0.4,
   localTopP: 0.9,
   lessonDepth: "quick",
+  webGroundingMode: "auto",
+  webSearchProvider: "auto",
+  webSearchApiKey: "",
+  searxngBaseUrl: "",
+  geminiMonthlyGroundingCap: DEFAULT_GEMINI_MONTHLY_GROUNDING_CAP,
 };
 
 export function getOpenAiPreset(
@@ -495,6 +536,10 @@ export function loadAiSettings(): AiSettings {
             typeof parsed.openCodePassword === "string"
               ? parsed.openCodePassword
               : "",
+          webSearchApiKey:
+            typeof parsed.webSearchApiKey === "string"
+              ? parsed.webSearchApiKey.trim()
+              : "",
         };
     const hasValidPreset = OPENAI_COMPATIBLE_PRESETS.some(
       (preset) => preset.id === parsed.openAiPreset
@@ -563,6 +608,28 @@ export function loadAiSettings(): AiSettings {
               parsed.lessonDepth === "detailed"
             ? "detailed"
             : "standard",
+      webGroundingMode:
+        parsed.webGroundingMode === "always" || parsed.webGroundingMode === "off"
+          ? parsed.webGroundingMode
+          : "auto",
+      webSearchProvider:
+        parsed.webSearchProvider === "keyless" ||
+        parsed.webSearchProvider === "brave" ||
+        parsed.webSearchProvider === "tavily" ||
+        parsed.webSearchProvider === "searxng"
+          ? parsed.webSearchProvider
+          : "auto",
+      webSearchApiKey: storedCredentials.webSearchApiKey,
+      searxngBaseUrl:
+        typeof parsed.searxngBaseUrl === "string"
+          ? parsed.searxngBaseUrl.trim().slice(0, 240)
+          : "",
+      geminiMonthlyGroundingCap: boundedInteger(
+        parsed.geminiMonthlyGroundingCap,
+        0,
+        50000,
+        DEFAULT_GEMINI_MONTHLY_GROUNDING_CAP
+      ),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -581,16 +648,18 @@ function getCredentialPairs(
       ]
     ),
     ["opencode-password", credentials.openCodePassword],
+    ["web-search-api-key", credentials.webSearchApiKey],
   ];
 }
 
 function getCredentialValues(
-  settings: Pick<AiSettings, "apiKey" | "openAiApiKeys" | "openCodePassword">
+  settings: Pick<AiSettings, "apiKey" | "openAiApiKeys" | "openCodePassword" | "webSearchApiKey">
 ): AiCredentialValues {
   return {
     apiKey: settings.apiKey.trim(),
     openAiApiKeys: sanitizeOpenAiApiKeys(settings.openAiApiKeys),
     openCodePassword: settings.openCodePassword,
+    webSearchApiKey: (settings.webSearchApiKey ?? "").trim(),
   };
 }
 
@@ -603,6 +672,7 @@ export function getAiCredentialStorageError(
   const isKnownLegacyCredential =
     aiCredentials.apiKey === credential ||
     aiCredentials.openCodePassword === credential ||
+    aiCredentials.webSearchApiKey === credential ||
     Object.values(aiCredentials.openAiApiKeys).some(
       (savedCredential) => savedCredential === credential
     );
@@ -626,6 +696,7 @@ function removeLegacyCredentialsFromStorage(): void {
   delete parsed.apiKey;
   delete parsed.openAiApiKeys;
   delete parsed.openCodePassword;
+  delete parsed.webSearchApiKey;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
 }
 
@@ -656,6 +727,10 @@ async function initializeAiSettingsCredentialsOnce(): Promise<void> {
         openCodePassword:
           typeof parsed.openCodePassword === "string"
             ? parsed.openCodePassword
+            : "",
+        webSearchApiKey:
+          typeof parsed.webSearchApiKey === "string"
+            ? parsed.webSearchApiKey.trim()
             : "",
       };
     } catch {
@@ -707,6 +782,7 @@ async function initializeAiSettingsCredentialsOnce(): Promise<void> {
         })
       ),
       openCodePassword: verifiedMap.get("opencode-password") ?? "",
+      webSearchApiKey: verifiedMap.get("web-search-api-key") ?? "",
     };
     aiCredentialsInitialized = true;
     aiCredentialsSecurelyStored = true;
@@ -727,6 +803,8 @@ async function initializeAiSettingsCredentialsOnce(): Promise<void> {
       ),
       openCodePassword:
         loadedMap.get("opencode-password") ?? legacy.openCodePassword,
+      webSearchApiKey:
+        loadedMap.get("web-search-api-key") ?? legacy.webSearchApiKey,
     };
     aiCredentialsInitialized = true;
     aiCredentialsSecurelyStored = false;
@@ -846,11 +924,23 @@ export async function saveAiSettings(settings: AiSettings): Promise<void> {
         DEFAULT_SETTINGS.localTopP
       ),
       lessonDepth: settings.lessonDepth,
+      webGroundingMode: settings.webGroundingMode ?? DEFAULT_SETTINGS.webGroundingMode,
+      webSearchProvider: settings.webSearchProvider ?? DEFAULT_SETTINGS.webSearchProvider,
+      searxngBaseUrl: (settings.searxngBaseUrl ?? "").trim().slice(0, 240),
+      geminiMonthlyGroundingCap: boundedInteger(
+        settings.geminiMonthlyGroundingCap,
+        0,
+        50000,
+        DEFAULT_GEMINI_MONTHLY_GROUNDING_CAP
+      ),
       ...(hasNativeCredentialStore() && !nextCredentialsAreSecurelyStored
         ? {
             apiKey: nextCredentials.apiKey,
             openAiApiKeys: nextCredentials.openAiApiKeys,
             openCodePassword: nextCredentials.openCodePassword,
+            ...(nextCredentials.webSearchApiKey
+              ? { webSearchApiKey: nextCredentials.webSearchApiKey }
+              : {}),
           }
         : {}),
     });

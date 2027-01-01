@@ -222,11 +222,61 @@ function fixBrokenInlineEmphasis(markdown: string): string {
   return markdown
     .split("\n")
     .map((line) => {
-      // Fix padded bold markers like ** text ** -> **text**
-      let next = line.replace(/\*\*[ \t]+([^\s*][^*\n]*?[^\s*])[ \t]+\*\*/g, "**$1**");
-      // Close an unclosed ** on a single line if odd count appears
-      const boldMatches = next.match(/(?<!\\)\*\*/g);
-      if (boldMatches && boldMatches.length % 2 === 1) {
+      // Repair padded single-asterisk italics like "add * x* to" -> "add *x* to"
+      // without touching multiplication ("2 * 3 * 4") or bullet markers.
+      let next = line.replace(
+        /(?<=[(\s,;:])\*[ \t]+([^\s*][^*\n]{0,40}?)\*(?=[)\s.,;:!?]|$)/g,
+        (match, inner: string) => (/[ \t]$/.test(inner) ? match : `*${inner}*`)
+      );
+
+      // Pair-aware ** scanner: only move whitespace inside an actual
+      // opening->closing bold span (0->1, 2->3, ...). Never match across
+      // closing->opening boundaries (which previously deleted spaces between
+      // adjacent bold terms on the same line, e.g. "**queue** is ... **rear**").
+      const markerPositions: number[] = [];
+      for (let i = 0; i < next.length - 1; i += 1) {
+        if (next[i] === "*" && next[i + 1] === "*" && next[i - 1] !== "\\") {
+          markerPositions.push(i);
+          i += 1;
+        }
+      }
+
+      if (markerPositions.length >= 2) {
+        let rebuilt = "";
+        let cursor = 0;
+        const pairCount = Math.floor(markerPositions.length / 2);
+        for (let p = 0; p < pairCount; p += 1) {
+          const openIdx = markerPositions[p * 2];
+          const closeIdx = markerPositions[p * 2 + 1];
+          const inner = next.slice(openIdx + 2, closeIdx);
+          const leadingWs = inner.match(/^[ \t]+/)?.[0] ?? "";
+          const trailingWs = inner.match(/[ \t]+$/)?.[0] ?? "";
+          const trimmed = inner.trim();
+
+          rebuilt += next.slice(cursor, openIdx);
+          if (trimmed.length > 0 && (leadingWs || trailingWs)) {
+            const prevChar = rebuilt.length > 0 ? rebuilt[rebuilt.length - 1] : "";
+            const nextChar = next[closeIdx + 2] ?? "";
+            const addBefore =
+              leadingWs && prevChar !== "" && !/[ \t(]/.test(prevChar)
+                ? " "
+                : "";
+            const addAfter =
+              trailingWs && nextChar !== "" && !/[ \t).,;:!?]/.test(nextChar)
+                ? " "
+                : "";
+            rebuilt += `${addBefore}**${trimmed}**${addAfter}`;
+          } else {
+            rebuilt += next.slice(openIdx, closeIdx + 2);
+          }
+          cursor = closeIdx + 2;
+        }
+        rebuilt += next.slice(cursor);
+        next = rebuilt;
+      }
+
+      // Close an unclosed ** on a single line if an odd count remains.
+      if (markerPositions.length % 2 === 1) {
         next = `${next}**`;
       }
       return next;
@@ -254,6 +304,13 @@ function repairInlineMarkdownSpacing(markdown: string): string {
       return `${before}${markup}${after}`;
     }
   );
+}
+
+function normalizeCitationMarkers(markdown: string): string {
+  return markdown
+    .replace(/【(\d+)(?::\d+)?(?:†[^】]*)?】/g, "[$1]")
+    .replace(/(\[\d+\])[ \t]+(?=\[\d+\])/g, "$1")
+    .replace(/(\[\d+\])[ \t]+([.,;:!?])/g, "$1$2");
 }
 
 function escapeCurrencyMarkers(markdown: string): string {
@@ -378,7 +435,7 @@ export function normalizeMathMarkdown(markdown: string): string {
     }
   );
 
-  normalized = fixBrokenInlineEmphasis(normalized);
+  normalized = normalizeCitationMarkers(fixBrokenInlineEmphasis(normalized));
 
   normalized = normalized.replace(
     /NOESISMATHREF(\d+)END/g,

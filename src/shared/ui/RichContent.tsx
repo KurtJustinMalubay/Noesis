@@ -134,8 +134,8 @@ function LessonCodeBlock({
   theme: AppTheme;
 }) {
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]">
-      <div className="border-b border-[var(--color-border)] px-3 py-1.5 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+    <div className="my-3 overflow-hidden rounded-card border border-hairline bg-well">
+      <div className="border-b border-hairline px-3 py-1.5 font-mono text-[11px] font-medium text-ink-3">
         {label || "code"}
       </div>
       <Suspense

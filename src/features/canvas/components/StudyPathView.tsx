@@ -1,20 +1,29 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 import {
   ArrowRight,
+  BookOpen,
   Check,
-  Clock,
+  Flag,
+  Info,
   Lock,
-  Play,
-  RefreshCcw,
-  Sparkles,
-  Trophy,
-  Zap,
+  RefreshCw,
 } from "lucide-react";
 import type { GraphEdge, GraphNode } from "../../../types/graph";
 import type { PathNodeViewModel } from "../../../types/gamification";
 import { buildStudyPath, isRecommendedStartNode } from "../pathModel";
 import { shouldReduceMotion } from "../../../utils/motionProfile";
+import { scrollWithinContainer } from "../../../utils/scrollWithinContainer";
+import { Button } from "../../../shared/ui/Button";
+import { ModalShell } from "../../../shared/ui/ModalShell";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { ProgressBar } from "../../../shared/ui/ProgressBar";
+import { useCalmMode } from "../../../lib/calmMode";
+import {
+  getClearedBossSections,
+  recordSectionBossCleared,
+} from "../../../db/repositories/folioRepo";
+import { emitGamificationUpdate } from "../../../hooks/useGamification";
 
 export interface StudyPathViewProps {
   nodes: GraphNode[];
@@ -29,12 +38,19 @@ export interface StudyPathViewProps {
   entityLabel?: string;
   ctaLabel?: string;
   showDetailPanel?: boolean;
+  /** Hide per-node time and XP estimates (e.g., whole curriculum subjects). */
+  hideEstimates?: boolean;
+  /** Optional primary CTA shown when there are no trail items yet. */
+  onEmptyAction?: () => void;
+  emptyActionLabel?: string;
 }
 
 interface PrereqInfo {
   titles: string[];
   incompleteTitles: string[];
 }
+
+const DESKTOP_INSPECTOR_MAX_WIDTH = "(max-width: 1023.98px)";
 
 function buildPrereqInfoMap(
   nodes: GraphNode[],
@@ -60,7 +76,7 @@ function buildPrereqInfoMap(
 function stateLabel(node: PathNodeViewModel, recommended: boolean): string {
   if (node.state === "mastered") return "Mastered";
   if (node.state === "locked") return "Locked";
-  if (node.state === "needs_review") return "Needs repair";
+  if (node.state === "needs_review") return "Needs review";
   if (recommended) return "Next step";
   return "Ready";
 }
@@ -104,9 +120,18 @@ export function StudyPathView({
   dueNodeIds,
   sectionLabels,
   entityLabel = "concepts",
-  ctaLabel = "Start",
+  ctaLabel = "Continue",
   showDetailPanel = true,
+  hideEstimates = false,
+  onEmptyAction,
+  emptyActionLabel,
 }: StudyPathViewProps) {
+  const calmMode = useCalmMode();
+  const sheetTitleId = useId();
+  const sheetDescId = useId();
+  const showXp = !calmMode && !hideEstimates;
+  const showTime = !hideEstimates;
+
   const { sections, activeNodeId } = useMemo(
     () => buildStudyPath(nodes, edges, { sectionLabels, dueNodeIds }),
     [nodes, edges, sectionLabels, dueNodeIds]
@@ -121,6 +146,97 @@ export function StudyPathView({
     () => sections.flatMap((section) => section.nodes),
     [sections]
   );
+
+  const workspaceId = nodes[0]?.workspace_id ?? null;
+  const [sealedSections, setSealedSections] = useState<ReadonlySet<number>>(
+    () => new Set()
+  );
+
+  useEffect(() => {
+    if (!workspaceId || hideEstimates) return;
+    let active = true;
+    void getClearedBossSections(workspaceId)
+      .then((cleared) => {
+        if (active) setSealedSections(cleared);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [hideEstimates, workspaceId]);
+
+  useEffect(() => {
+    if (!workspaceId || hideEstimates || calmMode) return;
+    for (const section of sections) {
+      if (section.nodes.length < 2) continue;
+      if (sealedSections.has(section.index)) continue;
+      const allMastered = section.nodes.every((n) => n.state === "mastered");
+      if (!allMastered) continue;
+      setSealedSections((prev) => {
+        const next = new Set(prev);
+        next.add(section.index);
+        return next;
+      });
+      void recordSectionBossCleared(workspaceId, section.index)
+        .then((res) => {
+          if (res.xpAwarded > 0 || res.inkAwarded > 0) {
+            emitGamificationUpdate();
+          }
+        })
+        .catch(() => {});
+    }
+  }, [calmMode, hideEstimates, sealedSections, sections, workspaceId]);
+
+  const prevNodeStatesRef = useRef<Map<
+    string,
+    PathNodeViewModel["state"]
+  > | null>(null);
+  const unlockTimersRef = useRef<number[]>([]);
+  const [justUnlockedIds, setJustUnlockedIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+
+  useEffect(() => {
+    const prevStates = prevNodeStatesRef.current;
+    const nextStates = new Map(allNodes.map((n) => [n.id, n.state]));
+    prevNodeStatesRef.current = nextStates;
+    if (!prevStates) return;
+
+    const unlocked: string[] = [];
+    for (const node of allNodes) {
+      if (prevStates.get(node.id) === "locked" && node.state !== "locked") {
+        unlocked.push(node.id);
+      }
+    }
+    if (unlocked.length === 0) return;
+
+    setJustUnlockedIds((current) => {
+      const next = new Set(current);
+      for (const id of unlocked) next.add(id);
+      return next;
+    });
+
+    const timer = window.setTimeout(() => {
+      setJustUnlockedIds((current) => {
+        const next = new Set(current);
+        for (const id of unlocked) next.delete(id);
+        return next;
+      });
+      unlockTimersRef.current = unlockTimersRef.current.filter(
+        (id) => id !== timer
+      );
+    }, 500);
+    unlockTimersRef.current.push(timer);
+  }, [allNodes]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of unlockTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      unlockTimersRef.current = [];
+    };
+  }, []);
 
   const stats = useMemo(() => {
     let mastered = 0;
@@ -151,29 +267,59 @@ export function StudyPathView({
   const [trailFilter, setTrailFilter] = useState<
     "all" | "ready" | "needs_review" | "mastered"
   >("all");
+  const [sheetNodeId, setSheetNodeId] = useState<string | null>(null);
   const activeRef = useRef<HTMLDivElement | null>(null);
 
+  const effectiveFilter =
+    (trailFilter === "ready" && stats.ready === 0) ||
+    (trailFilter === "needs_review" && stats.due === 0) ||
+    (trailFilter === "mastered" && stats.mastered === 0)
+      ? "all"
+      : trailFilter;
+
   const filteredSections = useMemo(() => {
-    if (trailFilter === "all") return sections;
+    if (effectiveFilter === "all") return sections;
     return sections
       .map((section) => ({
         ...section,
         nodes: section.nodes.filter((node) => {
-          if (trailFilter === "ready") return node.state === "active";
-          if (trailFilter === "needs_review") return node.state === "needs_review";
-          if (trailFilter === "mastered") return node.state === "mastered";
+          if (effectiveFilter === "ready") return node.state === "active";
+          if (effectiveFilter === "needs_review") {
+            return node.state === "needs_review";
+          }
+          if (effectiveFilter === "mastered") return node.state === "mastered";
           return true;
         }),
       }))
       .filter((section) => section.nodes.length > 0);
-  }, [sections, trailFilter]);
+  }, [sections, effectiveFilter]);
+
+  const visibleNodes = useMemo(
+    () => filteredSections.flatMap((section) => section.nodes),
+    [filteredSections]
+  );
+
+  const sheetNode = useMemo(
+    () =>
+      sheetNodeId ? allNodes.find((n) => n.id === sheetNodeId) ?? null : null,
+    [allNodes, sheetNodeId]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(DESKTOP_INSPECTOR_MAX_WIDTH);
+    const handleChange = () => {
+      if (!mq.matches) setSheetNodeId(null);
+    };
+    mq.addEventListener("change", handleChange);
+    return () => mq.removeEventListener("change", handleChange);
+  }, []);
 
   const scrollToNextStep = () => {
-    if (trailFilter !== "all") setTrailFilter("all");
+    if (effectiveFilter !== "all") setTrailFilter("all");
     window.requestAnimationFrame(() => {
-      activeRef.current?.scrollIntoView({
+      scrollWithinContainer(activeRef.current, {
         block: "center",
-        inline: "nearest",
         behavior: shouldReduceMotion() ? "auto" : "smooth",
       });
     });
@@ -185,9 +331,8 @@ export function StudyPathView({
     if (!el) return;
     const reduce = shouldReduceMotion();
     const id = window.requestAnimationFrame(() => {
-      el.scrollIntoView({
+      scrollWithinContainer(el, {
         block: "center",
-        inline: "nearest",
         behavior: reduce ? "auto" : "smooth",
       });
     });
@@ -196,142 +341,162 @@ export function StudyPathView({
 
   if (nodes.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center px-6 py-16 text-center">
-        <div className="max-w-sm rounded-2xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)]/50 p-6">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-muted)]">
-            <Sparkles className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <p className="text-sm font-semibold text-[var(--color-ink)]">
-            No trail yet
-          </p>
-          <p className="mt-1 text-xs leading-5 text-[var(--color-muted)]">
-            Add {entityLabel} to generate your guided study trail.
-          </p>
-        </div>
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
+        <BookOpen
+          className="h-7 w-7 text-ink-4"
+          strokeWidth={ICON_STROKE_WIDTH}
+          aria-hidden="true"
+        />
+        <h3 className="mt-3 font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
+          No syllabus yet
+        </h3>
+        <p className="mt-1 max-w-xs text-[13px] leading-relaxed text-ink-2">
+          Add {entityLabel} to build your ordered syllabus.
+        </p>
+        {onEmptyAction && emptyActionLabel && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={onEmptyAction}
+            className="mt-5"
+          >
+            {emptyActionLabel}
+          </Button>
+        )}
       </div>
     );
   }
 
+  const filterTabs: Array<{
+    id: "all" | "ready" | "needs_review" | "mastered";
+    label: string;
+    count: number;
+  }> = [
+    { id: "all", label: "All", count: stats.total },
+    ...(stats.ready > 0
+      ? [{ id: "ready" as const, label: "Ready", count: stats.ready }]
+      : []),
+    ...(stats.due > 0
+      ? [
+          {
+            id: "needs_review" as const,
+            label: "Needs review",
+            count: stats.due,
+          },
+        ]
+      : []),
+    ...(stats.mastered > 0
+      ? [{ id: "mastered" as const, label: "Mastered", count: stats.mastered }]
+      : []),
+  ];
+
   return (
     <div
-      className="study-path-view mx-auto w-full max-w-5xl px-4 pb-16 pt-2 sm:px-6"
-      aria-label="Guided study trail"
+      className="study-path-view mx-auto w-full max-w-5xl px-2 pb-4 pt-1 shell:px-4 shell:pb-10 lg:pb-16"
+      aria-label="Course syllabus"
       role="region"
       onKeyDown={(event) => {
-        if (allNodes.length === 0) return;
+        if (visibleNodes.length === 0) return;
         const target = event.target as HTMLElement | null;
-        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+        if (
+          target &&
+          (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+        ) {
+          return;
+        }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const currentIdx = focusedNode
-            ? allNodes.findIndex((n) => n.id === focusedNode.id)
+            ? visibleNodes.findIndex((n) => n.id === focusedNode.id)
             : -1;
           const delta = event.key === "ArrowDown" ? 1 : -1;
           const nextIdx =
             currentIdx < 0
               ? 0
-              : Math.max(0, Math.min(allNodes.length - 1, currentIdx + delta));
-          const nextNode = allNodes[nextIdx];
+              : Math.max(0, Math.min(visibleNodes.length - 1, currentIdx + delta));
+          const nextNode = visibleNodes[nextIdx];
           if (nextNode) {
             onSelectNode(nextNode.id);
+            const escapedId =
+              typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                ? CSS.escape(nextNode.id)
+                : nextNode.id;
             const el = document.querySelector<HTMLElement>(
-              `[data-node-id="${nextNode.id}"] button`
+              `[data-node-id="${escapedId}"] button`
             );
             el?.focus();
           }
         }
       }}
     >
-      {/* Trail Summary Strip */}
-      <div className="mb-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-3.5 shadow-[var(--shadow-card)] sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--color-ink)]">
-              Trail progress
-            </span>
-            <span className="rounded-full bg-[var(--color-panel-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--color-muted)]">
-              {stats.mastered}/{stats.total} mastered
-            </span>
-            {stats.ready > 0 && (
-              <span className="rounded-full bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--color-accent)]">
-                {stats.ready} ready
-              </span>
-            )}
-            {stats.due > 0 && (
-              <span className="rounded-full bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-panel))] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--color-warning)]">
-                {stats.due} to repair
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            {activeNodeId && (
-              <button
-                type="button"
-                onClick={scrollToNextStep}
-                className="inline-flex min-h-7 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent)] transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
-              >
-                <Play className="h-2.5 w-2.5" fill="currentColor" aria-hidden="true" />
-                Next step
-              </button>
-            )}
-            <span className="font-mono text-xs font-semibold tabular-nums text-[var(--color-ink)]">
-              {stats.percent}%
-            </span>
-          </div>
-        </div>
+      {/* Inline Syllabus Filter & Progress Bar */}
+      <div className="flex flex-col gap-3 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] sm:flex-row sm:items-end sm:justify-between">
         <div
-          className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--color-border)]"
-          role="progressbar"
-          aria-label="Overall trail mastery"
-          aria-valuemin={0}
-          aria-valuemax={Math.max(1, stats.total)}
-          aria-valuenow={stats.mastered}
+          className="flex flex-wrap items-center gap-x-5 gap-y-0"
+          role="group"
+          aria-label="Filter syllabus"
         >
-          <div
-            className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${
-              stats.percent >= 100
-                ? "bg-[var(--color-success)]"
-                : "bg-[var(--color-accent)]"
-            }`}
-            style={{ width: `${stats.percent}%` }}
-          />
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter trail">
-          {(
-            [
-              { id: "all", label: `All (${stats.total})` },
-              ...(stats.ready > 0 ? [{ id: "ready", label: `Ready (${stats.ready})` }] : []),
-              ...(stats.due > 0 ? [{ id: "needs_review", label: `Repair (${stats.due})` }] : []),
-              ...(stats.mastered > 0 ? [{ id: "mastered", label: `Mastered (${stats.mastered})` }] : []),
-            ] as Array<{ id: "all" | "ready" | "needs_review" | "mastered"; label: string }>
-          ).map((option) => {
-            const isSelected = trailFilter === option.id;
+          {filterTabs.map((option) => {
+            const isSelected = effectiveFilter === option.id;
             return (
               <button
                 key={option.id}
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => setTrailFilter(option.id)}
-                className={`inline-flex min-h-7 items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                className={`-mb-px inline-flex min-h-11 cursor-pointer items-baseline gap-1.5 border-b-2 px-0.5 py-2 text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-9 ${
                   isSelected
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                    : "border-[var(--color-border)] bg-[var(--color-panel-subtle)]/60 text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    ? "border-accent font-medium text-ink-1"
+                    : "border-transparent font-normal text-ink-3 hover:text-ink-1"
                 }`}
               >
-                {option.label}
+                <span>{option.label}</span>
+                <span className="font-mono text-[12px] tabular-nums text-ink-3">
+                  {option.count}
+                </span>
               </button>
             );
           })}
         </div>
+
+        <div className="flex items-center justify-between gap-4 pb-2.5 sm:justify-end">
+          {activeNodeId && (
+            <button
+              type="button"
+              onClick={scrollToNextStep}
+              className="inline-flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-accent transition-opacity hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-0"
+            >
+              Jump to next
+            </button>
+          )}
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono text-[12px] tabular-nums text-ink-3">
+              {stats.mastered}/{stats.total} mastered
+            </span>
+            <div className="w-24 shrink-0">
+              <ProgressBar
+                value={stats.mastered}
+                max={Math.max(1, stats.total)}
+                size="md"
+                tone={stats.percent >= 100 ? "success" : "accent"}
+                ariaLabel="Overall syllabus mastery"
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Main Split: Trail + Sticky Desktop Detail Panel */}
+      {/* Main Split: Open-Canvas Syllabus + Hairline Desktop Inspector */}
       <div
-        className={`grid gap-6 ${
-          showDetailPanel ? "xl:grid-cols-[minmax(0,1fr)_300px]" : ""
+        className={`grid ${
+          showDetailPanel ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""
         }`}
       >
-        <div className="min-w-0 space-y-8">
+        <div
+          className={`min-w-0 space-y-9 pt-6 ${
+            showDetailPanel ? "lg:pr-8" : ""
+          }`}
+        >
           {filteredSections.map((section) => {
             const sectionMastered = section.nodes.filter(
               (n) => n.state === "mastered"
@@ -341,318 +506,515 @@ export function StudyPathView({
               sectionTotal > 0
                 ? Math.round((sectionMastered / sectionTotal) * 100)
                 : 0;
+            const sectionNumber = String(section.index + 1).padStart(2, "0");
 
             return (
               <section
                 key={section.index}
                 aria-label={`Section ${section.index + 1}: ${section.label}`}
               >
-                {/* Editorial Section Milestone Header */}
-                <div className="mb-4 flex flex-col gap-2 border-b border-[var(--color-border)] pb-3 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                      Section {section.index + 1}
-                    </p>
-                    <h3 className="mt-0.5 truncate text-base font-semibold tracking-tight text-[var(--color-ink)]">
+                {/* Editorial Numbered Section Header */}
+                <div className="mb-1.5 flex items-baseline justify-between gap-4 pb-1">
+                  <div className="flex min-w-0 items-baseline gap-2.5">
+                    <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3">
+                      {sectionNumber}
+                    </span>
+                    <h3 className="truncate font-serif text-[19px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
                       {section.label}
                     </h3>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
-                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--color-border)]">
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none ${
-                          sectionPercent >= 100
-                            ? "bg-[var(--color-success)]"
-                            : "bg-[var(--color-accent)]"
-                        }`}
-                        style={{ width: `${sectionPercent}%` }}
-                      />
-                    </div>
-                    <span className="font-mono text-[11px] font-medium tabular-nums text-[var(--color-muted)]">
+                    {sectionPercent >= 100 && (
+                      <span className="inline-flex items-center gap-1 rounded-pill bg-[var(--color-success-soft)] px-2 py-0.5 text-[11px] font-medium text-success">
+                        <Check
+                          className="h-3.5 w-3.5"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
+                        {sealedSections.has(section.index) && !calmMode && sectionTotal >= 2
+                          ? "Section Seal"
+                          : "Complete"}
+                      </span>
+                    )}
+                    <span className="font-mono text-[12px] tabular-nums text-ink-3">
                       {sectionMastered}/{sectionTotal}
                     </span>
+                    <div className="w-14 shrink-0">
+                      <ProgressBar
+                        value={sectionMastered}
+                        max={Math.max(1, sectionTotal)}
+                        size="md"
+                        tone={sectionPercent >= 100 ? "success" : "accent"}
+                        ariaLabel={`${section.label} mastery`}
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Vertical Timeline Rail + Concept Cards */}
-                <div className="relative space-y-3 pl-9 sm:pl-11">
-                  {/* Continuous timeline rail */}
+                {/* Open Trail Rows with Subtle Progress Spine */}
+                <div className="relative">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute bottom-5 left-[13px] top-5 w-px bg-[var(--color-border-strong)]/70 sm:left-[15px]"
-                  />
-
-                  {section.nodes.map((node, idx) => {
-                    const recommended = isRecommendedStartNode(node, activeNodeId);
-                    const selected = selectedNodeId === node.id;
-                    const prereqInfo = prereqInfoMap.get(node.id);
-
-                    return (
-                      <TrailCard
-                        key={node.id}
-                        node={node}
-                        recommended={recommended}
-                        selected={selected}
-                        prereqInfo={prereqInfo}
-                        ctaLabel={ctaLabel}
-                        cardRef={recommended ? activeRef : undefined}
-                        animationDelayMs={Math.min(idx * 35, 210)}
-                        onSelect={() => onSelectNode(node.id)}
-                        onStart={() => onStartNode(node.id)}
+                    className="pointer-events-none absolute bottom-6 left-[19px] top-6 w-px overflow-hidden bg-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)]"
+                  >
+                    {sectionPercent > 0 && (
+                      <div
+                        className={`w-full transition-[height] duration-500 ease-out ${
+                          sectionPercent >= 100 ? "bg-success" : "bg-accent"
+                        }`}
+                        style={{ height: `${sectionPercent}%` }}
                       />
-                    );
-                  })}
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {section.nodes.map((node, idx) => {
+                      const recommended = isRecommendedStartNode(
+                        node,
+                        activeNodeId
+                      );
+                      const selected = selectedNodeId === node.id;
+                      const prereqInfo = prereqInfoMap.get(node.id);
+
+                      return (
+                        <SyllabusRow
+                          key={`${effectiveFilter}-${node.id}`}
+                          node={node}
+                          recommended={recommended}
+                          selected={selected}
+                          justUnlocked={justUnlockedIds.has(node.id)}
+                          prereqInfo={prereqInfo}
+                          ctaLabel={ctaLabel}
+                          showTime={showTime}
+                          showXp={showXp}
+                          showInlinePrereqs={!showDetailPanel}
+                          rowRef={recommended ? activeRef : undefined}
+                          animationDelayMs={Math.min(idx * 35, 210)}
+                          onSelect={() => onSelectNode(node.id)}
+                          onOpenDetail={() => {
+                            onSelectNode(node.id);
+                            if (
+                              showDetailPanel &&
+                              typeof window !== "undefined" &&
+                              window.matchMedia(DESKTOP_INSPECTOR_MAX_WIDTH)
+                                .matches
+                            ) {
+                              setSheetNodeId(node.id);
+                            }
+                          }}
+                          onStart={() => onStartNode(node.id)}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
             );
           })}
-
-          <div className="pt-2 text-center">
-            <p className="text-xs font-medium text-[var(--color-muted)]">
-              {activeNodeId
-                ? "One focused step at a time."
-                : "Trail complete. Review anything that feels rusty."}
-            </p>
-          </div>
         </div>
 
-        {/* Sticky Desktop Quest Details Panel */}
+        {/* Sticky Desktop Detail Inspector (lg+) */}
         {showDetailPanel && focusedNode && (
-          <aside className="hidden xl:block">
-            <div className="sticky top-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-5 shadow-[var(--shadow-card)]">
-              <DetailPanel
-                node={focusedNode}
-                recommended={isRecommendedStartNode(focusedNode, activeNodeId)}
-                prereqInfo={prereqInfoMap.get(focusedNode.id)}
-                ctaLabel={ctaLabel}
-                onStart={() => onStartNode(focusedNode.id)}
-              />
+          <aside className="hidden lg:block">
+            <div className="sticky top-6 pt-6">
+              <div className="rounded-card border border-[color-mix(in_srgb,var(--border-hairline)_75%,transparent)] bg-raised p-5 shadow-card transition-shadow duration-200 hover:shadow-card-hover">
+                <div key={focusedNode.id} className="inspector-swap-in">
+                  <DetailPanel
+                    node={focusedNode}
+                    recommended={isRecommendedStartNode(focusedNode, activeNodeId)}
+                    prereqInfo={prereqInfoMap.get(focusedNode.id)}
+                    ctaLabel={ctaLabel}
+                    showTime={showTime}
+                    showXp={showXp}
+                    onStart={() => onStartNode(focusedNode.id)}
+                  />
+                </div>
+              </div>
             </div>
           </aside>
         )}
       </div>
+
+      {/* Mobile / Tablet Concept Detail Sheet (< lg) */}
+      {showDetailPanel && (
+        <ModalShell
+          open={Boolean(sheetNode)}
+          onClose={() => setSheetNodeId(null)}
+          titleId={sheetTitleId}
+          descriptionId={sheetNode ? sheetDescId : undefined}
+          title={sheetNode?.title}
+          subtitle={
+            sheetNode
+              ? `${String(sheetNode.sectionIndex + 1).padStart(2, "0")} · ${sheetNode.sectionLabel}`
+              : undefined
+          }
+          presentation="sheet"
+          closeLabel="Close details"
+        >
+          {sheetNode && (
+            <DetailPanel
+              node={sheetNode}
+              recommended={isRecommendedStartNode(sheetNode, activeNodeId)}
+              prereqInfo={prereqInfoMap.get(sheetNode.id)}
+              ctaLabel={ctaLabel}
+              showTime={showTime}
+              showXp={showXp}
+              hideHeading
+              onStart={() => {
+                const targetId = sheetNode.id;
+                setSheetNodeId(null);
+                onStartNode(targetId);
+              }}
+            />
+          )}
+        </ModalShell>
+      )}
     </div>
   );
 }
 
-interface TrailCardProps {
+interface SyllabusRowProps {
   node: PathNodeViewModel;
   recommended: boolean;
   selected: boolean;
+  justUnlocked: boolean;
   prereqInfo?: PrereqInfo;
   ctaLabel: string;
-  cardRef?: Ref<HTMLDivElement>;
+  showTime: boolean;
+  showXp: boolean;
+  showInlinePrereqs: boolean;
+  rowRef?: Ref<HTMLDivElement>;
   animationDelayMs: number;
   onSelect: () => void;
+  onOpenDetail: () => void;
   onStart: () => void;
 }
 
-function TrailCard({
+function SyllabusRow({
   node,
   recommended,
   selected,
+  justUnlocked,
   prereqInfo,
   ctaLabel,
-  cardRef,
+  showTime,
+  showXp,
+  showInlinePrereqs,
+  rowRef,
   animationDelayMs,
   onSelect,
+  onOpenDetail,
   onStart,
-}: TrailCardProps) {
+}: SyllabusRowProps) {
   const isLocked = node.state === "locked";
   const isMastered = node.state === "mastered";
   const isRepair = node.state === "needs_review";
   const isCheckpoint = node.isCheckpoint;
+  const hasPrimaryAction = !isLocked && (recommended || isRepair);
 
-  const containerClasses = isLocked
-    ? "border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-panel-subtle)_88%,var(--color-panel))] hover:border-[var(--color-border-strong)]"
-    : recommended
-      ? "border-[color-mix(in_srgb,var(--color-accent)_45%,var(--color-border))] border-l-4 border-l-[var(--color-accent)] bg-[var(--color-panel)] shadow-[var(--shadow-card)] hover:bg-[color-mix(in_srgb,var(--color-hover)_35%,var(--color-panel))]"
-      : isRepair
-        ? "border-[color-mix(in_srgb,var(--color-warning)_45%,var(--color-border))] border-l-4 border-l-[var(--color-warning)] bg-[color-mix(in_srgb,var(--color-warning)_5%,var(--color-panel))] hover:bg-[color-mix(in_srgb,var(--color-warning)_9%,var(--color-panel))]"
-        : isMastered
-          ? "border-[color-mix(in_srgb,var(--color-success)_35%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-success)_5%,var(--color-panel))] hover:bg-[color-mix(in_srgb,var(--color-success)_9%,var(--color-panel))]"
-          : "border-[var(--color-border)] bg-[var(--color-panel)] hover:border-[var(--color-border-strong)] hover:bg-[color-mix(in_srgb,var(--color-hover)_35%,var(--color-panel))]";
-
-  const selectedClasses = selected
-    ? " ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-canvas)]"
-    : "";
+  const metaParts: Array<{ key: string; content: React.ReactNode }> = [];
+  if (recommended || isRepair || isMastered || isLocked) {
+    metaParts.push({
+      key: "state",
+      content: (
+        <span
+          className={
+            recommended
+              ? "font-medium text-accent"
+              : isRepair
+                ? "font-medium text-warning"
+                : isMastered
+                  ? "text-success"
+                  : "text-ink-3"
+          }
+        >
+          {stateLabel(node, recommended)}
+        </span>
+      ),
+    });
+  }
+  if (isCheckpoint) {
+    metaParts.push({
+      key: "checkpoint",
+      content: (
+        <span className="inline-flex items-center gap-1 rounded-xs bg-[color-mix(in_srgb,var(--color-accent)_10%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+          <Flag
+            className="h-3 w-3 text-accent"
+            strokeWidth={ICON_STROKE_WIDTH}
+            aria-hidden="true"
+          />
+          Checkpoint
+        </span>
+      ),
+    });
+  }
+  if (isLocked) {
+    metaParts.push({
+      key: "locked-reason",
+      content: <span>{lockedReasonText(node, prereqInfo)}</span>,
+    });
+  } else if (showXp) {
+    metaParts.push({
+      key: "xp",
+      content: (
+        <span className="font-mono text-[12px] tabular-nums text-ink-3">
+          +{node.xpReward} XP
+        </span>
+      ),
+    });
+  }
 
   return (
     <div
-      ref={cardRef}
-      className="trail-card-settle relative"
+      ref={rowRef}
+      data-node-id={node.id}
+      data-node-state={node.state}
+      aria-current={recommended ? "step" : undefined}
       style={{ animationDelay: `${animationDelayMs}ms` }}
+      className={`trail-card-settle syllabus-row-interactive group relative flex items-start gap-3 ${
+        recommended
+          ? "mx-1 my-2 rounded-card border border-[color-mix(in_srgb,var(--color-accent)_26%,var(--border-hairline))] bg-raised px-3.5 py-4 shadow-card hover:border-[color-mix(in_srgb,var(--color-accent)_44%,var(--border-hairline))] hover:shadow-card-hover"
+          : `rounded-card px-2.5 py-3 ${
+              selected
+                ? "bg-[var(--color-selected)]"
+                : isLocked
+                  ? "bg-transparent hover:bg-[color-mix(in_srgb,var(--surface-raised)_36%,transparent)]"
+                  : "bg-[color-mix(in_srgb,var(--surface-raised)_42%,transparent)] hover:bg-raised"
+            }`
+      } ${justUnlocked ? "node-unlock-pop" : ""}`}
     >
-      {/* Rail Status Marker */}
+      {/* Left 18px Geometric Status Glyph */}
       <span
         aria-hidden="true"
-        className={`absolute -left-9 top-4 flex h-7 w-7 items-center justify-center rounded-full border-2 sm:-left-11 sm:h-8 sm:w-8 ${getMarkerClasses(
-          node.state,
-          recommended
-        )}`}
+        className={`relative z-10 mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${
+          recommended ? "bg-raised" : "bg-canvas"
+        }`}
       >
-        {getMarkerIcon(node, recommended)}
+        <StatusGlyph state={node.state} recommended={recommended} />
       </span>
 
-      {/* Card Body */}
-      <div
-        data-node-id={node.id}
-        data-node-state={node.state}
-        aria-current={recommended ? "step" : undefined}
-        className={`group relative flex w-full flex-col gap-3 overflow-hidden rounded-2xl border p-4 transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between ${
-          isCheckpoint ? "p-4 sm:p-5" : ""
-        } ${containerClasses}${selectedClasses}`}
-      >
-        {isLocked && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -inset-px z-10 rounded-[inherit] bg-[linear-gradient(125deg,color-mix(in_srgb,var(--color-panel-subtle)_74%,transparent)_0%,color-mix(in_srgb,var(--color-panel)_48%,transparent)_55%,color-mix(in_srgb,var(--color-panel-subtle)_84%,transparent)_100%)] backdrop-blur-[1.5px] transition-opacity duration-200 group-hover:opacity-15 group-focus-within:opacity-15 motion-reduce:transition-none"
-          />
-        )}
+      {/* Middle Row Trigger + Right-Side Meta */}
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <button
           type="button"
-          onClick={onSelect}
-          className={`min-w-0 flex-1 cursor-pointer rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
-            isLocked
-              ? "opacity-65 blur-[0.75px] transition-[opacity,filter] duration-200 group-hover:opacity-100 group-hover:blur-0 group-focus-within:opacity-100 group-focus-within:blur-0 motion-reduce:blur-none motion-reduce:transition-none"
-              : ""
-          }`}
+          onClick={() => {
+            onSelect();
+            if (isLocked) {
+              onOpenDetail();
+            } else {
+              onStart();
+            }
+          }}
+          className="min-w-0 flex-1 cursor-pointer rounded-[4px] text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={getBadgeClasses(node.state, recommended)}>
-              {stateLabel(node, recommended)}
-            </span>
-            {isCheckpoint && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-ink)]">
-                <Trophy
-                  className="h-3 w-3 text-[var(--color-accent)]"
-                  aria-hidden="true"
-                />
-                Checkpoint
-              </span>
-            )}
-          </div>
-
           <h4
-            className={`mt-2 text-sm font-semibold leading-snug sm:text-[15px] ${
-              isLocked ? "text-[var(--color-muted)]" : "text-[var(--color-ink)]"
+            className={`leading-snug ${
+              recommended
+                ? "text-[15px] font-semibold text-ink-1"
+                : isLocked
+                  ? "text-[14px] font-medium text-ink-2"
+                  : "text-[14px] font-medium text-ink-1"
             }`}
           >
             {node.title}
           </h4>
 
-          {node.summaryHint && !isLocked && (
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--color-muted)]">
+          {node.summaryHint && (
+            <p
+              className={`mt-0.5 line-clamp-1 text-[13px] leading-snug ${
+                isLocked ? "text-ink-3" : "text-ink-2"
+              }`}
+            >
               {node.summaryHint}
             </p>
           )}
 
-          {isLocked ? (
-            <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-[var(--color-muted)]">
-              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>{lockedReasonText(node, prereqInfo)}</span>
+          {metaParts.length > 0 && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-ink-3">
+              {metaParts.map((part, index) => (
+                <span key={part.key} className="inline-flex items-center gap-1.5">
+                  {index > 0 && (
+                    <span aria-hidden="true" className="text-ink-4">
+                      ·
+                    </span>
+                  )}
+                  {part.content}
+                </span>
+              ))}
             </p>
-          ) : (
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--color-muted)]">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                {estimatedMinutes(node)}
-              </span>
-              <span className="inline-flex items-center gap-1 font-medium tabular-nums">
-                <Zap className="h-3 w-3 text-[var(--color-accent)]" aria-hidden="true" />
-                +{node.xpReward} XP
-              </span>
-            </div>
           )}
 
-          {selected && prereqInfo && prereqInfo.titles.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--color-border)] pt-2 xl:hidden">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-                Prereqs:
-              </span>
-              {prereqInfo.titles.map((title) => {
-                const missing = prereqInfo.incompleteTitles.includes(title);
-                return (
-                  <span
-                    key={title}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${
-                      missing
-                        ? "border-[var(--color-border)] bg-[var(--color-panel-subtle)] text-[var(--color-muted)]"
-                        : "border-[color-mix(in_srgb,var(--color-success)_30%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-success)_8%,var(--color-panel))] text-[var(--color-success)]"
-                    }`}
-                  >
-                    {missing ? (
-                      <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                    ) : (
-                      <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                    )}
-                    {title}
-                  </span>
-                );
-              })}
-            </div>
-          )}
+          {showInlinePrereqs &&
+            selected &&
+            prereqInfo &&
+            prereqInfo.titles.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-2 text-[12px] text-ink-3 lg:hidden">
+                <span className="font-medium text-ink-2">Prerequisites:</span>
+                {prereqInfo.titles.map((title) => {
+                  const missing = prereqInfo.incompleteTitles.includes(title);
+                  return (
+                    <span
+                      key={title}
+                      className={`inline-flex items-center gap-1 ${
+                        missing ? "text-ink-3" : "text-ink-1"
+                      }`}
+                    >
+                      {missing ? (
+                        <Lock
+                          className="h-3 w-3 shrink-0 text-ink-4"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Check
+                          className="h-3 w-3 shrink-0 text-success"
+                          strokeWidth={ICON_STROKE_WIDTH}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {title}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
         </button>
 
-        {/* Right-side Action */}
-        {!isLocked && (
-          <div className="flex shrink-0 items-center sm:pl-3">
-            {recommended ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect();
-                  onStart();
-                }}
-                className="btn-tactile btn-tactile-primary inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold sm:w-auto"
-              >
-                {ctaLabel}
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            ) : isRepair ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect();
-                  onStart();
-                }}
-                className="btn-tactile btn-tactile-secondary inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border-[color-mix(in_srgb,var(--color-warning)_45%,var(--color-border))] px-4 py-2 text-xs font-semibold text-[var(--color-warning)] sm:w-auto"
-              >
-                <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Repair
-              </button>
-            ) : isMastered ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect();
-                  onStart();
-                }}
-                className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--color-success)_35%,var(--color-border))] bg-[var(--color-panel)] px-3.5 py-2 text-xs font-semibold text-[var(--color-success)] transition-colors hover:bg-[var(--color-hover)] sm:w-auto"
-              >
-                Review
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect();
-                  onStart();
-                }}
-                className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)] sm:w-auto"
-              >
-                {ctaLabel}
-              </button>
-            )}
-          </div>
-        )}
+        {/* Right Column: Quiet Duration + Details + Contextual Action */}
+        <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+          {!isLocked && showTime && (
+            <span className="font-mono text-[12px] tabular-nums text-ink-3">
+              {estimatedMinutes(node)}
+            </span>
+          )}
+
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Details for ${node.title}`}
+            title="View details"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect();
+              onOpenDetail();
+            }}
+          >
+            <Info
+              className="h-4 w-4"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
+          </Button>
+
+          {hasPrimaryAction ? (
+            <Button
+              variant={recommended ? "primary" : "secondary"}
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelect();
+                onStart();
+              }}
+              className={isRepair && !recommended ? "text-warning" : ""}
+              aria-label={
+                isRepair
+                  ? `Repair ${node.title}, about 3 minutes for 15 XP`
+                  : undefined
+              }
+            >
+              {isRepair ? (
+                <>
+                  <RefreshCw
+                    className="h-3.5 w-3.5"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  <span>Repair</span>
+                  {showXp && (
+                    <span className="font-semibold tabular-nums">+15 XP</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  {ctaLabel}
+                  <ArrowRight
+                    className="h-3.5 w-3.5"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </Button>
+          ) : !isLocked ? (
+            <button
+              type="button"
+              aria-label={`${isMastered ? "Review" : ctaLabel} ${node.title}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelect();
+                onStart();
+              }}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[4px] text-ink-3 transition-all hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
+            >
+              <ArrowRight
+                className="h-3.5 w-3.5"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
+}
+
+function StatusGlyph({
+  state,
+  recommended,
+}: {
+  state: PathNodeViewModel["state"];
+  recommended: boolean;
+}) {
+  switch (state) {
+    case "mastered":
+      return (
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--color-success)_55%,transparent)] bg-[color-mix(in_srgb,var(--color-success)_16%,var(--surface-canvas))] text-success transition-transform duration-150 group-hover:scale-105">
+          <Check
+            className="h-3 w-3"
+            strokeWidth={2.5}
+            aria-hidden="true"
+          />
+        </span>
+      );
+    case "needs_review":
+      return (
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-warning bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--surface-canvas))] transition-transform duration-150 group-hover:scale-105">
+          <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+        </span>
+      );
+    case "locked":
+      return (
+        <Lock
+          className="h-3.5 w-3.5 text-ink-4 transition-colors duration-150 group-hover:text-ink-3"
+          strokeWidth={ICON_STROKE_WIDTH}
+          aria-hidden="true"
+        />
+      );
+    case "active":
+    default:
+      if (recommended) {
+        return (
+          <span className="node-beacon-pulse flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-accent bg-[color-mix(in_srgb,var(--color-accent)_12%,var(--surface-raised))] transition-transform duration-150 group-hover:scale-105">
+            <span className="h-2 w-2 rounded-full bg-accent" />
+          </span>
+        );
+      }
+      return (
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full border border-strong-line transition-all duration-150 group-hover:border-accent/60 group-hover:scale-105">
+          <span className="h-1.5 w-1.5 rounded-full bg-ink-4 transition-colors duration-150 group-hover:bg-accent" />
+        </span>
+      );
+  }
 }
 
 interface DetailPanelProps {
@@ -660,6 +1022,9 @@ interface DetailPanelProps {
   recommended: boolean;
   prereqInfo?: PrereqInfo;
   ctaLabel: string;
+  showTime: boolean;
+  showXp: boolean;
+  hideHeading?: boolean;
   onStart: () => void;
 }
 
@@ -668,89 +1033,140 @@ function DetailPanel({
   recommended,
   prereqInfo,
   ctaLabel,
+  showTime,
+  showXp,
+  hideHeading = false,
   onStart,
 }: DetailPanelProps) {
   const isLocked = node.state === "locked";
   const isRepair = node.state === "needs_review";
   const isMastered = node.state === "mastered";
+  const sectionNumber = String(node.sectionIndex + 1).padStart(2, "0");
+
+  const statusDotClass = isMastered
+    ? "bg-success"
+    : isRepair
+      ? "bg-warning"
+      : isLocked
+        ? "bg-ink-4"
+        : recommended
+          ? "bg-accent"
+          : "bg-ink-3";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-          Section {node.sectionIndex + 1} · {node.sectionLabel}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className={getBadgeClasses(node.state, recommended)}>
+        {!hideHeading && (
+          <p className="text-[12px] text-ink-3">
+            <span className="font-mono tabular-nums">{sectionNumber}</span>
+            <span className="mx-1.5 text-ink-4">·</span>
+            <span>{node.sectionLabel}</span>
+          </p>
+        )}
+
+        <p
+          className={`${hideHeading ? "" : "mt-3 "}flex flex-wrap items-center gap-1.5 text-[12px] text-ink-2`}
+        >
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass}`}
+            aria-hidden="true"
+          />
+          <span
+            className={
+              recommended
+                ? "font-medium text-accent"
+                : isRepair
+                  ? "font-medium text-warning"
+                  : isMastered
+                    ? "font-medium text-success"
+                    : "text-ink-2"
+            }
+          >
             {stateLabel(node, recommended)}
           </span>
           {node.isCheckpoint && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-ink)]">
-              <Trophy
-                className="h-3 w-3 text-[var(--color-accent)]"
-                aria-hidden="true"
-              />
-              Checkpoint
-            </span>
+            <>
+              <span aria-hidden="true" className="text-ink-4">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 text-ink-2">
+                <Flag
+                  className="h-3 w-3 text-ink-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+                Checkpoint
+              </span>
+            </>
           )}
-        </div>
-        <h4 className="mt-2.5 text-base font-semibold leading-snug text-[var(--color-ink)]">
-          {node.title}
-        </h4>
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-muted)]">
+        </p>
+
+        {!hideHeading && (
+          <h4 className="mt-2 font-serif text-[22px] font-medium leading-[1.2] tracking-[-0.02em] text-ink-1">
+            {node.title}
+          </h4>
+        )}
+
+        <p className="mt-2 text-[13px] leading-relaxed text-ink-2">
           {node.summaryHint ||
             (isLocked
-              ? "Complete the prerequisite step above to open this concept."
+              ? "Complete the prerequisite step above to unlock this item."
               : "Focused study step with check-in questions.")}
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-y border-[var(--color-border)] py-3">
-        <div>
-          <p className="text-[10px] font-medium text-[var(--color-muted)]">
-            Est. time
-          </p>
-          <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--color-ink)]">
-            {estimatedMinutes(node)}
-          </p>
+      {(showTime || showXp) && (
+        <div
+          className={`grid gap-2.5 ${
+            showTime && showXp ? "grid-cols-2" : "grid-cols-1"
+          }`}
+        >
+          {showTime && (
+            <div className="rounded-control bg-[color-mix(in_srgb,var(--surface-well)_65%,transparent)] px-3 py-2">
+              <p className="text-[12px] text-ink-3">Estimated time</p>
+              <p className="mt-0.5 font-mono text-[13px] font-medium tabular-nums text-ink-1">
+                {estimatedMinutes(node)}
+              </p>
+            </div>
+          )}
+          {showXp && (
+            <div className="rounded-control bg-[color-mix(in_srgb,var(--surface-well)_65%,transparent)] px-3 py-2">
+              <p className="text-[12px] text-ink-3">Mastery reward</p>
+              <p className="mt-0.5 font-mono text-[13px] font-medium tabular-nums text-ink-1">
+                +{node.xpReward} XP
+              </p>
+            </div>
+          )}
         </div>
-        <div>
-          <p className="text-[10px] font-medium text-[var(--color-muted)]">
-            Reward
-          </p>
-          <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--color-accent)]">
-            +{node.xpReward} XP
-          </p>
-        </div>
-      </div>
+      )}
 
       {prereqInfo && prereqInfo.titles.length > 0 && (
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-muted)]">
-            Prerequisites
-          </p>
-          <ul className="mt-1.5 space-y-1">
+          <p className="text-[12px] font-medium text-ink-2">Prerequisites</p>
+          <ul className="mt-2 space-y-1">
             {prereqInfo.titles.map((title) => {
               const missing = prereqInfo.incompleteTitles.includes(title);
               return (
                 <li
                   key={title}
-                  className="flex items-center gap-1.5 text-xs text-[var(--color-ink)]"
+                  className="flex items-center gap-2 py-1 text-[13px]"
                 >
                   {missing ? (
                     <Lock
-                      className="h-3 w-3 shrink-0 text-[var(--color-muted)]"
+                      className="h-3.5 w-3.5 shrink-0 text-ink-4"
+                      strokeWidth={ICON_STROKE_WIDTH}
                       aria-hidden="true"
                     />
                   ) : (
                     <Check
-                      className="h-3 w-3 shrink-0 text-[var(--color-success)]"
+                      className="h-3.5 w-3.5 shrink-0 text-success"
+                      strokeWidth={ICON_STROKE_WIDTH}
                       aria-hidden="true"
                     />
                   )}
                   <span
                     className={`truncate ${
-                      missing ? "text-[var(--color-muted)]" : ""
+                      missing ? "text-ink-3" : "text-ink-1"
                     }`}
                   >
                     {title}
@@ -763,102 +1179,49 @@ function DetailPanel({
       )}
 
       {!isLocked ? (
-        <button
-          type="button"
+        <Button
+          variant={recommended ? "primary" : "secondary"}
+          size="md"
           onClick={onStart}
-          className={`btn-tactile inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold ${
-            recommended
-              ? "btn-tactile-primary"
-              : isRepair
-                ? "btn-tactile-secondary text-[var(--color-warning)]"
-                : "btn-tactile-secondary"
-          }`}
+          className={`w-full ${isRepair && !recommended ? "text-warning" : ""}`}
         >
           {isRepair ? (
             <>
-              <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Repair (+{node.xpReward} XP)
+              <RefreshCw
+                className="h-3.5 w-3.5"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              {showXp ? `Repair (+${node.xpReward} XP)` : "Repair"}
             </>
           ) : isMastered ? (
-            <>Review concept</>
+            <>Review</>
           ) : (
             <>
-              {ctaLabel} (+{node.xpReward} XP)
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              {showXp ? `${ctaLabel} (+${node.xpReward} XP)` : ctaLabel}
+              <ArrowRight
+                className="h-3.5 w-3.5"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
             </>
           )}
-        </button>
+        </Button>
       ) : (
-        <div className="rounded-xl bg-[var(--color-panel-subtle)] px-3 py-2.5 text-xs text-[var(--color-muted)]">
-          {lockedReasonText(node, prereqInfo)}
+        <div className="space-y-2">
+          <Button variant="secondary" size="md" disabled className="w-full">
+            <Lock
+              className="h-3.5 w-3.5"
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
+            {ctaLabel}
+          </Button>
+          <p className="text-center text-[12px] text-ink-3">
+            {lockedReasonText(node, prereqInfo)}
+          </p>
         </div>
       )}
     </div>
   );
-}
-
-function getMarkerClasses(
-  state: PathNodeViewModel["state"],
-  recommended: boolean
-): string {
-  switch (state) {
-    case "mastered":
-      return "border-[var(--color-success)] bg-[var(--color-success-soft)] text-[var(--color-success)]";
-    case "needs_review":
-      return "border-[var(--color-warning)] bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-panel))] text-[var(--color-warning)]";
-    case "locked":
-      return "border-[var(--color-border-strong)] bg-[var(--color-panel-subtle)] text-[var(--color-muted)]";
-    case "active":
-    default:
-      if (recommended) {
-        return "border-[var(--color-accent)] bg-[var(--color-accent-button)] text-[var(--color-accent-foreground)] shadow-sm";
-      }
-      return "border-[color-mix(in_srgb,var(--color-accent)_55%,var(--color-border))] bg-[var(--color-panel)] text-[var(--color-accent)]";
-  }
-}
-
-function getMarkerIcon(node: PathNodeViewModel, recommended: boolean) {
-  const cls = "h-3.5 w-3.5";
-  switch (node.state) {
-    case "mastered":
-      return <Check className={cls} strokeWidth={2.75} aria-hidden="true" />;
-    case "locked":
-      return <Lock className={cls} aria-hidden="true" />;
-    case "needs_review":
-      return <RefreshCcw className={cls} aria-hidden="true" />;
-    case "active":
-    default:
-      if (node.isCheckpoint) {
-        return <Trophy className={cls} aria-hidden="true" />;
-      }
-      return (
-        <Play
-          className={cls}
-          fill={recommended ? "currentColor" : "none"}
-          aria-hidden="true"
-        />
-      );
-  }
-}
-
-function getBadgeClasses(
-  state: PathNodeViewModel["state"],
-  recommended: boolean
-): string {
-  const base =
-    "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide";
-  switch (state) {
-    case "mastered":
-      return `${base} bg-[color-mix(in_srgb,var(--color-success)_14%,var(--color-panel))] text-[var(--color-success)]`;
-    case "needs_review":
-      return `${base} bg-[color-mix(in_srgb,var(--color-warning)_14%,var(--color-panel))] text-[var(--color-warning)]`;
-    case "locked":
-      return `${base} bg-[var(--color-panel-subtle)] text-[var(--color-muted)]`;
-    case "active":
-    default:
-      if (recommended) {
-        return `${base} bg-[var(--color-accent-soft)] text-[var(--color-accent)]`;
-      }
-      return `${base} bg-[var(--color-panel-subtle)] text-[var(--color-ink)]`;
-  }
 }

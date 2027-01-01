@@ -1,6 +1,13 @@
-import { Flame, Shield } from "lucide-react";
+import { Droplet, Flame, Shield } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useGamification } from "../../hooks/useGamification";
-import { getLevelProgress } from "../../lib/gamification";
+import { useCalmMode } from "../../lib/calmMode";
+import { getLevelProgress, getScholarRank } from "../../lib/gamification";
+import { useFocusSprint } from "../../hooks/useFocusSprint";
+import { ScholarsFolioModal } from "../../features/gamification/components/ScholarsFolioModal";
+import { ICON_STROKE_WIDTH } from "../ui/Icon";
+import { ProgressBar } from "../ui/ProgressBar";
+import { ProgressRing } from "../ui/ProgressRing";
 
 interface SidebarMomentumCardProps {
   collapsed: boolean;
@@ -9,163 +16,277 @@ interface SidebarMomentumCardProps {
 
 export function SidebarMomentumCard({
   collapsed,
-  onNavigateHome,
 }: SidebarMomentumCardProps) {
   const { progress } = useGamification();
+  const calmMode = useCalmMode();
+  const [folioOpen, setFolioOpen] = useState(false);
+  if (calmMode) return null;
   const totalXp = progress?.xp ?? 0;
+  const inkBalance = progress?.inkBalance ?? 0;
   const streakCount = progress?.streakCount ?? 0;
   const streakFreezes = progress?.streakFreezes ?? 0;
   const dailyXp = progress?.dailyXp ?? 0;
   const dailyGoal = Math.max(1, progress?.dailyGoal ?? 50);
-  const dailyPercent = Math.min(100, Math.round((dailyXp / dailyGoal) * 100));
+  const goalMet = dailyXp >= dailyGoal;
   const levelInfo = getLevelProgress(totalXp);
+  const rank = getScholarRank(levelInfo.level);
 
   if (collapsed) {
     return (
-      <button
-        type="button"
-        onClick={onNavigateHome}
-        title={`Level ${levelInfo.level} · ${totalXp} XP · ${streakCount} day streak · ${dailyXp}/${dailyGoal} XP today`}
-        aria-label={`Level ${levelInfo.level}, ${streakCount} day streak, ${dailyXp} of ${dailyGoal} daily XP`}
-        className="mx-auto mb-1.5 flex h-9 w-9 flex-col items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
-      >
-        <span className="text-[10px] font-bold leading-none tabular-nums">
-          L{levelInfo.level}
-        </span>
-        <span className="mt-0.5 flex items-center gap-0.5 text-[9px] font-semibold leading-none tabular-nums text-[var(--color-warning)]">
-          <Flame className="h-2.5 w-2.5" aria-hidden="true" />
-          {streakCount}
-        </span>
-      </button>
+      <>
+        <div className="shrink-0 px-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setFolioOpen(true)}
+            title={`Scholar's Folio · Lv ${levelInfo.level} ${rank} · ${streakCount}d streak · ${inkBalance} Ink`}
+            aria-label={`Open Scholar's Folio. Level ${levelInfo.level}, ${streakCount} day streak, ${dailyXp} of ${dailyGoal} daily XP`}
+            className="mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-control transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
+          >
+            <ProgressRing
+              value={dailyXp}
+              max={dailyGoal}
+              size={28}
+              tone={goalMet ? "success" : "streak"}
+            >
+              <Flame
+                className={`h-3 w-3 ${streakCount > 0 ? "text-streak" : "text-ink-3"}`}
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+            </ProgressRing>
+          </button>
+        </div>
+        <ScholarsFolioModal open={folioOpen} onClose={() => setFolioOpen(false)} />
+      </>
     );
   }
 
   return (
-    <div className="mx-3 mb-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/75 px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2">
+    <>
+      <div className="shrink-0 px-2 pt-1.5">
         <button
           type="button"
-          onClick={onNavigateHome}
-          className="inline-flex min-w-0 items-center gap-1.5 text-left transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
-          aria-label={`Level ${levelInfo.level}, ${totalXp} total XP`}
+          onClick={() => setFolioOpen(true)}
+          title={`${streakCount}d streak · ${dailyXp}/${dailyGoal} XP · ${inkBalance} Ink · ${streakFreezes} freeze${streakFreezes === 1 ? "" : "s"} · ${levelInfo.percent}% to Lv ${levelInfo.level + 1}`}
+          aria-label={`Open Scholar's Folio. Level ${levelInfo.level} ${rank}, ${totalXp} total XP, ${inkBalance} Ink, ${streakCount} day streak`}
+          className="flex min-w-0 w-full items-center gap-3 rounded-control px-1.5 py-1.5 text-left transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
         >
-          <span className="inline-flex h-5 items-center rounded-md bg-[var(--color-accent-soft)] px-1.5 font-mono text-[10px] font-bold tabular-nums text-[var(--color-accent)]">
-            LV {levelInfo.level}
-          </span>
-          <span className="truncate text-[11px] font-medium tabular-nums text-[var(--color-muted)]">
-            {totalXp} XP
+          <ProgressRing
+            value={dailyXp}
+            max={dailyGoal}
+            size={28}
+            strokeWidth={3}
+            tone={goalMet ? "success" : "streak"}
+          >
+            <Flame
+              className={`h-3 w-3 ${streakCount > 0 ? "text-streak" : "text-ink-3"}`}
+              strokeWidth={ICON_STROKE_WIDTH}
+              aria-hidden="true"
+            />
+          </ProgressRing>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium leading-tight text-ink-1">
+              Lv {levelInfo.level} · {rank}
+            </span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[12px] leading-tight tabular-nums text-ink-3">
+              <span className={streakCount > 0 ? "text-streak" : undefined}>
+                {streakCount}d
+              </span>
+              <span className="text-ink-4" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                {dailyXp}/{dailyGoal} XP
+              </span>
+            </span>
           </span>
         </button>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {streakFreezes > 0 && (
-            <span
-              title={`${streakFreezes} streak freeze${streakFreezes === 1 ? "" : "s"} saved`}
-              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--color-muted)]"
-            >
-              <Shield className="h-2.5 w-2.5 text-[var(--color-accent)]" aria-hidden="true" />
-              {streakFreezes}
-            </span>
-          )}
-          <span
-            title={`${streakCount} day streak`}
-            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-              streakCount > 0
-                ? "bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-panel))] text-[var(--color-warning)]"
-                : "text-[var(--color-muted)]"
-            }`}
-          >
-            <Flame className="h-3 w-3" aria-hidden="true" />
-            {streakCount}
-          </span>
-        </div>
       </div>
-
-      <div className="mt-2">
-        <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
-          <span>Today</span>
-          <span className="font-medium tabular-nums text-[var(--color-ink)]">
-            {dailyXp}/{dailyGoal} XP
-          </span>
-        </div>
-        <div
-          className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border)]"
-          role="progressbar"
-          aria-label="Daily XP goal progress"
-          aria-valuemin={0}
-          aria-valuemax={dailyGoal}
-          aria-valuenow={Math.min(dailyXp, dailyGoal)}
-        >
-          <div
-            className={`h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none ${
-              dailyPercent >= 100
-                ? "bg-[var(--color-success)]"
-                : "bg-[var(--color-accent)]"
-            }`}
-            style={{ width: `${dailyPercent}%` }}
-          />
-        </div>
-      </div>
-    </div>
+      <ScholarsFolioModal open={folioOpen} onClose={() => setFolioOpen(false)} />
+    </>
   );
 }
 
 export function MobileMomentumChip() {
   const { progress } = useGamification();
+  const sprint = useFocusSprint();
+  const calmMode = useCalmMode();
+  const [open, setOpen] = useState(false);
+  const [folioOpen, setFolioOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const totalXp = progress?.xp ?? 0;
+  const inkBalance = progress?.inkBalance ?? 0;
   const streakCount = progress?.streakCount ?? 0;
+  const streakFreezes = progress?.streakFreezes ?? 0;
   const dailyXp = progress?.dailyXp ?? 0;
   const dailyGoal = Math.max(1, progress?.dailyGoal ?? 50);
-  const dailyPercent = Math.min(100, Math.round((dailyXp / dailyGoal) * 100));
+  const goalMet = dailyXp >= dailyGoal;
+  const levelInfo = getLevelProgress(totalXp);
+  const rank = getScholarRank(levelInfo.level);
 
-  const size = 20;
-  const stroke = 2.5;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (dailyPercent / 100) * circumference;
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  if (calmMode) return null;
 
   return (
-    <div
-      className="flex shrink-0 items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] px-2.5 py-1 shadow-sm"
-      aria-label={`${streakCount} day streak, ${dailyXp} of ${dailyGoal} daily XP`}
-      title={`Today: ${dailyXp}/${dailyGoal} XP · ${streakCount} day streak`}
-    >
-      <span
-        className={`inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums ${
-          streakCount > 0 ? "text-[var(--color-warning)]" : "text-[var(--color-muted)]"
-        }`}
+    <div ref={rootRef} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`${streakCount} day streak, ${dailyXp} of ${dailyGoal} daily XP. Tap for progress details.`}
+        title={`Today: ${dailyXp}/${dailyGoal} XP · ${streakCount} day streak`}
+        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-control px-2 transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
       >
-        <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-        {streakCount}
-      </span>
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        className="shrink-0"
-        aria-hidden="true"
-      >
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--color-border)"
-          strokeWidth={stroke}
+        <span
+          className={`inline-flex items-center gap-0.5 text-[13px] font-medium tabular-nums ${
+            streakCount > 0 ? "text-streak" : "text-ink-3"
+          }`}
+        >
+          <Flame
+            className="h-4 w-4"
+            strokeWidth={ICON_STROKE_WIDTH}
+            aria-hidden="true"
+          />
+          {streakCount}
+        </span>
+        <ProgressRing
+          value={dailyXp}
+          max={dailyGoal}
+          size={22}
+          tone={goalMet ? "success" : "streak"}
         />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={dailyPercent >= 100 ? "var(--color-success)" : "var(--color-accent)"}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          className="transition-[stroke-dashoffset] duration-300 motion-reduce:transition-none"
-        />
-      </svg>
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Daily progress"
+          className="absolute right-0 top-[calc(100%+0.375rem)] z-50 w-64 rounded-card border border-hairline bg-overlay p-4 text-ink-1 shadow-overlay"
+        >
+          <div className="flex items-center justify-between gap-2 text-[13px] tabular-nums">
+            <span className="font-medium text-ink-1">
+              Lv {levelInfo.level} · {rank}
+            </span>
+            <span className="text-ink-3">{totalXp} XP total</span>
+          </div>
+
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="text-ink-3">Daily goal</span>
+              <span className="font-medium tabular-nums text-ink-1">
+                {dailyXp}/{dailyGoal} XP
+              </span>
+            </div>
+            <ProgressBar
+              className="mt-1.5"
+              value={dailyXp}
+              max={dailyGoal}
+              size="md"
+              tone={goalMet ? "success" : "streak"}
+              ariaLabel="Daily XP goal progress"
+            />
+          </div>
+
+          <div className="mt-3 flex items-center justify-between border-t border-hairline pt-2.5 text-[12px]">
+            <span
+              className={`inline-flex items-center gap-1 font-medium tabular-nums ${
+                streakCount > 0 ? "text-streak" : "text-ink-2"
+              }`}
+            >
+              <Flame
+                className="h-3.5 w-3.5"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              {streakCount} day streak
+            </span>
+            <span className="inline-flex items-center gap-1 tabular-nums text-ink-3">
+              <Shield
+                className="h-3.5 w-3.5 text-accent"
+                strokeWidth={ICON_STROKE_WIDTH}
+                aria-hidden="true"
+              />
+              {streakFreezes} freeze{streakFreezes === 1 ? "" : "s"}
+            </span>
+          </div>
+
+          <div className="mt-2 flex items-center justify-between text-[12px] text-ink-3">
+            <span className="inline-flex items-center gap-1 font-medium text-accent tabular-nums">
+              <Droplet className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              {inkBalance} Ink
+            </span>
+            <span className="tabular-nums">
+              {Math.max(0, levelInfo.xpNeeded - levelInfo.xpInLevel)} XP to Lv{" "}
+              {levelInfo.level + 1}
+            </span>
+          </div>
+
+          <div className="mt-3 border-t border-hairline pt-2.5">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-ink-3">Focus timer</span>
+              {sprint.active ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sprint.running) sprint.pause();
+                    else sprint.resume();
+                  }}
+                  className="font-mono font-medium tabular-nums text-accent"
+                >
+                  {sprint.formattedRemaining} · {sprint.running ? "Pause" : "Resume"}
+                </button>
+              ) : (
+                <div className="flex items-center gap-1">
+                  {([10, 20, 30] as const).map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => {
+                        sprint.start(mins);
+                        setOpen(false);
+                      }}
+                      className="rounded-control border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-1 hover:bg-[var(--color-hover)]"
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setFolioOpen(true);
+            }}
+            className="mt-2.5 flex min-h-9 w-full items-center justify-center rounded-control border border-hairline bg-canvas text-[12.5px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
+          >
+            Open Scholar&apos;s Folio
+          </button>
+        </div>
+      )}
+      <ScholarsFolioModal open={folioOpen} onClose={() => setFolioOpen(false)} />
     </div>
   );
 }

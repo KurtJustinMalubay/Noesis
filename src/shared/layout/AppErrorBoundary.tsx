@@ -41,7 +41,7 @@ export class AppErrorBoundary extends Component<
         }}
       >
         <section
-          className="w-full max-w-lg rounded-2xl border p-6 shadow-xl"
+          className="w-full max-w-lg rounded-modal border p-6 shadow-overlay"
           style={{
             borderColor: "var(--color-border, #d9dfe4)",
             backgroundColor: "var(--color-panel, #ffffff)",

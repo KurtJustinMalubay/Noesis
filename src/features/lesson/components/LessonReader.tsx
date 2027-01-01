@@ -5,20 +5,20 @@ import {
   type TransitionEvent,
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { scrollWithinContainer } from "../../../utils/scrollWithinContainer";
 import {
-  Award,
   BookOpen,
-  Bot,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Copy,
   FileText,
   FileUp,
-  GraduationCap,
-  Copy,
-  List,
   LocateFixed,
   Maximize2,
+  MessageSquare,
   Minimize2,
   MoreHorizontal,
   PanelRightClose,
@@ -30,6 +30,7 @@ import {
   Square,
   Trash2,
   Volume2,
+  Wrench,
 } from "lucide-react";
 import { ExcalidrawIcon } from "../../../shared/ui/ExcalidrawIcon";
 import {
@@ -74,7 +75,11 @@ import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
 import { GenerationStatus } from "../../../shared/ui/GenerationStatus";
 import { awardXp } from "../../../db/repositories/gamificationRepo";
 import { emitGamificationUpdate } from "../../../hooks/useGamification";
+import { useCalmMode } from "../../../lib/calmMode";
 import { hapticTap } from "../../../lib/haptics";
+import { playPageTurnCue } from "../../../lib/sound";
+import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
+import { FocusSprintPill } from "../../gamification/components/FocusSprintPill";
 
 const EXAMPLE_TOOLS: Array<{ id: WorkedExampleTool; label: string }> = [
   { id: "mermaid", label: "Diagram" },
@@ -167,6 +172,7 @@ export function LessonReader({
   const [isRendered, setIsRendered] = useState(isOpen);
   const [isVisible, setIsVisible] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const isCalmMode = useCalmMode();
   const mermaidRef = useRef<HTMLDivElement>(null);
   const [mermaidSvg, setMermaidSvg] = useState<string | null>(null);
   const [mermaidError, setMermaidError] = useState<string | null>(null);
@@ -187,8 +193,7 @@ export function LessonReader({
   const [isFollowingSpeech, setIsFollowingSpeech] = useState(true);
   const [pageIndex, setPageIndex] = useState(0);
   const [isOutlineOpen, setIsOutlineOpen] = useState(false);
-  const [isReaderFooterVisible, setIsReaderFooterVisible] = useState(true);
-  const lastScrollTopRef = useRef(0);
+  const scrollTraceFillRef = useRef<HTMLDivElement | null>(null);
   const [xpToast, setXpToast] = useState<string | null>(null);
   const awardedSlidePagesRef = useRef<Set<string>>(new Set());
   const xpToastTimerRef = useRef<number | null>(null);
@@ -461,6 +466,7 @@ export function LessonReader({
   }, [node.id]);
 
   const showXpToast = (message: string) => {
+    if (isCalmMode) return;
     setXpToast(message);
     if (xpToastTimerRef.current !== null) {
       window.clearTimeout(xpToastTimerRef.current);
@@ -541,7 +547,7 @@ export function LessonReader({
   const openExampleComposer = () => {
     setIsExampleComposerOpen(true);
     window.requestAnimationFrame(() => {
-      examplesSectionRef.current?.scrollIntoView({
+      scrollWithinContainer(examplesSectionRef.current, {
         behavior: shouldReduceMotion() ? "auto" : "smooth",
         block: "start",
       });
@@ -564,7 +570,7 @@ export function LessonReader({
     if (shouldOpen) {
       window.requestAnimationFrame(() => {
         const confirmation = regenerationConfirmationRef.current;
-        confirmation?.scrollIntoView({
+        scrollWithinContainer(confirmation, {
           behavior: shouldReduceMotion() ? "auto" : "smooth",
           block: "center",
         });
@@ -621,12 +627,11 @@ export function LessonReader({
     : null;
   const goToLessonPage = (nextIndex: number) => {
     const next = clampLessonPageIndex(nextIndex, navigablePageSlots);
-    setIsReaderFooterVisible(true);
-    lastScrollTopRef.current = 0;
     setPageIndex((current) => {
       const currentClamped = clampLessonPageIndex(current, navigablePageSlots);
       if (next !== currentClamped) {
         hapticTap();
+        playPageTurnCue();
       }
       if (next > currentClamped && !isMorePageSlot && activePage) {
         void awardLessonSlideXp(currentClamped);
@@ -635,21 +640,70 @@ export function LessonReader({
     });
   };
 
+  const awardActivePageXp = () => {
+    if (!isMorePageSlot && activePage) {
+      void awardLessonSlideXp(clampedPageIndex);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || navigablePageSlots <= 1) return;
+    const handleArrowKey = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        activeMedia ||
+        document.querySelector(
+          '[aria-modal="true"], [data-confirm-delete], [data-exit-confirmation]'
+        )
+      ) {
+        return;
+      }
+      if (event.key === "ArrowLeft" && clampedPageIndex > 0) {
+        event.preventDefault();
+        goToLessonPage(clampedPageIndex - 1);
+      } else if (
+        event.key === "ArrowRight" &&
+        clampedPageIndex < lastSelectablePageIndex
+      ) {
+        event.preventDefault();
+        goToLessonPage(clampedPageIndex + 1);
+      }
+    };
+    window.addEventListener("keydown", handleArrowKey);
+    return () => window.removeEventListener("keydown", handleArrowKey);
+  });
+
+  // The mobile footer is intentionally persistent (Quiz / Complete must stay
+  // reachable); scroll only drives the slim reading trace beneath the header.
   const handleReaderScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget;
-    const currentTop = el.scrollTop;
-    const delta = currentTop - lastScrollTopRef.current;
-    const distanceFromBottom = el.scrollHeight - currentTop - el.clientHeight;
-
-    if (currentTop < 48 || distanceFromBottom < 120) {
-      setIsReaderFooterVisible(true);
-    } else if (delta > 12) {
-      setIsReaderFooterVisible(false);
-    } else if (delta < -8) {
-      setIsReaderFooterVisible(true);
+    const maxScrollTop = el.scrollHeight - el.clientHeight;
+    const progress =
+      maxScrollTop > 0
+        ? Math.min(1, Math.max(0, el.scrollTop / maxScrollTop))
+        : 0;
+    if (scrollTraceFillRef.current) {
+      scrollTraceFillRef.current.style.transform = `scaleX(${progress})`;
     }
-
-    lastScrollTopRef.current = currentTop;
   };
 
   const handleImportPdf = async () => {
@@ -679,6 +733,9 @@ export function LessonReader({
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (container) container.scrollTop = 0;
+    if (scrollTraceFillRef.current) {
+      scrollTraceFillRef.current.style.transform = "scaleX(0)";
+    }
   }, [clampedPageIndex, node.id]);
 
   const mermaidCode = isMorePageSlot
@@ -753,6 +810,7 @@ export function LessonReader({
       citations = [];
     }
   }
+  const hasStudyTools = node.is_hydrated === 1 || citations.length > 0;
 
   const handleTransitionEnd = (event: TransitionEvent<HTMLElement>) => {
     if (
@@ -908,7 +966,7 @@ export function LessonReader({
       targetRect.top <= containerRect.bottom - 80;
     if (!isAlreadyVisible) {
       lastFollowScrollAtRef.current = performance.now();
-      target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      scrollWithinContainer(target, { behavior: "smooth", block: "nearest" });
     }
   }, [isSpeakingLesson, isFollowingSpeech, clampedSectionIndex]);
 
@@ -939,16 +997,16 @@ export function LessonReader({
           title={
             isOpeningVisualBoard ? "Opening visual board" : "More lesson tools"
           }
-          className={`flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--color-border)] transition ${
+          className={`flex h-9 w-9 items-center justify-center rounded-control transition ${
             isLessonToolsOpen
-              ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-              : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+              ? "bg-well text-ink-1"
+              : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
           }`}
         >
           {isOpeningVisualBoard ? (
-            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <RefreshCw className="h-4 w-4 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
           ) : (
-            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            <MoreHorizontal className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
           )}
         </button>
         {isLessonToolsOpen && (
@@ -956,7 +1014,7 @@ export function LessonReader({
             id="lesson-more-tools"
             role="group"
             aria-label="More lesson tools"
-            className="absolute right-0 top-full z-40 mt-2 flex min-w-52 flex-col gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 text-[var(--color-ink)] shadow-xl"
+            className="absolute right-0 top-full z-40 mt-1.5 flex min-w-52 flex-col gap-0.5 rounded-card border border-hairline bg-overlay p-1 text-ink-1 shadow-overlay"
           >
             {onOpenVisualBoard && (
               <button
@@ -966,9 +1024,9 @@ export function LessonReader({
                   void openVisualBoard();
                 }}
                 disabled={isHydrating || isOpeningVisualBoard}
-                className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
+                className="inline-flex min-h-11 shell:min-h-9 items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] font-medium text-ink-1 transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
               >
-                <ExcalidrawIcon className="h-4 w-4 text-[var(--color-accent)]" />
+                <ExcalidrawIcon className="h-4 w-4 text-ink-2" />
                 {isOpeningVisualBoard ? "Opening visual board…" : "Visual board"}
               </button>
             )}
@@ -981,9 +1039,9 @@ export function LessonReader({
                 }}
                 disabled={isHydrating}
                 title={`Rewrite only page ${clampedPageIndex + 1} without losing other pages.`}
-                className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
+                className="inline-flex min-h-11 shell:min-h-9 items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] font-medium text-ink-1 transition hover:bg-[var(--color-hover)] disabled:cursor-wait disabled:opacity-50"
               >
-                <RefreshCw className="h-4 w-4 text-[var(--color-accent)]" />
+                <RefreshCw className="h-4 w-4 text-ink-2" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 Regenerate this page
               </button>
             )}
@@ -1002,9 +1060,9 @@ export function LessonReader({
                     : undefined
                 }
                 title="Replace the lesson. Saved worked examples, quizzes, and progress are kept."
-                className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50"
+                className="inline-flex min-h-11 shell:min-h-9 items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] font-medium text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:cursor-wait disabled:opacity-50"
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 Regenerate whole lesson
               </button>
             )}
@@ -1021,24 +1079,30 @@ export function LessonReader({
       aria-hidden={!isOpen}
       inert={!isOpen}
       data-tutor-open={companionOpen}
-      className={`lesson-reader-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-panel)] ${
+      className={`lesson-reader-panel absolute inset-y-0 right-0 flex h-full max-w-full flex-col overflow-hidden border-l border-hairline bg-canvas ${
         isExpanded ? "lesson-reader-panel-expanded" : ""
       } ${
         isVisible ? "lesson-reader-panel-visible" : ""
       }`}
     >
-      <div className="relative z-20 border-b border-[var(--color-border)] px-3 py-2.5 sm:px-5 sm:py-3">
+      <div className="relative z-20 border-b border-hairline bg-canvas px-3 py-2 sm:px-5 sm:py-2.5">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2 font-mono text-[10px] font-medium text-[var(--color-accent)]">
-            <BookOpen className="h-3.5 w-3.5 shrink-0" />
+          <div className="flex min-w-0 items-center gap-2 text-[12px] font-medium text-ink-3">
+            <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             <span className="truncate">Concept {node.layer_index + 1}</span>
             {node.status === "mastered" && (
-              <span className="shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 font-sans text-[9px] font-semibold normal-case tracking-normal text-[var(--color-success)]">
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-ink-2">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
                 Mastered
               </span>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <FocusSprintPill
+              workspaceId={node.workspace_id}
+              nodeId={node.id}
+              label={node.title}
+            />
             {hasLessonSpeech && (
               <button
                 type="button"
@@ -1054,16 +1118,16 @@ export function LessonReader({
                   isSpeakingLesson ? "Stop reading lesson" : "Listen to lesson"
                 }
                 title={isSpeakingLesson ? "Stop reading" : "Listen to lesson"}
-                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold motion-safe:transition-colors motion-reduce:transition-none ${
+                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-control px-2 text-[12px] font-medium motion-safe:transition-colors motion-reduce:transition-none ${
                   isSpeakingLesson
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                    : "text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                    ? "bg-accent-soft text-accent"
+                    : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
                 }`}
               >
                 {isSpeakingLesson ? (
-                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <Square className="h-3.5 w-3.5 fill-current" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 ) : (
-                  <Volume2 className="h-4 w-4" aria-hidden="true" />
+                  <Volume2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 )}
                 <span className="hidden sm:inline">
                   {isSpeakingLesson ? "Stop" : "Listen"}
@@ -1078,13 +1142,13 @@ export function LessonReader({
                 aria-label={companionOpen ? "Tutor is open" : "Open tutor"}
                 aria-pressed={companionOpen}
                 title={companionOpen ? "Tutor is open" : "Ask the tutor about this lesson"}
-                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
+                className={`flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-[12px] font-medium transition ${
                   companionOpen
-                    ? "bg-[var(--color-accent)] text-white shadow-sm"
-                    : "bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white"
+                    ? "border-accent bg-accent-soft text-accent"
+                    : "border-hairline bg-raised text-ink-1 hover:border-strong-line hover:bg-[var(--color-hover)]"
                 }`}
               >
-                <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <MessageSquare className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 <span>Tutor</span>
               </button>
             )}
@@ -1092,7 +1156,7 @@ export function LessonReader({
               type="button"
               onClick={() => setIsExpanded((expanded) => !expanded)}
               data-panel-expand="true"
-              className="panel-expand-toggle hidden h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] shell:flex"
+              className="panel-expand-toggle hidden h-9 w-9 items-center justify-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 shell:flex"
               aria-label={
                 isExpanded ? "Collapse lesson panel" : "Expand lesson panel"
               }
@@ -1100,23 +1164,35 @@ export function LessonReader({
               title={isExpanded ? "Restore panel size" : "Expand panel"}
             >
               {isExpanded ? (
-                <Minimize2 className="h-4 w-4" />
+                <Minimize2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               ) : (
-                <Maximize2 className="h-4 w-4" />
+                <Maximize2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               )}
             </button>
             {lessonToolsMenu}
             <button
               type="button"
               onClick={onClose}
-              className="group/close flex h-9 w-9 items-center justify-center rounded-lg text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+              className="group/close flex h-9 w-9 items-center justify-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
               aria-label="Close lesson"
               title="Close lesson"
             >
-              <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" aria-hidden="true" />
+              <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Continuous reading trace: slim h-1 progress bar flush beneath the header hairline */}
+      <div
+        aria-hidden="true"
+        className="relative z-10 h-1 shrink-0 overflow-hidden bg-transparent"
+      >
+        <div
+          ref={scrollTraceFillRef}
+          className="absolute inset-0 origin-left rounded-r-full bg-accent"
+          style={{ transform: "scaleX(0)" }}
+        />
       </div>
 
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1133,15 +1209,16 @@ export function LessonReader({
             setIsFollowingSpeech(false);
           }
         }}
-        className={`lesson-reader-content mobile-native-scroll relative min-w-0 flex-1 space-y-6 overflow-y-auto bg-[var(--color-panel)] px-5 py-6 select-text sm:px-6 ${
-          lessonPages.length > 0 ? "pb-28" : ""
+        className={`lesson-reader-content mobile-native-scroll relative min-w-0 flex-1 overflow-y-auto bg-canvas px-5 py-7 select-text sm:px-8 ${
+          lessonPages.length > 0 ? "pb-28" : "pb-10"
         } ${isExpanded ? "lesson-reader-content-expanded" : ""}`}
       >
-        <header className="min-w-0">
-          <h2 className="min-w-0 break-words font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-ink)]">
+        <div className="mx-auto w-full max-w-[64ch] space-y-6">
+        <header className="min-w-0 pb-1">
+          <h2 className="min-w-0 break-words font-serif text-[26px] font-medium leading-[1.18] tracking-[-0.02em] text-ink-1">
             {node.title}
           </h2>
-          <p className="mt-1.5 min-w-0 max-w-[60ch] break-words text-[13px] leading-5 text-[var(--color-muted)]">
+          <p className="mt-2 min-w-0 max-w-[60ch] break-words text-[14px] leading-[1.55] text-ink-2">
             <RichContent inline>{node.summary_hint}</RichContent>
           </p>
           {activePage && !isMorePageSlot && lessonPages.length > 0 && (() => {
@@ -1151,15 +1228,19 @@ export function LessonReader({
               .filter(Boolean).length;
             const readMinutes = Math.max(1, Math.round(wordCount / 200));
             return (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-[10px] font-medium text-[var(--color-muted)]">
-                <span className="inline-flex items-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-2 py-0.5 tabular-nums text-[var(--color-ink)]">
-                  Page {clampedPageIndex + 1} of {pageCount}
+              <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-hairline pb-4 text-[12px] text-ink-3">
+                <span className="font-mono tabular-nums">
+                  {clampedPageIndex + 1} / {pageCount}
                 </span>
+                <span aria-hidden="true">·</span>
                 <span className="tabular-nums">~{readMinutes} min read</span>
                 {activePage.title && (
-                  <span className="min-w-0 truncate font-sans text-[11px] font-medium text-[var(--color-muted)]">
-                    · {activePage.title}
-                  </span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="min-w-0 truncate text-ink-2">
+                      {activePage.title}
+                    </span>
+                  </>
                 )}
               </div>
             );
@@ -1168,22 +1249,22 @@ export function LessonReader({
         {hydrationError && (
           <div
             role="alert"
-            className="flex items-start justify-between gap-3 rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-xs"
+            className="flex items-start justify-between gap-3 rounded-card border border-[color-mix(in_srgb,var(--color-warning)_36%,transparent)] bg-[var(--color-warning-soft)] p-3.5 text-[13px]"
           >
             <div className="min-w-0 space-y-0.5">
-              <p className="font-semibold leading-5 text-[var(--color-ink)]">
+              <p className="font-medium leading-5 text-ink-1">
                 {node.is_hydrated === 1
                   ? "Couldn't finish this lesson"
                   : "Couldn't generate this lesson"}
               </p>
-              <p className="break-words leading-5 text-[var(--color-muted)]">
+              <p className="break-words text-[12px] leading-5 text-ink-2">
                 {hydrationError}
               </p>
             </div>
             <button
               type="button"
               onClick={onRetryLesson}
-              className="min-h-11 shrink-0 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 font-semibold text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] motion-safe:transition-colors hover:bg-[var(--color-hover)] motion-reduce:transition-none"
+              className="btn-tactile btn-tactile-secondary min-h-11 shell:min-h-9 shrink-0 rounded-control px-3 py-1.5 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
             >
               Retry
             </button>
@@ -1198,7 +1279,7 @@ export function LessonReader({
             />
           </div>
         ) : isMorePageSlot ? (
-          <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-8 text-center">
+          <div className="flex min-h-64 flex-col items-center justify-center rounded-card border border-dashed border-strong-line bg-well px-5 py-8 text-center">
             {isHydrating ? (
               <GenerationStatus
                 label={
@@ -1214,22 +1295,23 @@ export function LessonReader({
             ) : (
               <>
                 <BookOpen
-                  className="h-5 w-5 text-[var(--color-muted)]"
+                  className="h-5 w-5 text-ink-3"
+                  strokeWidth={ICON_STROKE_WIDTH}
                   aria-hidden="true"
                 />
-                <p className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
+                <p className="mt-2.5 font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
                   Continue this lesson
                 </p>
                 {nextOutlinePage ? (
                   <>
-                    <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[var(--color-muted)]">
+                    <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-5 text-ink-2">
                       Next page:{" "}
-                      <span className="font-semibold text-[var(--color-ink)]">
+                      <span className="font-medium text-ink-1">
                         {nextOutlinePage.title}
                       </span>
                     </p>
                     {nextOutlinePage.summary && (
-                      <p className="mx-auto mt-1 max-w-sm text-[11px] leading-4 text-[var(--color-muted)]">
+                      <p className="mx-auto mt-1 max-w-sm text-[12px] leading-5 text-ink-3">
                         {nextOutlinePage.summary}
                       </p>
                     )}
@@ -1242,15 +1324,15 @@ export function LessonReader({
                       disabled={isHydrating}
                       aria-label="Generate next lesson page"
                       title="Generate the next planned page"
-                      className="btn-tactile mt-4 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
+                      className="btn-tactile btn-tactile-primary mt-5 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-control px-4 py-2 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
                     >
-                      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                       Generate next page
                     </button>
                   </>
                 ) : (
                   <>
-                    <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[var(--color-muted)]">
+                    <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-5 text-ink-2">
                       You're at the end of this lesson. Generate another page
                       to keep going from page {lessonPages.length}.
                     </p>
@@ -1261,12 +1343,12 @@ export function LessonReader({
                         onGenerateMorePage();
                       }}
                       disabled={isHydrating}
-                      aria-label="Generate more lesson page"
+                      aria-label="Add another lesson page"
                       title="Generate another page after the last page"
-                      className="btn-tactile mt-4 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
+                      className="btn-tactile btn-tactile-primary mt-5 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-control px-4 py-2 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
                     >
-                      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      Generate more page
+                      <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                      Add another page
                     </button>
                   </>
                 )}
@@ -1285,8 +1367,8 @@ export function LessonReader({
               />
             )}
             {mermaidSvg && (
-              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
-                <p className="mb-3 font-mono text-[9px] font-semibold text-[var(--color-muted)]">
+              <div className="rounded-card border border-hairline bg-raised p-4 shadow-card">
+                <p className="mb-3 text-[12px] font-medium text-ink-3">
                   Diagram
                 </p>
                 <button
@@ -1297,10 +1379,10 @@ export function LessonReader({
                     setActiveMedia({
                       kind: "diagram",
                       svg: mermaidSvg,
-                      title: `${node.title} â€” Diagram`,
+                      title: `${node.title} — Diagram`,
                     })
                   }
-                  className="mermaid-wrap flex w-full cursor-zoom-in justify-center overflow-x-auto [&_svg]:max-h-[260px]"
+                  className="mermaid-wrap flex w-full cursor-zoom-in justify-center overflow-x-auto hover:bg-[var(--color-hover)] rounded-control [&_svg]:max-h-[260px]"
                 >
                   <div
                     ref={mermaidRef}
@@ -1313,7 +1395,7 @@ export function LessonReader({
               <p
                 role="status"
                 aria-live="polite"
-                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-3 py-2 text-[11px] text-[var(--color-muted)]"
+                className="rounded-control border border-hairline bg-well px-3 py-2 text-[12px] text-ink-3"
               >
                 Rendering diagram…
               </p>
@@ -1321,13 +1403,13 @@ export function LessonReader({
             {mermaidError && (
               <div
                 role="alert"
-                className="rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-[11px] text-[var(--color-ink)]"
+                className="rounded-card border border-[color-mix(in_srgb,var(--color-warning)_36%,transparent)] bg-[var(--color-warning-soft)] p-3.5 text-[12px] text-ink-1"
               >
                 <p className="break-words">
                   Diagram couldn't be shown. The diagram source is below.
                   {mermaidError ? ` ${mermaidError}` : ""}
                 </p>
-                <pre className="mt-2 max-h-56 overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3 font-mono text-[10px] leading-5 text-[var(--color-ink)]">
+                <pre className="mt-2 max-h-56 overflow-auto rounded-control border border-hairline bg-raised p-3 font-mono text-[11px] leading-5 text-ink-1">
                   <code>{mermaidCode}</code>
                 </pre>
               </div>
@@ -1340,9 +1422,9 @@ export function LessonReader({
                 role="group"
                 aria-label="Confirm lesson regeneration"
                 tabIndex={-1}
-                className="space-y-3 rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3"
+                className="space-y-3 rounded-card border border-[color-mix(in_srgb,var(--color-warning)_36%,transparent)] bg-[var(--color-warning-soft)] p-3.5"
               >
-                <p className="text-xs leading-5 text-[var(--color-ink)]">
+                <p className="text-[13px] leading-5 text-ink-1">
                   Regenerate this lesson? The lesson, diagram, and sources
                   will be replaced. Worked examples, quizzes, and study
                   progress will be kept.
@@ -1353,7 +1435,7 @@ export function LessonReader({
                     onClick={() =>
                       setIsRegenerationConfirmationOpen(false)
                     }
-                    className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-ink)] transition hover:bg-[var(--color-hover)]"
+                    className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 items-center rounded-control px-3 py-1.5 text-[12px] font-medium"
                   >
                     Cancel
                   </button>
@@ -1363,7 +1445,7 @@ export function LessonReader({
                       setIsRegenerationConfirmationOpen(false);
                       onRegenerateLesson();
                     }}
-                    className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-panel)] transition hover:brightness-95"
+                    className="btn-tactile btn-tactile-primary inline-flex min-h-11 shell:min-h-9 items-center rounded-control px-3 py-1.5 text-[12px] font-medium"
                   >
                     Regenerate
                   </button>
@@ -1381,41 +1463,43 @@ export function LessonReader({
                       ref={(el) => {
                         sectionRefs.current[index] = el;
                       }}
-                      className={`rounded-r-xl transition-colors duration-200 ${
-                        isCurrentSection
-                          ? "border-l-2 border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50 py-2 pl-3.5 pr-2"
-                          : ""
+                      className={`-mx-2 rounded-control px-2 py-1 transition-colors duration-200 ${
+                        isCurrentSection ? "bg-[color-mix(in_srgb,var(--color-accent-soft)_60%,transparent)]" : ""
                       }`}
                     >
-                      <RichContent
-                        className="prose lesson-prose prose-sm max-w-[72ch] select-text"
-                        onOpenMedia={setActiveMedia}
-                      >
-                        {section.markdown}
-                      </RichContent>
+                      <div style={{ fontSize: "calc(1rem * var(--reading-scale, 1))" }}>
+                        <RichContent
+                          className="prose lesson-prose max-w-[64ch] [font-size:inherit] leading-[1.75] text-ink-1 select-text"
+                          onOpenMedia={setActiveMedia}
+                        >
+                          {section.markdown}
+                        </RichContent>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             ) : displayLessonMarkdown.trim() ? (
-              <RichContent
-                className="prose lesson-prose prose-sm max-w-[72ch] select-text"
-                onOpenMedia={setActiveMedia}
-              >
-                {displayLessonMarkdown}
-              </RichContent>
+              <div style={{ fontSize: "calc(1rem * var(--reading-scale, 1))" }}>
+                <RichContent
+                  className="prose lesson-prose max-w-[64ch] [font-size:inherit] leading-[1.75] text-ink-1 select-text"
+                  onOpenMedia={setActiveMedia}
+                >
+                  {displayLessonMarkdown}
+                </RichContent>
+              </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-panel-subtle)] px-4 py-6 text-center">
-                <BookOpen className="mx-auto h-5 w-5 text-[var(--color-muted)]" />
-                <p className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
+              <div className="rounded-card border border-dashed border-strong-line bg-well px-5 py-8 text-center">
+                <BookOpen className="mx-auto h-5 w-5 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                <p className="mt-2.5 font-serif text-[20px] font-medium tracking-[-0.02em] text-ink-1">
                   No lesson yet
                 </p>
-                <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[var(--color-muted)]">
+                <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-5 text-ink-2">
                   Generate a lesson page by page, import a PDF split into
                   pages, or explore this concept with the tutor or visual board
-                  first. Your progress is safe.
+                  first.
                 </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1423,9 +1507,9 @@ export function LessonReader({
                       onStartLessonGeneration();
                     }}
                     disabled={isHydrating}
-                    className="btn-tactile inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-accent-button)] px-3.5 py-2 text-xs font-semibold text-[var(--color-accent-foreground)] transition hover:brightness-95 disabled:cursor-wait disabled:opacity-50"
+                    className="btn-tactile btn-tactile-primary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3.5 py-2 text-[13px] font-medium disabled:cursor-wait disabled:opacity-50"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                     Generate lesson
                   </button>
                   <button
@@ -1433,18 +1517,18 @@ export function LessonReader({
                     onClick={() => void handleImportPdf()}
                     disabled={isHydrating}
                     title="Split a PDF into lesson pages"
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2 text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50"
+                    className="btn-tactile btn-tactile-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3.5 py-2 text-[13px] font-medium text-ink-1 disabled:cursor-wait disabled:opacity-50"
                   >
-                    <FileUp className="h-3.5 w-3.5" />
+                    <FileUp className="h-3.5 w-3.5 text-ink-2" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                     Import PDF
                   </button>
                   {onOpenTutor && (
                     <button
                       type="button"
                       onClick={onOpenTutor}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2 text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
+                      className="btn-tactile btn-tactile-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3.5 py-2 text-[13px] font-medium text-ink-1"
                     >
-                      <Bot className="h-3.5 w-3.5" />
+                      <MessageSquare className="h-3.5 w-3.5 text-ink-2" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                       Tutor
                     </button>
                   )}
@@ -1453,9 +1537,9 @@ export function LessonReader({
                       type="button"
                       onClick={() => void openVisualBoard()}
                       disabled={isOpeningVisualBoard}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2 text-xs font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50"
+                      className="btn-tactile btn-tactile-secondary inline-flex min-h-11 items-center gap-1.5 rounded-control px-3.5 py-2 text-[13px] font-medium text-ink-1 disabled:cursor-wait disabled:opacity-50"
                     >
-                      <ExcalidrawIcon className="h-3.5 w-3.5" />
+                      <ExcalidrawIcon className="h-3.5 w-3.5 text-ink-2" />
                       Visual board
                     </button>
                   )}
@@ -1463,13 +1547,65 @@ export function LessonReader({
               </div>
             )}
 
+            {node.is_hydrated === 1 && !isMorePageSlot && lessonPages.length > 0 && (
+              <div className="border-t border-hairline pt-4">
+                <button
+                  type="button"
+                  onClick={() => goToLessonPage(clampedPageIndex + 1)}
+                  className="group/next flex min-h-11 w-full items-center justify-between gap-3 rounded-card border border-hairline bg-raised px-3.5 py-2.5 text-left shadow-card transition-[background-color,border-color,box-shadow,transform] duration-200 hover:border-strong-line hover:shadow-card-hover active:scale-[0.995] motion-reduce:transition-none motion-reduce:active:scale-100"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-medium text-ink-3">
+                      {clampedPageIndex < lessonPages.length - 1
+                        ? `Up next · Page ${clampedPageIndex + 2}`
+                        : "End of written pages"}
+                    </p>
+                    <p className="mt-0.5 truncate text-[14px] font-medium text-ink-1">
+                      {clampedPageIndex < lessonPages.length - 1
+                        ? lessonPages[clampedPageIndex + 1]?.title || `Page ${clampedPageIndex + 2}`
+                        : nextOutlinePage?.title
+                          ? `Continue: ${nextOutlinePage.title}`
+                          : "Add another page or take quiz"}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    className="h-4 w-4 shrink-0 text-ink-3 transition-transform group-hover/next:translate-x-0.5 group-hover/next:text-ink-1 motion-reduce:transform-none"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            )}
+
+            {hasStudyTools && (
+              <section
+                aria-labelledby="lesson-study-tools-label"
+                className="space-y-5 border-t border-hairline pt-4"
+              >
+                <div className="flex items-center gap-2">
+                  <Wrench
+                    className="h-3.5 w-3.5 shrink-0 text-ink-3"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  <h3
+                    id="lesson-study-tools-label"
+                    className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-3"
+                  >
+                    Study tools
+                  </h3>
+                  <span
+                    aria-hidden="true"
+                    className="h-px min-w-6 flex-1 bg-hairline"
+                  />
+                </div>
             {flashcardsEnabled && node.is_hydrated === 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[var(--color-ink)]">
+                  <p className="text-[14px] font-medium text-ink-1">
                     Flashcards
                   </p>
-                  <p className="mt-0.5 text-[11px] leading-4 text-[var(--color-muted)]">
+                  <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
                     Create flashcards from this lesson.
                   </p>
                 </div>
@@ -1482,14 +1618,14 @@ export function LessonReader({
                     flashcardCount === null ||
                     flashcardCount > 0
                   }
-                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-[11px] font-semibold text-[var(--color-accent)] transition hover:bg-[var(--color-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 shrink-0 items-center gap-1.5 rounded-control px-3 py-1.5 text-[12px] font-medium text-ink-1 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isGeneratingFlashcards ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-ink-2" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                   ) : flashcardCount !== null && flashcardCount > 0 ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-success" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 text-ink-2" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                   )}
                   {isGeneratingFlashcards
                     ? "Generating…"
@@ -1512,16 +1648,41 @@ export function LessonReader({
             <section
               ref={examplesSectionRef}
               id="lesson-worked-examples"
-              className="space-y-3 border-t border-[var(--color-border)] pt-4"
+              className="space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-ink-1">
                   Worked examples
                 </h3>
+                {!isMorePageSlot && (
+                  <button
+                    ref={exampleComposerTriggerRef}
+                    type="button"
+                    onClick={openExampleComposer}
+                    disabled={isHydrating || isGeneratingExample}
+                    aria-controls="lesson-worked-examples"
+                    aria-expanded={isExampleComposerOpen}
+                    aria-label={
+                      isGeneratingExample
+                        ? "Generating worked example"
+                        : "Generate a worked example"
+                    }
+                    className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-3 py-1.5 text-[12px] font-medium text-ink-1 disabled:cursor-wait disabled:opacity-50"
+                  >
+                    {isGeneratingExample ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    )}
+                    <span>
+                      {isGeneratingExample ? "Generating…" : "Generate example"}
+                    </span>
+                  </button>
+                )}
               </div>
               {isExampleComposerOpen && (
-                <div className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-3">
-                  <label className="block text-[11px] font-semibold">
+                <div className="space-y-3 rounded-card border border-hairline bg-well p-3.5">
+                  <label className="block text-[12px] font-medium text-ink-1">
                     What should this example show?
                     <textarea
                       ref={examplePromptRef}
@@ -1529,7 +1690,7 @@ export function LessonReader({
                       onChange={(event) => setExamplePrompt(event.target.value)}
                       placeholder="e.g. A short real-life example, or leave blank"
                       disabled={isGeneratingExample}
-                      className="mt-1.5 min-h-16 w-full resize-y rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-xs font-normal text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                      className="mt-1.5 min-h-16 w-full resize-y rounded-control border border-hairline bg-raised px-3 py-2 text-[13px] font-normal text-ink-1 outline-none focus:border-strong-line"
                     />
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -1548,10 +1709,10 @@ export function LessonReader({
                                 : [...current, tool.id]
                             )
                           }
-                          className={`min-h-11 rounded-full border px-3 py-2 text-[10px] ${
+                          className={`min-h-11 shell:min-h-8 rounded-control border px-2.5 py-1.5 text-[12px] font-medium transition ${
                             selected
-                              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                              : "border-[var(--color-border)] text-[var(--color-muted)]"
+                              ? "border-accent bg-accent-soft text-accent"
+                              : "border-hairline bg-raised text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
                           }`}
                         >
                           {tool.label}
@@ -1564,7 +1725,7 @@ export function LessonReader({
                       <button
                         type="button"
                         onClick={() => exampleAbortRef.current?.abort()}
-                        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold"
+                        className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 items-center rounded-control px-3 py-1.5 text-[12px] font-medium"
                       >
                         Stop generation
                       </button>
@@ -1573,16 +1734,16 @@ export function LessonReader({
                         <button
                           type="button"
                           onClick={closeExampleComposer}
-                          className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] px-3 py-2 text-[11px] font-semibold text-[var(--color-ink)]"
+                          className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 items-center rounded-control px-3 py-1.5 text-[12px] font-medium"
                         >
                           Close
                         </button>
                         <button
                           type="button"
                           onClick={() => void generateExample()}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[11px] font-semibold text-[var(--color-panel)]"
+                          className="btn-tactile btn-tactile-primary inline-flex min-h-11 shell:min-h-9 items-center gap-1.5 rounded-control px-3 py-1.5 text-[12px] font-medium"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <Sparkles className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           Generate and add
                         </button>
                       </>
@@ -1590,7 +1751,7 @@ export function LessonReader({
                   </div>
                   {streamedExample && (
                     <RichContent
-                      className="prose lesson-prose prose-sm max-w-none border-t border-[var(--color-border)] pt-2"
+                      className="prose lesson-prose max-w-none border-t border-hairline pt-2 text-[15px] leading-[1.7]"
                       onOpenMedia={setActiveMedia}
                     >
                       {streamedExample}
@@ -1601,29 +1762,29 @@ export function LessonReader({
               {examples.map((example) => (
                 <article
                   key={example.id}
-                  className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4"
+                  className="rounded-card border border-hairline bg-raised p-4 shadow-card"
                 >
-                  <div className="mb-3 flex items-start justify-between gap-3">
+                  <div className="mb-3 flex items-start justify-between gap-3 border-b border-hairline pb-2.5">
                     <div className="min-w-0">
-                      <p className="text-[11px] font-semibold text-[var(--color-ink)]">
+                      <p className="text-[13px] font-medium text-ink-1">
                         {example.user_prompt || "Generated worked example"}
                       </p>
-                      <p className="mt-1 text-[9px] text-[var(--color-muted)]">
+                      <p className="mt-0.5 text-[12px] text-ink-3">
                         {parseExampleTools(example.tools_json)
                           .map((id) => EXAMPLE_TOOLS.find((tool) => tool.id === id)?.label)
                           .filter(Boolean)
                           .join(" · ") || "Automatic example"}
                       </p>
                     </div>
-                    <div className="flex shrink-0 gap-1">
+                    <div className="flex shrink-0 gap-0.5">
                       <button
                         type="button"
                         aria-label="Copy worked example"
                         title="Copy worked example"
                         onClick={() => void copyExample(example.content_markdown)}
-                        className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                        className="flex h-11 w-11 shell:h-8 shell:w-8 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
                       >
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -1631,23 +1792,23 @@ export function LessonReader({
                         title="Regenerate worked example"
                         disabled={isGeneratingExample}
                         onClick={() => void generateExample(example)}
-                        className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)] disabled:opacity-50"
+                        className="flex h-11 w-11 shell:h-8 shell:w-8 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-50"
                       >
-                        <RefreshCw className="h-3.5 w-3.5" />
+                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         aria-label="Delete worked example"
                         title="Delete worked example"
                         onClick={() => setExampleToDelete(example)}
-                        className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--color-muted)] hover:bg-[var(--color-hover)]"
+                        className="flex h-11 w-11 shell:h-8 shell:w-8 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-danger-soft)] hover:text-danger"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
                   <RichContent
-                    className="prose lesson-prose prose-sm max-w-none"
+                    className="prose lesson-prose max-w-none text-[15px] leading-[1.7] text-ink-1"
                     onOpenMedia={setActiveMedia}
                   >
                     {example.content_markdown}
@@ -1658,27 +1819,27 @@ export function LessonReader({
             )}
 
             {citations.length > 0 && (
-              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)] p-4">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ink)]">
-                  <FileText className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+              <div>
+                <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink-2">
+                  <FileText className="h-3.5 w-3.5 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                   <span>Sources</span>
                 </div>
-                <ul className="mt-2 space-y-1.5 text-xs text-[var(--color-muted)]">
+                <ul className="mt-2 space-y-1.5 text-[13px] text-ink-2">
                   {citations.map((citation, idx) => {
                     const linkedCitation = citation.match(
-                      /^(.*) â€” (https:\/\/\S+)$/
+                      /^(.*) — (https:\/\/\S+)$/
                     );
                     return (
                       <li key={idx} className="break-words">
-                        â€¢{" "}
+                        ·{" "}
                         {linkedCitation ? (
                           <>
-                            {linkedCitation[1]} â€”{" "}
+                            {linkedCitation[1]} —{" "}
                             <a
                               href={linkedCitation[2]}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[var(--color-accent)] underline"
+                              className="text-accent underline underline-offset-2"
                             >
                               View source
                             </a>
@@ -1690,76 +1851,36 @@ export function LessonReader({
                     );
                   })}
                 </ul>
-                <p className="mt-2 text-[10px] leading-4 text-[var(--color-muted)]">
+                <p className="mt-2 text-[12px] leading-5 text-ink-3">
                   AI-generated. Check important facts. Sources may be incomplete.
                 </p>
               </div>
             )}
+              </section>
+            )}
           </>
         )}
-
-        {node.is_hydrated === 1 && !isMorePageSlot && (
-          <div className="flex flex-col items-center gap-3 border-t border-[var(--color-border)] pt-4">
-            <button
-              ref={exampleComposerTriggerRef}
-              type="button"
-              onClick={openExampleComposer}
-              disabled={isHydrating || isGeneratingExample}
-              aria-controls="lesson-worked-examples"
-              aria-expanded={isExampleComposerOpen}
-              aria-label={
-                isGeneratingExample
-                  ? "Generating worked example"
-                  : "Generate a worked example"
-              }
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2 text-[11px] font-semibold text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none sm:text-xs"
-            >
-              {isGeneratingExample ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>
-                {isGeneratingExample ? "Generating example…" : "Generate example"}
-              </span>
-            </button>
-
-            {lessonPages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => goToLessonPage(clampedPageIndex + 1)}
-                className="group/next flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/55 px-4 py-3 text-left transition-colors hover:border-[color-mix(in_srgb,var(--color-accent)_40%,var(--color-border))] hover:bg-[var(--color-accent-soft)]/50"
-              >
-                <div className="min-w-0">
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted)]">
-                    {clampedPageIndex < lessonPages.length - 1
-                      ? `Up next · Page ${clampedPageIndex + 2}`
-                      : "End of written pages"}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs font-semibold text-[var(--color-ink)]">
-                    {clampedPageIndex < lessonPages.length - 1
-                      ? lessonPages[clampedPageIndex + 1]?.title || `Page ${clampedPageIndex + 2}`
-                      : nextOutlinePage?.title
-                        ? `Continue: ${nextOutlinePage.title}`
-                        : "Generate next page or take quiz"}
-                  </p>
-                </div>
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-panel)] text-[var(--color-accent)] shadow-sm transition-transform group-hover/next:translate-x-0.5 motion-reduce:transform-none">
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </button>
-            )}
-          </div>
+        {isSpeakingLesson && (
+          <div
+            aria-hidden="true"
+            className={lessonPages.length > 0 ? "h-24" : "h-16"}
+          />
         )}
-        {isSpeakingLesson && <div aria-hidden="true" className="h-16" />}
+        </div>
       </div>
 
       {isSpeakingLesson && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-3">
+        <div
+          className={`pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3 transition-[bottom] duration-200 motion-reduce:transition-none ${
+            lessonPages.length > 0
+              ? "bottom-[calc(6.25rem+env(safe-area-inset-bottom))]"
+              : "bottom-3"
+          }`}
+        >
           <div
             role="region"
             aria-label="Lesson audio player"
-            className="lesson-audio-player pointer-events-auto flex w-full max-w-md items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)]/75 p-1 pl-1.5 text-[var(--color-ink)] opacity-[0.85] shadow-[var(--shadow-floating)] backdrop-blur-md motion-safe:transition-[background-color,opacity,box-shadow] motion-safe:duration-200 hover:bg-[var(--color-panel)] hover:opacity-100 focus-within:bg-[var(--color-panel)] focus-within:opacity-100 active:bg-[var(--color-panel)] active:opacity-100 motion-reduce:transition-none"
+            className="lesson-audio-player pointer-events-auto flex w-full max-w-md items-center gap-1 rounded-card border border-hairline bg-[color-mix(in_srgb,var(--surface-overlay)_95%,transparent)] p-1 text-ink-1 shadow-overlay backdrop-blur-md motion-safe:transition-[background-color,opacity,box-shadow] motion-safe:duration-200 motion-reduce:transition-none"
           >
             <button
               type="button"
@@ -1767,16 +1888,16 @@ export function LessonReader({
               disabled={clampedSectionIndex <= 0}
               aria-label="Previous lesson section"
               title="Previous section"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-30 motion-reduce:transition-none"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-ink-2 motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-30 motion-reduce:transition-none"
             >
-              <SkipBack className="h-4 w-4" aria-hidden="true" />
+              <SkipBack className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             </button>
             <div className="min-w-0 flex-1 px-1 text-center">
-              <p className="truncate text-[11px] font-semibold leading-4 text-[var(--color-ink)]">
+              <p className="truncate text-[12px] font-medium leading-4 text-ink-1">
                 {activeSpeechSection?.label ?? "Reading lesson"}
               </p>
-              <p className="font-mono text-[9px] font-semibold leading-3 tabular-nums text-[var(--color-muted)]">
-                Section {clampedSectionIndex + 1} of {speechSections.length}
+              <p className="font-mono text-[11px] leading-4 tabular-nums text-ink-3">
+                {clampedSectionIndex + 1} / {speechSections.length}
               </p>
             </div>
             <button
@@ -1785,9 +1906,9 @@ export function LessonReader({
               disabled={clampedSectionIndex >= speechSections.length - 1}
               aria-label="Next lesson section"
               title="Next section"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--color-muted)] motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)] disabled:opacity-30 motion-reduce:transition-none"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-ink-2 motion-safe:transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-30 motion-reduce:transition-none"
             >
-              <SkipForward className="h-4 w-4" aria-hidden="true" />
+              <SkipForward className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             </button>
             {!isFollowingSpeech && (
               <button
@@ -1795,9 +1916,9 @@ export function LessonReader({
                 onClick={() => setIsFollowingSpeech(true)}
                 aria-label="Follow along with lesson audio"
                 title="Follow along"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)] motion-safe:transition-colors hover:bg-[var(--color-accent)] hover:text-white motion-reduce:transition-none"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent motion-safe:transition-colors hover:bg-accent-btn hover:text-accent-fg motion-reduce:transition-none"
               >
-                <LocateFixed className="h-4 w-4" aria-hidden="true" />
+                <LocateFixed className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               </button>
             )}
             <button
@@ -1805,9 +1926,9 @@ export function LessonReader({
               onClick={stopLessonSpeech}
               aria-label="Stop reading lesson"
               title="Stop reading"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] text-[var(--color-panel)] motion-safe:transition-[filter] hover:brightness-95 motion-reduce:transition-none"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accent-btn text-accent-fg motion-safe:transition-[filter] hover:brightness-105 motion-reduce:transition-none"
             >
-              <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+              <Square className="h-3.5 w-3.5 fill-current" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -1815,47 +1936,23 @@ export function LessonReader({
       </div>
       {lessonPages.length > 0 && (
         <>
-        {/* Subtle 2px progress hairline shown on mobile while footer auto-hides */}
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex gap-0.5 bg-[color-mix(in_srgb,var(--color-panel)_88%,transparent)] px-1 pb-[max(0px,env(safe-area-inset-bottom))] pt-0.5 transition-opacity duration-200 shell:hidden ${
-            isReaderFooterVisible ? "opacity-0" : "opacity-100"
-          }`}
-        >
-          {lessonPages.map((page, index) => (
-            <span
-              key={`hairline-${page.node_id}-${page.page_index}`}
-              className={`h-0.5 flex-1 rounded-full ${
-                index === clampedPageIndex
-                  ? "bg-[var(--color-accent)]"
-                  : index < clampedPageIndex
-                    ? "bg-[color-mix(in_srgb,var(--color-accent)_45%,var(--color-border))]"
-                    : "bg-[var(--color-border)]"
-              }`}
-            />
-          ))}
-        </div>
         <footer
           aria-label="Lesson controls"
-          className={`absolute inset-x-0 bottom-0 z-30 border-t border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-panel)_96%,transparent)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md transition-[transform,opacity] duration-200 motion-reduce:transition-none sm:px-5 sm:pb-3 shell:pointer-events-auto shell:translate-y-0 shell:opacity-100 ${
-            isReaderFooterVisible
-              ? "translate-y-0 opacity-100"
-              : "pointer-events-none translate-y-full opacity-0"
-          }`}
+          className="absolute inset-x-0 bottom-0 z-30 border-t border-hairline bg-[color-mix(in_srgb,var(--surface-canvas)_96%,transparent)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md sm:px-5 sm:pb-2.5"
         >
           {/* Floating XP toast so pagination never jumps */}
-          {xpToast && (
+          {!isCalmMode && xpToast && (
             <div
-              className="xp-pop pointer-events-none absolute -top-8 left-4 inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--color-accent)_30%,var(--color-border))] bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[var(--color-accent)] shadow-sm"
+              className="animate-xp-float-up pointer-events-none absolute -top-8 left-4 inline-flex items-center rounded-control border border-[color-mix(in_srgb,var(--color-accent)_45%,var(--border-hairline))] bg-overlay px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-accent shadow-overlay"
               aria-live="polite"
             >
               {xpToast}
             </div>
           )}
 
-          {/* Segmented clickable page progress bar */}
+          {/* Segmented clickable page progress bar (h-1 segments) */}
           <div
-            className="mb-2 flex items-center gap-1"
+            className="mb-1 flex items-center gap-1"
             role="group"
             aria-label="Jump to lesson page"
           >
@@ -1870,15 +1967,15 @@ export function LessonReader({
                   title={`Page ${index + 1}: ${page.title}`}
                   aria-label={`Go to page ${index + 1}: ${page.title}`}
                   aria-current={isCurrent ? "page" : undefined}
-                  className="group/seg flex h-2.5 flex-1 items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+                  className="group/seg flex min-h-[24px] flex-1 items-center py-1.5 hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
                 >
                   <span
                     className={`block h-1 w-full rounded-full transition-colors duration-200 motion-reduce:transition-none ${
                       isCurrent
-                        ? "bg-[var(--color-accent)]"
+                        ? "bg-accent"
                         : isVisited
-                          ? "bg-[color-mix(in_srgb,var(--color-accent)_50%,var(--color-border))]"
-                          : "bg-[var(--color-border)] group-hover/seg:bg-[var(--color-border-strong)]"
+                          ? "bg-[color-mix(in_srgb,var(--color-accent)_48%,var(--border-hairline))]"
+                          : "bg-[color-mix(in_srgb,var(--border-strong)_65%,transparent)] group-hover/seg:bg-strong-line"
                     }`}
                   />
                 </button>
@@ -1888,104 +1985,47 @@ export function LessonReader({
               <button
                 type="button"
                 onClick={() => goToLessonPage(lessonPages.length)}
-                title={nextOutlinePage?.title ? `Generate: ${nextOutlinePage.title}` : "Generate next page"}
-                aria-label="Generate next lesson page"
+                title={nextOutlinePage?.title ? `Generate: ${nextOutlinePage.title}` : "Add another page"}
+                aria-label="Add another lesson page"
                 aria-current={isMorePageSlot ? "page" : undefined}
-                className="group/seg flex h-2.5 w-8 shrink-0 items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+                className="group/seg flex min-h-[24px] w-7 shrink-0 items-center py-1.5 hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
               >
                 <span
+                  aria-hidden="true"
                   className={`block h-1 w-full rounded-full border border-dashed transition-colors ${
                     isMorePageSlot
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
-                      : "border-[var(--color-border-strong)] group-hover/seg:border-[var(--color-accent)]"
+                      ? "border-accent"
+                      : "border-strong-line group-hover/seg:border-accent"
                   }`}
                 />
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
-            {/* Left: Outline icon */}
-            <div className="flex items-center">
-              {outlinePages.length > 0 ? (
-                <div ref={outlineContainerRef} className="relative shrink-0">
-                  <button
-                    ref={outlineTriggerRef}
-                    type="button"
-                    onClick={() => setIsOutlineOpen((open) => !open)}
-                    aria-expanded={isOutlineOpen}
-                    aria-controls={isOutlineOpen ? "lesson-outline" : undefined}
-                    aria-label="Lesson outline"
-                    title="Lesson outline"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/70 text-[var(--color-ink)] transition-colors hover:bg-[var(--color-hover)] motion-reduce:transition-none"
-                  >
-                    <List className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  {isOutlineOpen && (
-                    <div
-                      id="lesson-outline"
-                      role="group"
-                      aria-label="Lesson outline"
-                      className="absolute bottom-full left-0 z-40 mb-2 max-h-[min(16rem,50dvh)] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-xl"
-                    >
-                      <p className="px-2 py-1 text-[10px] leading-4 text-[var(--color-muted)]">
-                        {outlineSummary || "Lesson outline"}
-                      </p>
-                      {outlinePages.map((outlinePage, index) => (
-                        <button
-                          key={`${outlinePage.title}-${index}`}
-                          type="button"
-                          onClick={() => {
-                            goToLessonPage(index);
-                            setIsOutlineOpen(false);
-                            outlineTriggerRef.current?.focus({
-                              preventScroll: true,
-                            });
-                          }}
-                          aria-current={
-                            index === clampedPageIndex ? "page" : undefined
-                          }
-                          title={outlinePage.summary || undefined}
-                          className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] motion-safe:transition-colors sm:min-h-8 ${
-                            index === clampedPageIndex
-                              ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                              : "text-[var(--color-ink)] hover:bg-[var(--color-hover)]"
-                          } motion-reduce:transition-none`}
-                        >
-                          <span className="w-4 shrink-0 font-mono text-[9px]">
-                            {index + 1}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">
-                            {outlinePage.title}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="h-10 w-10" aria-hidden="true" />
-              )}
-            </div>
-
-            {/* Center: Prev | Page number | Next */}
-            <div className="flex justify-center">
-              <div
-                role="group"
-                aria-label="Lesson pages"
-                className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel-subtle)]/70 p-0.5"
+          <div
+            className={`flex items-center gap-2 ${
+              node.is_hydrated === 1 ? "justify-between" : "justify-center"
+            }`}
+          >
+            {/* Left: Prev | 1 / N (outline toggle) | Next */}
+            <div
+              role="group"
+              aria-label="Lesson pages"
+              className="inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded-control border border-hairline bg-well p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => goToLessonPage(clampedPageIndex - 1)}
+                disabled={clampedPageIndex <= 0}
+                aria-label="Previous lesson page"
+                title="Previous page (Left arrow)"
+                className="flex min-h-11 shell:min-h-8 w-9 shell:w-8 shrink-0 items-center justify-center rounded-xs text-ink-1 transition-colors hover:bg-raised disabled:opacity-35 motion-reduce:transition-none"
               >
+                <ChevronLeft className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              </button>
+              <div ref={outlineContainerRef} className="relative shrink-0">
                 <button
-                  type="button"
-                  onClick={() => goToLessonPage(clampedPageIndex - 1)}
-                  disabled={clampedPageIndex <= 0}
-                  aria-label="Previous lesson page"
-                  title="Previous page"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-ink)] transition-colors hover:bg-[var(--color-panel)] disabled:opacity-35 motion-reduce:transition-none"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <button
+                  ref={outlineTriggerRef}
                   type="button"
                   onClick={() => {
                     if (outlinePages.length > 0) {
@@ -1993,78 +2033,140 @@ export function LessonReader({
                     }
                   }}
                   aria-expanded={outlinePages.length > 0 ? isOutlineOpen : undefined}
+                  aria-controls={isOutlineOpen ? "lesson-outline" : undefined}
                   title={activePage?.title ? `${activePage.title} — click for outline` : "Lesson outline"}
-                  className="flex h-9 min-w-[3.75rem] items-center justify-center rounded-lg px-2 text-center transition-colors hover:bg-[var(--color-panel)] motion-reduce:transition-none"
+                  className="flex min-h-11 shell:min-h-8 min-w-[3.25rem] items-center justify-center gap-1 rounded-xs px-2 text-center transition-colors hover:bg-raised motion-reduce:transition-none"
                 >
                   <span
                     role="status"
                     aria-live="polite"
                     aria-atomic="true"
-                    className="font-mono text-xs font-semibold leading-none tabular-nums text-[var(--color-ink)]"
+                    className="font-mono text-[12px] font-medium leading-none tabular-nums text-ink-1"
                   >
                     {isMorePageSlot ? "+" : `${clampedPageIndex + 1} / ${pageCount}`}
                     {isMorePageSlot ? (
                       <span className="sr-only"> (next page not written yet)</span>
                     ) : null}
                   </span>
+                  {outlinePages.length > 0 && (
+                    <>
+                      <span className="sr-only"> — toggle lesson outline</span>
+                      <ChevronDown
+                        className={`h-3 w-3 shrink-0 text-ink-3 transition-transform duration-150 motion-reduce:transition-none ${
+                          isOutlineOpen ? "rotate-180" : ""
+                        }`}
+                        strokeWidth={ICON_STROKE_WIDTH}
+                        aria-hidden="true"
+                      />
+                    </>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => goToLessonPage(clampedPageIndex + 1)}
-                  disabled={clampedPageIndex >= lastSelectablePageIndex}
-                  aria-label={
-                    clampedPageIndex === lessonPages.length - 1 &&
-                    canShowMorePageSlot
-                      ? "Continue lesson"
-                      : "Next lesson page"
-                  }
-                  title={
-                    clampedPageIndex === lessonPages.length - 1 &&
-                    canShowMorePageSlot
-                      ? "Continue lesson"
-                      : "Next lesson page"
-                  }
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-ink)] transition-colors hover:bg-[var(--color-panel)] disabled:opacity-35 motion-reduce:transition-none"
-                >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                {isOutlineOpen && outlinePages.length > 0 && (
+                  <div
+                    id="lesson-outline"
+                    role="group"
+                    aria-label="Lesson outline"
+                    className="absolute bottom-full left-0 z-40 mb-2 max-h-[min(16rem,50dvh)] w-64 max-w-[calc(100vw-4rem)] overflow-y-auto rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
+                  >
+                    <p className="px-2 py-1.5 text-[12px] leading-4 text-ink-3">
+                      {outlineSummary || "Lesson outline"}
+                    </p>
+                    {outlinePages.map((outlinePage, index) => (
+                      <button
+                        key={`${outlinePage.title}-${index}`}
+                        type="button"
+                        onClick={() => {
+                          goToLessonPage(index);
+                          setIsOutlineOpen(false);
+                          outlineTriggerRef.current?.focus({
+                            preventScroll: true,
+                          });
+                        }}
+                        aria-current={
+                          index === clampedPageIndex ? "page" : undefined
+                        }
+                        title={outlinePage.summary || undefined}
+                        className={`flex min-h-11 shell:min-h-8 w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-[12px] motion-safe:transition-colors ${
+                          index === clampedPageIndex
+                            ? "bg-accent-soft text-accent font-medium"
+                            : "text-ink-1 hover:bg-[var(--color-hover)]"
+                        } motion-reduce:transition-none`}
+                      >
+                        <span className="w-4 shrink-0 font-mono text-[11px] tabular-nums text-ink-3">
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">
+                          {outlinePage.title}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
+              <button
+                type="button"
+                onClick={() => goToLessonPage(clampedPageIndex + 1)}
+                disabled={clampedPageIndex >= lastSelectablePageIndex}
+                aria-label={
+                  clampedPageIndex === lessonPages.length - 1 &&
+                  canShowMorePageSlot
+                    ? "Continue lesson"
+                    : "Next lesson page"
+                }
+                title={
+                  clampedPageIndex === lessonPages.length - 1 &&
+                  canShowMorePageSlot
+                    ? "Continue lesson (Right arrow)"
+                    : "Next page (Right arrow)"
+                }
+                className="flex min-h-11 shell:min-h-8 w-9 shell:w-8 shrink-0 items-center justify-center rounded-xs text-ink-1 transition-colors hover:bg-raised disabled:opacity-35 motion-reduce:transition-none"
+              >
+                <ChevronRight className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              </button>
             </div>
 
-            {/* Right: Quiz icon & Master icon */}
-            <div className="flex items-center gap-1.5">
-              {node.is_hydrated === 1 && (
+            {/* Right: Quiz & Complete/Master CTAs */}
+            {node.is_hydrated === 1 && (
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => onStartDiagnostic(node.id)}
+                  onClick={() => {
+                    awardActivePageXp();
+                    onStartDiagnostic(node.id);
+                  }}
                   disabled={isHydrating || !isQuizAvailabilityLoaded}
                   aria-label={
                     !isQuizAvailabilityLoaded
                       ? "Checking quiz availability"
                       : hasSavedQuiz
-                        ? "Answer quiz"
-                        : "Generate quiz"
+                        ? "Take quiz"
+                        : "Make quiz"
                   }
                   title={
                     !isQuizAvailabilityLoaded
                       ? "Checking quiz availability"
                       : hasSavedQuiz
-                        ? "Answer quiz"
-                        : "Generate quiz"
+                        ? "Take quiz"
+                        : "Make quiz"
                   }
-                  className="btn-tactile btn-tactile-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm motion-safe:transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
+                  className="btn-tactile btn-tactile-primary inline-flex min-h-11 shell:min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-wait disabled:opacity-50"
                 >
-                  {hasSavedQuiz ? (
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <GraduationCap className="h-4 w-4" aria-hidden="true" />
-                  )}
+                  <ClipboardCheck
+                    className="h-3.5 w-3.5 shrink-0"
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  <span className="sm:hidden">Quiz</span>
+                  <span className="hidden sm:inline">
+                    {hasSavedQuiz ? "Quiz" : "Make quiz"}
+                  </span>
                 </button>
-              )}
-              {node.is_hydrated === 1 && (
                 <button
                   type="button"
-                  onClick={() => onRequestCompletion(node.id)}
+                  onClick={() => {
+                    awardActivePageXp();
+                    onRequestCompletion(node.id);
+                  }}
                   disabled={isHydrating || node.status === "mastered"}
                   aria-label={
                     node.status === "mastered"
@@ -2076,16 +2178,23 @@ export function LessonReader({
                       ? "Mastered"
                       : "Complete and unlock next"
                   }
-                  className="btn-tactile btn-tactile-secondary flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--color-muted)] motion-safe:transition-colors hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-default disabled:text-[var(--color-success)] motion-reduce:transition-none"
+                  className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-default disabled:text-success"
                 >
-                  {node.status === "mastered" ? (
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Award className="h-4 w-4" aria-hidden="true" />
-                  )}
+                  <CheckCircle2
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      node.status === "mastered"
+                        ? "text-success"
+                        : "text-ink-3"
+                    }`}
+                    strokeWidth={ICON_STROKE_WIDTH}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {node.status === "mastered" ? "Mastered" : "Complete"}
+                  </span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </footer>
         </>

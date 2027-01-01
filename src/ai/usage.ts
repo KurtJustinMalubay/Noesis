@@ -16,6 +16,7 @@ export interface AiUsageTotals {
   inputTokens: number;
   outputTokens: number;
   estimatedRequestCount: number;
+  groundingQueries?: number;
   byFeature?: Record<AiUsageFeature, AiUsageFeatureTotals>;
 }
 
@@ -47,6 +48,7 @@ const emptyTotals = (): AiUsageTotals => ({
   inputTokens: 0,
   outputTokens: 0,
   estimatedRequestCount: 0,
+  groundingQueries: 0,
   byFeature: emptyByFeature(),
 });
 
@@ -85,6 +87,7 @@ function normalizeTotals(value: unknown): AiUsageTotals {
     inputTokens: normalizeCount(value.inputTokens),
     outputTokens: normalizeCount(value.outputTokens),
     estimatedRequestCount: normalizeCount(value.estimatedRequestCount),
+    groundingQueries: normalizeCount(value.groundingQueries),
     byFeature,
   };
 }
@@ -171,8 +174,45 @@ function addTotals(
     outputTokens: current.outputTokens + addition.outputTokens,
     estimatedRequestCount:
       current.estimatedRequestCount + (addition.isEstimated ? 1 : 0),
+    groundingQueries:
+      (current.groundingQueries ?? 0) + (addition.groundingQueries ?? 0),
     byFeature: nextByFeature,
   };
+}
+
+export function recordGroundingUsage(
+  queryCount: number,
+  timestamp: number = Date.now()
+): void {
+  const count = Math.max(0, Math.floor(queryCount));
+  if (count === 0) return;
+  const stored = readUsage();
+  const dateKey = getLocalDateKey(timestamp);
+  stored.allTime = {
+    ...stored.allTime,
+    groundingQueries: (stored.allTime.groundingQueries ?? 0) + count,
+  };
+  const daily = stored.daily[dateKey] ?? emptyTotals();
+  stored.daily[dateKey] = {
+    ...daily,
+    groundingQueries: (daily.groundingQueries ?? 0) + count,
+  };
+  persistUsage(stored);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AI_USAGE_UPDATED_EVENT));
+  }
+}
+
+export function getMonthlyGroundingQueries(now: number = Date.now()): number {
+  const stored = readUsage();
+  const monthPrefix = getLocalDateKey(now).slice(0, 7);
+  let total = 0;
+  for (const [date, dailyTotals] of Object.entries(stored.daily)) {
+    if (date.startsWith(monthPrefix)) {
+      total += dailyTotals.groundingQueries ?? 0;
+    }
+  }
+  return total;
 }
 
 export function recordAiUsage(
@@ -219,6 +259,8 @@ export function getAiUsageSummary(
         outputTokens: totals.outputTokens + dailyTotals.outputTokens,
         estimatedRequestCount:
           totals.estimatedRequestCount + dailyTotals.estimatedRequestCount,
+        groundingQueries:
+          (totals.groundingQueries ?? 0) + (dailyTotals.groundingQueries ?? 0),
         byFeature: mergeByFeature(totals.byFeature, dailyTotals.byFeature),
       };
     },

@@ -1,10 +1,11 @@
-import { Suspense } from "react";
-import { Bot } from "lucide-react";
+import { Suspense, useMemo } from "react";
+import { MessageSquareText } from "lucide-react";
 import {
   LazyLessonReader as LessonReader,
   LazyTutorDrawer as TutorDrawer,
 } from "./lazyViews";
 import { AppErrorBoundary } from "../shared/layout/AppErrorBoundary";
+import { ICON_STROKE_WIDTH } from "../shared/ui/Icon";
 import { parseLessonOutline } from "../utils/lessonPages";
 import type { GraphNode, LessonPage } from "../types/domain";
 import type { LessonGenerationStageState } from "../ai/curriculumService";
@@ -76,6 +77,17 @@ export interface LessonTutorPanelsProps {
   onOpenVault: () => void;
 }
 
+function getTutorShortcutLabel(): string {
+  if (typeof navigator === "undefined") return "Ctrl J";
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } })
+      .userAgentData?.platform ||
+    navigator.platform ||
+    navigator.userAgent ||
+    "";
+  return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘J" : "Ctrl J";
+}
+
 export function LessonTutorPanels({
   lessonNode,
   selectedNode,
@@ -127,6 +139,8 @@ export function LessonTutorPanels({
   onOpenFlashcards,
   onOpenVault,
 }: LessonTutorPanelsProps) {
+  const tutorShortcut = useMemo(() => getTutorShortcutLabel(), []);
+
   return (
     <>
       <div
@@ -248,26 +262,18 @@ export function LessonTutorPanels({
           type="button"
           data-guide="tutor"
           onClick={onOpenTutor}
-          aria-label="Open tutor"
-          title="Open tutor"
-          data-canvas-view={
-            mainView === "graph" || mainView === "curriculum" ? "true" : undefined
-          }
-          className={`group/tutor absolute right-0 z-30 inline-flex min-h-11 min-w-11 translate-x-0.5 items-center justify-center gap-0 rounded-l-full rounded-r-none border border-r-0 border-white/15 bg-[var(--color-accent-button)] pl-3 pr-2.5 text-xs font-semibold text-white shadow-[-4px_6px_18px_rgba(27,39,47,0.18)] hover:translate-x-0 hover:gap-2 hover:pl-3.5 hover:pr-4 hover:brightness-105 focus-visible:translate-x-0 focus-visible:gap-2 focus-visible:pl-3.5 focus-visible:pr-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] motion-safe:transition-[transform,padding,gap,filter,box-shadow] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transform-none motion-reduce:transition-none ${
-            mainView === "excalidraw"
-              ? "bottom-24 shell:bottom-20"
-              : mainView === "graph" || mainView === "curriculum"
-                ? "bottom-[8.5rem] shell:bottom-5"
-                : "bottom-[5.25rem] shell:bottom-5"
-          }`}
-          style={{ marginBottom: "max(0rem, env(safe-area-inset-bottom))" }}
+          aria-label={`Open tutor (${tutorShortcut})`}
+          title={`Open tutor (${tutorShortcut})`}
+          className="group/tutor absolute bottom-4 right-4 z-30 hidden h-9 items-center gap-2 rounded-control border border-hairline bg-raised px-3 text-[13px] font-medium text-ink-1 shadow-card transition-colors duration-150 hover:border-strong-line hover:bg-overlay active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] motion-reduce:transition-none shell:inline-flex"
         >
-          <Bot
-            className="h-4 w-4 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-hover/tutor:scale-105 motion-reduce:transform-none"
+          <MessageSquareText
+            className="h-3.5 w-3.5 shrink-0 text-ink-3 transition-colors duration-150 group-hover/tutor:text-ink-1 motion-reduce:transition-none"
+            strokeWidth={ICON_STROKE_WIDTH}
             aria-hidden="true"
           />
-          <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 motion-safe:transition-[max-width,opacity] motion-safe:duration-200 group-hover/tutor:max-w-[5rem] group-hover/tutor:opacity-100 group-focus-visible/tutor:max-w-[5rem] group-focus-visible/tutor:opacity-100 motion-reduce:transition-none">
-            Ask Tutor
+          <span>Tutor</span>
+          <span className="font-mono text-[11px] font-normal text-ink-4">
+            {tutorShortcut}
           </span>
         </button>
       )}

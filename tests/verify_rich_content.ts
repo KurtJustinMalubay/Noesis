@@ -1,10 +1,9 @@
 import {
   normalizeMathMarkdown,
   stripMathMarkup,
-} from "../src/components/ui/normalizeMathMarkdown.ts";
+} from "../src/shared/ui/normalizeMathMarkdown.ts";
 import {
   extractLessonMermaid,
-  isUsableLessonMarkdown,
   stripLeadingLessonTitle,
 } from "../src/ai/lessonResponse.ts";
 import { normalizeMermaidSource } from "../src/utils/mermaid.ts";
@@ -179,29 +178,6 @@ assert(
       "## Learning goals\n\nExplain the concept.",
   "lesson display should remove only a leading title already shown in the reader header"
 );
-const codeOnlyWords = Array.from(
-  { length: 30 },
-  (_value, index) => `variable${index} function`
-).join(" ");
-assert(
-  isUsableLessonMarkdown(
-    "# Reliable lessons\n\n## Explanation\n\nA complete lesson explains the central idea in clear language, defines important terms before using them, and gives a relevant example.\n\n## Self-check\n\nLearners can check their understanding with a short question and review the main takeaways afterward."
-  ),
-  "complete, clearly structured learner-facing explanations should pass the lesson quality check"
-);
-assert(
-  !isUsableLessonMarkdown(`# Code only\n\n\`\`\`text\n${codeOnlyWords}\n\`\`\``),
-  "code-only responses must not pass the minimum lesson quality check"
-);
-assert(
-  !isUsableLessonMarkdown(
-    "# Incomplete lesson\n\nA long paragraph that describes a concept but has no instructional section, useful list, worked example, self-check, or clear structure to guide the learner through it."
-  ) &&
-    !isUsableLessonMarkdown(
-      "# Lesson\n\n## Response\n\nI cannot help with that request, but I can provide a different topic.\n\n## Next step\n\nThis response is intentionally long enough to show that refusals are not saved as lessons, even when they have several headings."
-    ),
-  "under-structured lessons and provider refusals should fail lesson quality validation"
-);
 const escapedLineBreakMarkdown = String.raw`# Logic & Proof Techniques:\n\n## 1. Why Logic Matters\nLogic is useful.\n\n\(\nu\)`;
 const normalizedLineBreaks = normalizeMathMarkdown(escapedLineBreakMarkdown);
 assert(
@@ -246,6 +222,15 @@ assert(
   normalizeEscapedMarkdownLineBreaks(escapedLineBreakCode) ===
     escapedLineBreakCode,
   "escaped line breaks inside inline and fenced code should remain unchanged"
+);
+
+const normalizedCitations = normalizeMathMarkdown(
+  "Expectations 【1†L1-L5】 【2†L4-L9】 . Criteria 【2:3†source】 , raw 【4】 and `【9†L1-L2】`."
+);
+assert(
+  normalizedCitations ===
+    "Expectations [1][2]. Criteria [2], raw [4] and `【9†L1-L2】`.",
+  "full-width bracket citations should normalize to [n] outside code spans"
 );
 
 console.log("✓ Rich content math normalization tests passed!");

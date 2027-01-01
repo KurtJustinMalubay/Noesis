@@ -24,6 +24,7 @@ export interface AppSidebarProps {
   isTutorOpen: boolean;
   activeModal: string;
   onOpenMobileNav: () => void;
+  onOpenTutor?: () => void;
   selectedCurriculumTreeId: string | null;
   curriculumTrees: CurriculumTree[];
   curriculumTreeProgress: Record<string, CurriculumTreeProgressSummary>;
@@ -94,6 +95,7 @@ export function AppSidebar({
   isTutorOpen,
   activeModal,
   onOpenMobileNav,
+  onOpenTutor,
   selectedCurriculumTreeId,
   curriculumTrees,
   curriculumTreeProgress,
@@ -171,10 +173,12 @@ export function AppSidebar({
         visible={
           !isMobileMenuOpen &&
           !isLessonPanelOpen &&
+          !isExcalidrawLessonOpen &&
           !isTutorOpen &&
           activeModal === "none"
         }
         onOpenNav={onOpenMobileNav}
+        onOpenTutor={onOpenTutor}
         centerContent={mobileHeaderCenterContent}
       />
       <WorkspaceSidebar

@@ -29,7 +29,7 @@ function BackupRestoreStartupError({ message }: { message: string }) {
     <main className="flex min-h-screen items-center justify-center bg-[var(--color-app-bg)] p-6 text-[var(--color-ink)]">
       <section
         role="alert"
-        className="w-full max-w-xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-6 shadow-xl"
+        className="w-full max-w-xl rounded-modal border border-hairline bg-overlay p-6 shadow-overlay"
       >
         <h1 className="text-lg font-bold">Backup restore couldn't finish</h1>
         <p className="mt-2 text-sm leading-6 text-[var(--color-muted)]">
