@@ -18,10 +18,12 @@ export function getCanvasFitScale(
   graphWidth: number,
   graphHeight: number
 ): number {
+  const horizontalPad = viewportWidth < 760 ? 32 : 100;
+  const verticalPad = viewportWidth < 760 ? 96 : 140;
   const fitScale = Math.min(
     1.35,
-    (viewportWidth - 100) / graphWidth,
-    (viewportHeight - 140) / graphHeight
+    (viewportWidth - horizontalPad) / graphWidth,
+    (viewportHeight - verticalPad) / graphHeight
   );
   return Math.max(CANVAS_MIN_SCALE, fitScale);
 }

@@ -884,7 +884,7 @@ export function QuickSetupModal({
                       value={credential}
                       onChange={(event) => setCredential(event.target.value)}
                       placeholder={`Paste ${credentialLabel.toLowerCase()}`}
-                      className={`${fieldClass} mt-0 min-w-0 flex-1`}
+                      className={`${fieldClass.replace("mt-1.5", "mt-0")} min-w-0 flex-1`}
                     />
                     <Button
                       variant="secondary"

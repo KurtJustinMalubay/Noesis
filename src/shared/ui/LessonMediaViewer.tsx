@@ -5,7 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { ZoomIn, ZoomOut } from "lucide-react";
+import { X, ZoomIn, ZoomOut } from "lucide-react";
 
 export type LessonMedia =
   | { kind: "image"; src: string; alt: string; title?: string }
@@ -15,6 +15,9 @@ interface LessonMediaViewerProps {
   media: LessonMedia;
   onClose: () => void;
 }
+
+const MAX_ZOOM = 5;
+const MIN_ZOOM = 0.5;
 
 export function LessonMediaViewer({
   media,
@@ -26,6 +29,8 @@ export function LessonMediaViewer({
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const zoomRef = useRef(zoom);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{ distance: number; zoom: number } | null>(null);
   const dragStartRef = useRef<{
     pointerId: number;
     clientX: number;
@@ -36,8 +41,8 @@ export function LessonMediaViewer({
   onCloseRef.current = onClose;
   zoomRef.current = zoom;
 
-  const changeZoom = (change: number) => {
-    const next = Math.min(3, Math.max(0.25, zoomRef.current + change));
+  const setZoomClamped = (nextRaw: number) => {
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextRaw));
     zoomRef.current = next;
     setZoom(next);
     if (next <= 1) {
@@ -45,6 +50,10 @@ export function LessonMediaViewer({
       setPan({ x: 0, y: 0 });
       setIsPanning(false);
     }
+  };
+
+  const changeZoom = (change: number) => {
+    setZoomClamped(zoomRef.current + change);
   };
   const changeZoomRef = useRef(changeZoom);
   changeZoomRef.current = changeZoom;
@@ -81,8 +90,23 @@ export function LessonMediaViewer({
     };
   }, []);
 
+  const getPinchDistance = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (zoomRef.current <= 1 || event.button !== 0) return;
+    activePointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (activePointersRef.current.size === 2) {
+      const [p1, p2] = Array.from(activePointersRef.current.values());
+      pinchStartRef.current = {
+        distance: Math.max(1, getPinchDistance(p1, p2)),
+        zoom: zoomRef.current,
+      };
+      dragStartRef.current = null;
+      setIsPanning(false);
+      return;
+    }
+    if (zoomRef.current <= 1) return;
     event.preventDefault();
     dragStartRef.current = {
       pointerId: event.pointerId,
@@ -91,11 +115,19 @@ export function LessonMediaViewer({
       panX: pan.x,
       panY: pan.y,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
     setIsPanning(true);
   };
 
   const movePan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (activePointersRef.current.has(event.pointerId)) {
+      activePointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+      const [p1, p2] = Array.from(activePointersRef.current.values());
+      const dist = getPinchDistance(p1, p2);
+      setZoomClamped(pinchStartRef.current.zoom * (dist / pinchStartRef.current.distance));
+      return;
+    }
     const start = dragStartRef.current;
     if (!start || start.pointerId !== event.pointerId) return;
     setPan({
@@ -105,14 +137,20 @@ export function LessonMediaViewer({
   };
 
   const finishPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragStartRef.current?.pointerId !== event.pointerId) return;
-    dragStartRef.current = null;
-    setIsPanning(false);
+    activePointersRef.current.delete(event.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (dragStartRef.current?.pointerId === event.pointerId) {
+      dragStartRef.current = null;
+      setIsPanning(false);
+    }
   };
 
   const themeRoot =
     document.querySelector<HTMLElement>(".app-shell[data-theme]") ??
     document.documentElement;
+  const activeTheme = themeRoot.getAttribute("data-theme") ?? undefined;
   const themeBackground =
     getComputedStyle(themeRoot).getPropertyValue("--color-app-bg").trim() ||
     "#f5f6f3";
@@ -123,8 +161,9 @@ export function LessonMediaViewer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center overflow-auto p-4 outline-none"
-      style={{ backgroundColor: "rgba(0, 0, 0, 0.45)" }}
+      data-theme={activeTheme}
+      className="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden p-0 outline-none shell:p-4"
+      style={{ backgroundColor: "rgba(0, 0, 0, 0.52)" }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -135,7 +174,7 @@ export function LessonMediaViewer({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className="group relative flex h-[80vh] w-[90vw] items-center justify-center overflow-hidden rounded-xl sm:h-[70vh] sm:w-[68vw]"
+        className="group relative flex h-[100dvh] w-screen items-center justify-center overflow-hidden rounded-none shell:h-[75vh] shell:w-[74vw] shell:rounded-xl"
         style={{ backgroundColor: themeBackground }}
         onWheel={(event) => {
           if (!event.ctrlKey) return;
@@ -143,22 +182,36 @@ export function LessonMediaViewer({
           changeZoom(event.deltaY < 0 ? 0.25 : -0.25);
         }}
       >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close media viewer"
+          className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-md hover:bg-[var(--color-hover)] shell:h-9 shell:w-9"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+
         <div
-          className={`flex h-full w-full items-center justify-center overflow-hidden p-2 ${
+          className={`flex h-full w-full items-center justify-center overflow-hidden p-3 pt-[max(3.5rem,env(safe-area-inset-top))] pb-[max(4.5rem,env(safe-area-inset-bottom))] shell:p-4 ${
             zoom > 1 ? (isPanning ? "cursor-grabbing" : "cursor-grab") : ""
           }`}
           onPointerDown={startPan}
           onPointerMove={movePan}
           onPointerUp={finishPan}
           onPointerCancel={finishPan}
-          style={{ touchAction: zoom > 1 ? "none" : "auto" }}
+          onDoubleClick={() => setZoomClamped(zoomRef.current > 1 ? 1 : 2)}
+          style={{ touchAction: "none" }}
         >
           {media.kind === "image" ? (
             <img
               src={media.src}
               alt={media.alt}
               draggable={false}
-              className="pointer-events-none max-h-full max-w-full select-none object-contain transition-transform duration-150 ease-out motion-reduce:transition-none"
+              className={`pointer-events-none max-h-full max-w-full select-none object-contain ${
+                isPanning || pinchStartRef.current
+                  ? ""
+                  : "transition-transform duration-150 ease-out motion-reduce:transition-none"
+              }`}
               style={{
                 transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
                 transformOrigin: "center center",
@@ -177,22 +230,30 @@ export function LessonMediaViewer({
             />
           )}
         </div>
-        <div className="touch-reveal absolute bottom-3 right-3 flex gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] p-1 opacity-100 shadow-md transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+        <div className="touch-reveal absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] p-1 opacity-100 shadow-md transition-opacity shell:bottom-3 shell:left-auto shell:right-3 shell:translate-x-0 shell:opacity-0 shell:group-hover:opacity-100 shell:focus-within:opacity-100">
           <button
             type="button"
             aria-label="Zoom out"
             onClick={() => changeZoom(-0.25)}
-            disabled={zoom <= 0.25}
-            className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] p-2 text-[var(--color-ink)] hover:bg-[var(--color-hover)] disabled:opacity-40"
+            disabled={zoom <= MIN_ZOOM}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] hover:bg-[var(--color-hover)] disabled:opacity-40 shell:h-9 shell:w-9"
           >
             <ZoomOut className="h-4 w-4" />
           </button>
           <button
             type="button"
+            aria-label="Reset zoom"
+            onClick={() => setZoomClamped(1)}
+            className="inline-flex h-11 min-w-[3.25rem] items-center justify-center rounded-full px-2 font-mono text-[12px] tabular-nums text-[var(--color-ink)] hover:bg-[var(--color-hover)] shell:h-9"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
             aria-label="Zoom in"
             onClick={() => changeZoom(0.25)}
-            disabled={zoom >= 3}
-            className="rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] p-2 text-[var(--color-ink)] hover:bg-[var(--color-hover)] disabled:opacity-40"
+            disabled={zoom >= MAX_ZOOM}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] hover:bg-[var(--color-hover)] disabled:opacity-40 shell:h-9 shell:w-9"
           >
             <ZoomIn className="h-4 w-4" />
           </button>

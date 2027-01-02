@@ -1419,7 +1419,7 @@ export function ReviewQueueModal({
       </main>
 
       {activeView === "study" && current && (
-        <footer className="shrink-0 border-t border-hairline bg-raised pb-[env(safe-area-inset-bottom)]">
+        <footer className="shrink-0 border-t border-hairline bg-raised">
           {!revealed ? (
             <div className="px-5 py-3 sm:px-6">
               <div className="mx-auto max-w-2xl">
@@ -1447,7 +1447,7 @@ export function ReviewQueueModal({
                   aria-keyshortcuts={option.keycap}
                   aria-label={`${option.label}, next review in ${intervalPreviews?.[option.grade] ?? ""}`}
                   title={option.description}
-                  className="flex min-h-14 flex-col items-center justify-center gap-0.5 border-hairline px-3 py-2.5 text-[13px] font-medium transition hover:bg-[var(--color-hover)] focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--color-focus-ring)] disabled:opacity-50 [&:nth-child(-n+2)]:border-b [&:nth-child(odd)]:border-r shell:border-b-0 shell:border-r-0"
+                  className="flex min-h-14 flex-col items-center justify-center gap-0.5 border-hairline px-3 py-2.5 text-[13px] font-medium transition hover:bg-[var(--color-hover)] focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--color-focus-ring)] disabled:opacity-50 max-[759.98px]:[&:nth-child(-n+2)]:border-b max-[759.98px]:[&:nth-child(odd)]:border-r"
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <span className={option.labelClassName}>{option.label}</span>

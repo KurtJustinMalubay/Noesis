@@ -10,6 +10,7 @@ import {
 } from "react";
 import { scrollWithinContainer } from "../../../utils/scrollWithinContainer";
 import {
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   CalendarDays,
@@ -85,7 +86,6 @@ import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
 import { parseStudyPlanResponse } from "../../../calendar/studyPlan";
 import type { CalendarEventInput } from "../../../calendar/types";
 import { bulkCreateCalendarEvents } from "../../../db/repositories/calendarRepo";
-import { isAndroidApp } from "../../../utils/platform";
 
 export type TutorSlashAction =
   | "new_workspace"
@@ -682,7 +682,7 @@ export function TutorDrawer({
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    if (!isOpen || !isAndroidApp() || !viewport) {
+    if (!isOpen || !viewport) {
       keyboardInsetRef.current = 0;
       setKeyboardInset(0);
       setIsDockedKeyboardVisible(false);
@@ -1877,7 +1877,7 @@ export function TutorDrawer({
             title="Chat history"
           >
             <History className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-            {isExpanded && <span>History</span>}
+            {isExpanded && <span className="hidden shell:inline">History</span>}
           </button>
           <button
             type="button"
@@ -1927,7 +1927,8 @@ export function TutorDrawer({
             aria-label="Close tutor panel"
             title="Close tutor panel"
           >
-            <PanelRightClose className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4 shell:hidden" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            <PanelRightClose className="hidden h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/close:translate-x-px motion-reduce:transform-none motion-reduce:transition-none shell:block" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
           </button>
         </div>
 
@@ -2041,7 +2042,7 @@ export function TutorDrawer({
           className="absolute right-3 top-full z-30 mt-1.5 w-[min(340px,calc(100vw-32px))]"
           exitDuration={170}
         >
-          <div className="motion-popover origin-top-right max-h-[min(60vh,480px)] overflow-y-auto rounded-card border border-hairline bg-overlay p-2 shadow-overlay">
+          <div className="motion-popover origin-top-right max-h-[min(60dvh,480px)] overflow-y-auto rounded-card border border-hairline bg-overlay p-2 shadow-overlay">
             <p className="px-2 pb-1.5 pt-0.5 text-[12px] font-medium text-ink-3">
               Chat history
             </p>
@@ -2081,12 +2082,12 @@ export function TutorDrawer({
                                 setRenameValue("");
                               }
                             }}
-                            className="min-w-0 flex-1 rounded-xs border border-hairline bg-raised px-2 py-1 text-[12px] text-ink-1 outline-none focus:border-strong-line"
+                            className="min-h-11 min-w-0 flex-1 rounded-xs border border-hairline bg-raised px-2 py-1 text-[16px] text-ink-1 outline-none focus:border-strong-line shell:min-h-0 shell:text-[12px]"
                             aria-label="Chat title"
                           />
                           <button
                             type="submit"
-                            className="rounded-xs p-1 text-accent hover:bg-raised"
+                            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xs text-accent hover:bg-raised shell:min-h-0 shell:min-w-0 shell:p-1"
                             aria-label="Save chat title"
                           >
                             <Check className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} />
@@ -2142,7 +2143,7 @@ export function TutorDrawer({
         ref={messagesContainerRef}
         onScroll={handleScroll}
         className={`mobile-native-scroll min-h-0 flex-1 overflow-y-auto bg-canvas select-text ${
-          isExpanded ? "px-6 py-7" : "px-4 py-4"
+          isExpanded ? "px-4 py-4 shell:px-6 shell:py-7" : "px-4 py-4"
         }`}
       >
         <div className={isExpanded ? "mx-auto max-w-2xl" : undefined}>
@@ -2201,7 +2202,7 @@ export function TutorDrawer({
                     interactionStyle: "tutor",
                   })
                 }
-                className={`rounded-xs px-3 py-1 text-[12px] font-medium transition ${
+                className={`min-h-11 rounded-xs px-4 py-1 text-[12px] font-medium transition shell:min-h-0 shell:px-3 ${
                   chatSettings.interactionStyle === "tutor"
                     ? "bg-raised text-ink-1 shadow-card"
                     : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
@@ -2218,7 +2219,7 @@ export function TutorDrawer({
                     interactionStyle: "assistant",
                   })
                 }
-                className={`rounded-xs px-3 py-1 text-[12px] font-medium transition ${
+                className={`min-h-11 rounded-xs px-4 py-1 text-[12px] font-medium transition shell:min-h-0 shell:px-3 ${
                   chatSettings.interactionStyle === "assistant"
                     ? "bg-raised text-ink-1 shadow-card"
                     : "text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
@@ -2417,8 +2418,8 @@ export function TutorDrawer({
         }
         className={
           isExpanded
-            ? "border-t border-hairline bg-canvas px-6 pb-5 pt-3"
-            : "border-t border-hairline bg-canvas p-3"
+            ? "border-t border-hairline bg-canvas px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shell:px-6 shell:pb-5"
+            : "border-t border-hairline bg-canvas p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         }
       >
         <div
@@ -2427,7 +2428,7 @@ export function TutorDrawer({
           }}
           className={isExpanded ? "mx-auto max-w-2xl" : undefined}
         >
-        {(attachedLesson || availableLesson) && (
+        {(attachedLesson || (availableLesson && messages.length > 0)) && (
           <div className="mb-2 flex min-w-0 items-center gap-2">
             {attachedLesson ? (
               <div className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-control border border-accent/25 bg-accent-soft pl-2.5 pr-1 py-1 text-[12px] font-medium text-accent">
@@ -2442,7 +2443,7 @@ export function TutorDrawer({
                     }
                     void updateAttachedLesson(null);
                   }}
-                  className="grid h-5 w-5 shrink-0 place-items-center rounded-xs text-accent transition hover:bg-black/10"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xs text-accent transition hover:bg-black/10 shell:h-5 shell:w-5"
                   aria-label={`Detach ${attachedLesson.title} context`}
                   title="Detach lesson context"
                 >
@@ -2495,7 +2496,7 @@ export function TutorDrawer({
                       );
                     }
                   }}
-                  className={`flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-[12px] text-ink-1 transition ${
+                  className={`flex min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-[12px] text-ink-1 transition shell:min-h-0 ${
                     isHighlighted
                       ? "bg-accent-soft text-accent"
                       : "hover:bg-[var(--color-hover)]"
@@ -2509,7 +2510,7 @@ export function TutorDrawer({
                     {item.description}
                   </span>
                   {isHighlighted && (
-                    <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-3">
+                    <span className="ml-auto hidden shrink-0 font-mono text-[10px] text-ink-3 shell:inline">
                       {item.takesArg ? "Tab / ↵" : "Tab · ↵ run"}
                     </span>
                   )}
@@ -2593,7 +2594,7 @@ export function TutorDrawer({
                 ? "Ask tutor"
                 : "Ask the AI assistant"
             }
-            className="min-h-[36px] max-h-[124px] min-w-0 flex-1 resize-none select-text bg-transparent px-2 py-2 text-[13px] leading-5 text-ink-1 placeholder:text-ink-4 outline-none focus:outline-none disabled:opacity-60"
+            className="min-h-[44px] max-h-[124px] min-w-0 flex-1 resize-none select-text bg-transparent px-2 py-2 text-[16px] leading-5 text-ink-1 placeholder:text-ink-4 outline-none focus:outline-none disabled:opacity-60 shell:min-h-[36px] shell:text-[13px]"
           />
           <button
             type="button"

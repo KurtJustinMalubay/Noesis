@@ -52,14 +52,14 @@ export function AppGlobalOverlays({
       <AnimatedPresence
         present={Boolean(toastMessage)}
         motion="toast"
-        className="app-toast pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[var(--z-toast)] flex justify-center px-4 shell:bottom-6"
+        className="app-toast pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[var(--z-toast)] flex justify-center px-3 shell:bottom-6 shell:px-4"
         exitDuration={170}
       >
         {toastMessage ? (
           <div
             role="status"
             aria-live="polite"
-            className="max-w-md rounded-card border border-hairline bg-overlay px-4 py-2.5 text-[13px] font-medium text-ink-1 shadow-overlay"
+            className="max-w-md break-words [overflow-wrap:anywhere] rounded-card border border-hairline bg-overlay px-4 py-2.5 text-[13px] font-medium text-ink-1 shadow-overlay"
           >
             {toastMessage}
           </div>

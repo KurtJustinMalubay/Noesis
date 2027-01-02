@@ -8,6 +8,7 @@ import { ScholarsFolioModal } from "../../features/gamification/components/Schol
 import { ICON_STROKE_WIDTH } from "../ui/Icon";
 import { ProgressBar } from "../ui/ProgressBar";
 import { ProgressRing } from "../ui/ProgressRing";
+import { ScreenSpacePopover } from "../ui/ScreenSpacePopover";
 
 interface SidebarMomentumCardProps {
   collapsed: boolean;
@@ -112,8 +113,9 @@ export function MobileMomentumChip() {
   const sprint = useFocusSprint();
   const calmMode = useCalmMode();
   const [open, setOpen] = useState(false);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   const [folioOpen, setFolioOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const totalXp = progress?.xp ?? 0;
   const inkBalance = progress?.inkBalance ?? 0;
@@ -127,18 +129,11 @@ export function MobileMomentumChip() {
 
   useEffect(() => {
     if (!open) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [open]);
@@ -146,10 +141,18 @@ export function MobileMomentumChip() {
   if (calmMode) return null;
 
   return (
-    <div ref={rootRef} className="relative shrink-0">
+    <div className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (open) {
+            setOpen(false);
+          } else {
+            setAnchorRect(triggerRef.current?.getBoundingClientRect() ?? null);
+            setOpen(true);
+          }
+        }}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={`${streakCount} day streak, ${dailyXp} of ${dailyGoal} daily XP. Tap for progress details.`}
@@ -176,12 +179,18 @@ export function MobileMomentumChip() {
         />
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Daily progress"
-          className="absolute right-0 top-[calc(100%+0.375rem)] z-50 w-64 rounded-card border border-hairline bg-overlay p-4 text-ink-1 shadow-overlay"
-        >
+      <ScreenSpacePopover
+        open={open}
+        anchorRect={anchorRect}
+        onClose={() => setOpen(false)}
+        zIndex={60}
+        width={264}
+        offset={6}
+        role="dialog"
+        excludeRefs={[triggerRef]}
+        dataAttributes={{ "aria-label": "Daily progress" }}
+        className="rounded-card border border-hairline bg-overlay p-4 text-ink-1 shadow-overlay"
+      >
           <div className="flex items-center justify-between gap-2 text-[13px] tabular-nums">
             <span className="font-medium text-ink-1">
               Lv {levelInfo.level} · {rank}
@@ -241,37 +250,35 @@ export function MobileMomentumChip() {
           </div>
 
           <div className="mt-3 border-t border-hairline pt-2.5">
-            <div className="flex items-center justify-between gap-2 text-[12px]">
-              <span className="text-ink-3">Focus timer</span>
-              {sprint.active ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (sprint.running) sprint.pause();
-                    else sprint.resume();
-                  }}
-                  className="font-mono font-medium tabular-nums text-accent"
-                >
-                  {sprint.formattedRemaining} · {sprint.running ? "Pause" : "Resume"}
-                </button>
-              ) : (
-                <div className="flex items-center gap-1">
-                  {([10, 20, 30] as const).map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => {
-                        sprint.start(mins);
-                        setOpen(false);
-                      }}
-                      className="rounded-control border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-1 hover:bg-[var(--color-hover)]"
-                    >
-                      {mins}m
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <span className="block text-[12px] text-ink-3">Focus timer</span>
+            {sprint.active ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (sprint.running) sprint.pause();
+                  else sprint.resume();
+                }}
+                className="mt-1.5 flex min-h-11 w-full items-center justify-center rounded-control border border-hairline bg-canvas px-3 font-mono text-[12.5px] font-medium tabular-nums text-accent hover:bg-[var(--color-hover)]"
+              >
+                {sprint.formattedRemaining} · {sprint.running ? "Pause" : "Resume"}
+              </button>
+            ) : (
+              <div className="mt-1.5 grid grid-cols-3 gap-2">
+                {([10, 20, 30] as const).map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      sprint.start(mins);
+                      setOpen(false);
+                    }}
+                    className="flex min-h-11 items-center justify-center rounded-control border border-hairline bg-canvas px-2 font-mono text-[12px] font-medium tabular-nums text-ink-1 hover:bg-[var(--color-hover)]"
+                  >
+                    {mins}m
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <button
@@ -280,12 +287,11 @@ export function MobileMomentumChip() {
               setOpen(false);
               setFolioOpen(true);
             }}
-            className="mt-2.5 flex min-h-9 w-full items-center justify-center rounded-control border border-hairline bg-canvas text-[12.5px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
+            className="mt-2.5 flex min-h-11 w-full items-center justify-center rounded-control border border-hairline bg-canvas text-[13px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
           >
             Open Scholar&apos;s Folio
           </button>
-        </div>
-      )}
+      </ScreenSpacePopover>
       <ScholarsFolioModal open={folioOpen} onClose={() => setFolioOpen(false)} />
     </div>
   );

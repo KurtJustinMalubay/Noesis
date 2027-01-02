@@ -15,6 +15,7 @@ interface DialogProps {
   role?: "dialog" | "alertdialog";
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   preventClose?: boolean;
+  mobilePresentation?: "center" | "sheet";
   "data-testid"?: string;
 }
 
@@ -30,6 +31,7 @@ export function Dialog({
   role = "dialog",
   initialFocusRef,
   preventClose = false,
+  mobilePresentation = "center",
   "data-testid": dataTestId,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -81,9 +83,14 @@ export function Dialog({
   return createPortal(
     <PopupTierProvider tier="modal-popover">
       <div
-        className={`fixed inset-0 flex items-center justify-center p-4 ${backdropClassName}`}
+        className={`motion-modal-overlay fixed inset-0 flex ${
+          mobilePresentation === "sheet"
+            ? "modal-shell-sheet-overlay items-end justify-center p-0 shell:items-center shell:p-4"
+            : "items-center justify-center p-[max(0.75rem,env(safe-area-inset-top))_max(0.75rem,env(safe-area-inset-right))_max(0.75rem,env(safe-area-inset-bottom))_max(0.75rem,env(safe-area-inset-left))] shell:p-4"
+        } ${backdropClassName}`}
+        data-presence="visible"
         style={{ zIndex }}
-        onMouseDown={(event) => {
+        onPointerDown={(event) => {
           if (event.target === event.currentTarget && !preventCloseRef.current) {
             onCloseRef.current();
           }
@@ -97,7 +104,7 @@ export function Dialog({
           aria-describedby={descriptionId}
           tabIndex={-1}
           data-testid={dataTestId}
-          className={panelClassName}
+          className={`max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1.5rem)] ${panelClassName}`}
         >
           {children}
         </div>

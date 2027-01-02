@@ -238,7 +238,7 @@ export function SettingsModal({
     setQuizAutoAdvanceEnabled(enabled);
   };
   const [isMobileViewport, setIsMobileViewport] = useState(
-    () => window.matchMedia(`(max-width: ${SHELL_BREAKPOINT}px)`).matches
+    () => window.matchMedia(`(max-width: ${SHELL_BREAKPOINT - 0.02}px)`).matches
   );
   const showShortcuts = !isAndroidApp() && !isMobileViewport;
   type Section =
@@ -417,7 +417,7 @@ export function SettingsModal({
   const [mobileSettingsPage, setMobileSettingsPage] = useState<
     "navigation" | "section"
   >(() =>
-    window.matchMedia(`(max-width: ${SHELL_BREAKPOINT}px)`).matches && !guideSectionRequest
+    window.matchMedia(`(max-width: ${SHELL_BREAKPOINT - 0.02}px)`).matches && !guideSectionRequest
       ? "navigation"
       : "section"
   );
@@ -569,7 +569,7 @@ export function SettingsModal({
   }, [closeRequest, hasUnsavedChanges]);
 
   useEffect(() => {
-    const mobileViewport = window.matchMedia(`(max-width: ${SHELL_BREAKPOINT}px)`);
+    const mobileViewport = window.matchMedia(`(max-width: ${SHELL_BREAKPOINT - 0.02}px)`);
     const updateViewport = () => setIsMobileViewport(mobileViewport.matches);
     updateViewport();
     mobileViewport.addEventListener("change", updateViewport);
@@ -1048,7 +1048,7 @@ export function SettingsModal({
             <span>Back</span>
           </button>
           <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-ink-2" strokeWidth={ICON_STROKE_WIDTH} />
+            <KeyRound className="hidden h-4 w-4 text-ink-2 shell:block" strokeWidth={ICON_STROKE_WIDTH} />
             <span>Settings</span>
           </div>
         </div>
@@ -2868,7 +2868,7 @@ export function SettingsModal({
                             }
                             onPointerUp={() => playTapCue()}
                             onKeyUp={() => playTapCue()}
-                            className="h-1.5 w-32 cursor-pointer accent-[var(--accent)]"
+                            className="h-1.5 w-32 cursor-pointer accent-[var(--color-accent)]"
                           />
                           <span className="w-9 text-right font-mono text-[12px] text-ink-3">
                             {Math.round(soundVolume * 100)}%
@@ -3138,7 +3138,7 @@ export function SettingsModal({
                 </div>
                 {restoreCandidate && (
                   <div className="mt-3.5 rounded-card border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] p-3.5 text-ink-1">
-                    <p className="text-[13px] font-medium">
+                    <p className="break-all text-[13px] font-medium">
                       Restore {restoreCandidate.split(/[\\/]/).pop()}?
                     </p>
                     <p className="mt-1 text-[12px] leading-5 text-ink-2">

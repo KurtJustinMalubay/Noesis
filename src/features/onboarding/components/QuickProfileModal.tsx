@@ -360,13 +360,19 @@ export function QuickProfileModal({ onClose, onToast }: QuickProfileModalProps) 
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setDailyGoal(option.value)}
-                    className={`min-h-10 rounded-control px-2 py-1.5 text-center text-[12px] font-medium transition-colors shell:min-h-8 ${
+                    className={`min-h-11 rounded-control px-1.5 py-1.5 text-center text-[12px] font-medium transition-colors shell:min-h-8 shell:px-2 ${
                       selected
                         ? "border border-hairline bg-raised text-ink-1"
                         : "border border-transparent text-ink-3 hover:text-ink-1"
                     }`}
                   >
-                    {option.label}
+                    <span className="flex flex-col leading-tight shell:inline">
+                      <span>{option.label.split(" · ")[0]}</span>
+                      <span className="hidden shell:inline"> · </span>
+                      <span className="text-[11px] text-ink-3 shell:text-[12px] shell:text-inherit">
+                        {option.label.split(" · ")[1]}
+                      </span>
+                    </span>
                   </button>
                 );
               })}

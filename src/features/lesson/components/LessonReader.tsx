@@ -7,6 +7,7 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { scrollWithinContainer } from "../../../utils/scrollWithinContainer";
 import {
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -1085,27 +1086,42 @@ export function LessonReader({
         isVisible ? "lesson-reader-panel-visible" : ""
       }`}
     >
-      <div className="relative z-20 border-b border-hairline bg-canvas px-3 py-2 sm:px-5 sm:py-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2 text-[12px] font-medium text-ink-3">
-            <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-            <span className="truncate">Concept {node.layer_index + 1}</span>
+      <div className="relative z-20 border-b border-hairline bg-canvas px-3 py-2 shell:px-5 shell:py-2.5">
+        <div className="flex items-center justify-between gap-2 shell:gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] font-medium text-ink-3 shell:gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-11 w-11 -ml-1.5 shrink-0 items-center justify-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] shell:hidden"
+              aria-label="Back"
+              title="Close lesson"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            </button>
+            <BookOpen className="hidden h-3.5 w-3.5 shrink-0 shell:block" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+            <span className="truncate text-[14px] font-medium text-ink-1 shell:text-[12px] shell:text-ink-3">
+              <span className="shell:hidden">{node.title}</span>
+              <span className="hidden shell:inline">Concept {node.layer_index + 1}</span>
+            </span>
             {node.status === "mastered" && (
-              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-ink-2">
+              <span className="hidden shrink-0 items-center gap-1.5 text-[12px] font-medium text-ink-2 shell:inline-flex">
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
                 Mastered
               </span>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <FocusSprintPill
-              workspaceId={node.workspace_id}
-              nodeId={node.id}
-              label={node.title}
-            />
+          <div className="flex shrink-0 items-center gap-0.5 shell:gap-1">
+            <div className="hidden shell:block">
+              <FocusSprintPill
+                workspaceId={node.workspace_id}
+                nodeId={node.id}
+                label={node.title}
+              />
+            </div>
             {hasLessonSpeech && (
               <button
                 type="button"
+                data-panel-header-btn="true"
                 onClick={() => {
                   if (isSpeakingLesson) {
                     stopLessonSpeech();
@@ -1118,7 +1134,7 @@ export function LessonReader({
                   isSpeakingLesson ? "Stop reading lesson" : "Listen to lesson"
                 }
                 title={isSpeakingLesson ? "Stop reading" : "Listen to lesson"}
-                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-control px-2 text-[12px] font-medium motion-safe:transition-colors motion-reduce:transition-none ${
+                className={`inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-control px-2 text-[12px] font-medium motion-safe:transition-colors motion-reduce:transition-none shell:h-9 shell:min-w-0 ${
                   isSpeakingLesson
                     ? "bg-accent-soft text-accent"
                     : "text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
@@ -1129,7 +1145,7 @@ export function LessonReader({
                 ) : (
                   <Volume2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                 )}
-                <span className="hidden sm:inline">
+                <span className="hidden shell:inline">
                   {isSpeakingLesson ? "Stop" : "Listen"}
                 </span>
               </button>
@@ -1137,19 +1153,20 @@ export function LessonReader({
             {onOpenTutor && (
               <button
                 type="button"
+                data-panel-header-btn="true"
                 data-guide-action="tutor"
                 onClick={onOpenTutor}
                 aria-label={companionOpen ? "Tutor is open" : "Open tutor"}
                 aria-pressed={companionOpen}
                 title={companionOpen ? "Tutor is open" : "Ask the tutor about this lesson"}
-                className={`flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-[12px] font-medium transition ${
+                className={`inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-control border px-2 text-[12px] font-medium transition shell:h-9 shell:min-w-0 shell:px-2.5 ${
                   companionOpen
                     ? "border-accent bg-accent-soft text-accent"
-                    : "border-hairline bg-raised text-ink-1 hover:border-strong-line hover:bg-[var(--color-hover)]"
+                    : "border-transparent bg-transparent text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:border-hairline shell:bg-raised shell:text-ink-1 shell:hover:border-strong-line"
                 }`}
               >
-                <MessageSquare className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-                <span>Tutor</span>
+                <MessageSquare className="h-4 w-4 shrink-0 shell:h-3.5 shell:w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                <span className="hidden shell:inline">Tutor</span>
               </button>
             )}
             <button
@@ -1173,7 +1190,7 @@ export function LessonReader({
             <button
               type="button"
               onClick={onClose}
-              className="group/close flex h-9 w-9 items-center justify-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
+              className="group/close hidden h-9 w-9 items-center justify-center rounded-control text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] shell:flex"
               aria-label="Close lesson"
               title="Close lesson"
             >
@@ -1873,8 +1890,8 @@ export function LessonReader({
         <div
           className={`pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3 transition-[bottom] duration-200 motion-reduce:transition-none ${
             lessonPages.length > 0
-              ? "bottom-[calc(6.25rem+env(safe-area-inset-bottom))]"
-              : "bottom-3"
+              ? "bottom-[calc(6.75rem+env(safe-area-inset-bottom))]"
+              : "bottom-[max(0.75rem,env(safe-area-inset-bottom))]"
           }`}
         >
           <div
@@ -1950,9 +1967,15 @@ export function LessonReader({
             </div>
           )}
 
-          {/* Segmented clickable page progress bar (h-1 segments) */}
+          {/* Segmented clickable page progress bar (desktop) + slim non-interactive bar (mobile) */}
+          <div className="mb-1.5 h-1 w-full overflow-hidden rounded-full bg-hairline shell:hidden" aria-hidden="true">
+            <div
+              className="h-full rounded-full bg-accent transition-[width] duration-200"
+              style={{ width: `${Math.round(((clampedPageIndex + 1) / Math.max(1, pageCount)) * 100)}%` }}
+            />
+          </div>
           <div
-            className="mb-1 flex items-center gap-1"
+            className="mb-1 hidden items-center gap-1 shell:flex"
             role="group"
             aria-label="Jump to lesson page"
           >
@@ -2019,7 +2042,7 @@ export function LessonReader({
                 disabled={clampedPageIndex <= 0}
                 aria-label="Previous lesson page"
                 title="Previous page (Left arrow)"
-                className="flex min-h-11 shell:min-h-8 w-9 shell:w-8 shrink-0 items-center justify-center rounded-xs text-ink-1 transition-colors hover:bg-raised disabled:opacity-35 motion-reduce:transition-none"
+                className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-xs text-ink-1 transition-colors hover:bg-raised disabled:opacity-35 motion-reduce:transition-none shell:min-h-8 shell:w-8"
               >
                 <ChevronLeft className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               </button>
@@ -2119,7 +2142,7 @@ export function LessonReader({
                     ? "Continue lesson (Right arrow)"
                     : "Next page (Right arrow)"
                 }
-                className="flex min-h-11 shell:min-h-8 w-9 shell:w-8 shrink-0 items-center justify-center rounded-xs text-ink-1 transition-colors hover:bg-raised disabled:opacity-35 motion-reduce:transition-none"
+                className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-xs text-ink-1 transition-colors hover:bg-raised disabled:opacity-35 motion-reduce:transition-none shell:min-h-8 shell:w-8"
               >
                 <ChevronRight className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
               </button>
@@ -2156,8 +2179,8 @@ export function LessonReader({
                     strokeWidth={ICON_STROKE_WIDTH}
                     aria-hidden="true"
                   />
-                  <span className="sm:hidden">Quiz</span>
-                  <span className="hidden sm:inline">
+                  <span className="shell:hidden">Quiz</span>
+                  <span className="hidden shell:inline">
                     {hasSavedQuiz ? "Quiz" : "Make quiz"}
                   </span>
                 </button>
@@ -2178,7 +2201,7 @@ export function LessonReader({
                       ? "Mastered"
                       : "Complete and unlock next"
                   }
-                  className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-default disabled:text-success"
+                  className="btn-tactile btn-tactile-secondary inline-flex min-h-11 shell:min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-default disabled:text-success shell:px-3"
                 >
                   <CheckCircle2
                     className={`h-3.5 w-3.5 shrink-0 ${
@@ -2189,7 +2212,10 @@ export function LessonReader({
                     strokeWidth={ICON_STROKE_WIDTH}
                     aria-hidden="true"
                   />
-                  <span>
+                  <span className="shell:hidden">
+                    {node.status === "mastered" ? "Done" : "Done"}
+                  </span>
+                  <span className="hidden shell:inline">
                     {node.status === "mastered" ? "Mastered" : "Complete"}
                   </span>
                 </button>

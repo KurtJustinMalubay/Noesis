@@ -1599,7 +1599,23 @@ input.outline-none:focus-visible {
   .katex-display {
     max-width: 100%;
     overflow-x: auto;
-    overflow-y: hidden;
+    overflow-y: visible;
+    padding-block: 0.35rem;
+  }
+
+  @media (max-width: 759.98px) {
+    .katex {
+      font-size: 1em;
+    }
+
+    .lesson-prose .katex:not(.katex-display .katex),
+    .prose .katex:not(.katex-display .katex) {
+      display: inline-block;
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+      vertical-align: middle;
+    }
   }
 
   /* Full-bleed row recipe: row owns the full inner width of its bordered surface.
@@ -1967,7 +1983,7 @@ input.outline-none:focus-visible {
   .settings-content {
     min-height: 0;
     padding: 1rem max(1rem, env(safe-area-inset-right))
-      calc(1.25rem + env(safe-area-inset-bottom))
+      1.25rem
       max(1rem, env(safe-area-inset-left));
   }
 
@@ -2000,19 +2016,6 @@ input.outline-none:focus-visible {
 
   .settings-shell > div:nth-child(2) {
     min-height: 0;
-  }
-
-  .lesson-reader-panel {
-    width: min(560px, calc(100vw - 64px));
-    min-width: min(360px, calc(100vw - 64px));
-  }
-
-  .lesson-reader-panel-visible[data-tutor-open="true"] {
-    transform: translate3d(0, 0, 0);
-  }
-
-  .lesson-reader-panel-expanded[data-tutor-open="true"] {
-    width: 100%;
   }
 }
 
@@ -2260,11 +2263,11 @@ input.outline-none:focus-visible {
     overflow-y: auto;
   }
 
-  .motion-modal-overlay [role="dialog"] button:not([role="switch"]) {
+  .motion-modal-overlay [role="dialog"] button:not([role="switch"]):not([data-compact-control]) {
     min-height: 44px;
   }
 
-  .motion-modal-overlay [role="dialog"] input,
+  .motion-modal-overlay [role="dialog"] input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
   .motion-modal-overlay [role="dialog"] select,
   .motion-modal-overlay [role="dialog"] textarea {
     min-height: 44px;
@@ -2409,6 +2412,14 @@ input.outline-none:focus-visible {
     display: none;
   }
 
+  .app-shell[data-mobile-menu-open="false"]
+    .boot-app-content
+    > #app-sidebar-navigation {
+    transform: translate3d(-100%, 0, 0) !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+
   .app-shell[data-mobile-menu-open="true"]
     .boot-app-content
     > #app-sidebar-navigation {
@@ -2420,7 +2431,7 @@ input.outline-none:focus-visible {
       visibility 0s;
   }
 
-  .app-shell [role="dialog"] header button:not(.settings-desktop-close) {
+  .app-shell [role="dialog"] header button:not(.settings-desktop-close):not([role="switch"]):not([data-compact-control]) {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
@@ -2452,12 +2463,12 @@ input.outline-none:focus-visible {
 
   .dashboard-content {
     padding: calc(48px + env(safe-area-inset-top) + 0.75rem) 1rem
-      calc(2rem + env(safe-area-inset-bottom));
+      calc(5rem + env(safe-area-inset-bottom));
   }
 
   .study-calendar-view {
     padding-top: calc(48px + env(safe-area-inset-top) + 0.75rem);
-    padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
   }
 
   .dashboard-content > div {
@@ -2520,13 +2531,14 @@ input.outline-none:focus-visible {
   }
 
   [data-canvas-main-toolbar] {
-    right: 0.5rem;
-    bottom: 0.75rem;
-    left: 0.5rem;
-    width: auto;
-    max-width: none;
+    right: auto;
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: fit-content;
+    max-width: calc(100vw - 1rem);
     flex-wrap: nowrap;
-    justify-content: space-between;
+    justify-content: center;
     gap: 0.25rem;
     padding: 0.25rem;
   }
@@ -2534,7 +2546,7 @@ input.outline-none:focus-visible {
   [data-canvas-primary-controls] {
     max-width: none;
     min-width: 0;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     gap: 0.25rem;
     overflow: visible;
     opacity: 1;
@@ -2545,21 +2557,25 @@ input.outline-none:focus-visible {
   [data-canvas-fit-label],
   [data-canvas-layout-controls],
   [data-canvas-add-controls],
+  [data-canvas-history-controls],
   [data-canvas-toolbar-toggle] {
-    display: none;
+    display: none !important;
   }
 
   [data-canvas-more-menu] {
     flex: none;
   }
 
+  [data-canvas-more-menu][role="menu"],
   [data-canvas-more-menu] > [role="menu"] {
-    right: 0;
-    left: auto;
     max-height: calc(
       100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 7rem
     );
     overflow-y: auto;
+  }
+
+  [data-canvas-more-menu][role="menu"] button {
+    min-height: 44px;
   }
 
   [data-canvas-mobile-layout],
@@ -2591,11 +2607,15 @@ input.outline-none:focus-visible {
 
   .lesson-reader-panel > div:first-child,
   .tutor-drawer-panel > div:first-child {
-    padding-top: max(0.75rem, env(safe-area-inset-top));
+    padding-top: calc(env(safe-area-inset-top) + 0.5rem);
   }
 
-  .lesson-reader-panel > div:first-child button,
-  .tutor-drawer-panel > div:first-child button {
+  .lesson-reader-panel > div:first-child > button:not([role="switch"]):not([data-compact-control]),
+  .lesson-reader-panel > div:first-child > div > button:not([role="switch"]):not([data-compact-control]),
+  .tutor-drawer-panel > div:first-child > button:not([role="switch"]):not([data-compact-control]),
+  .tutor-drawer-panel > div:first-child > div > button:not([role="switch"]):not([data-compact-control]),
+  .lesson-reader-panel > div:first-child [data-panel-header-btn],
+  .tutor-drawer-panel > div:first-child [data-panel-header-btn] {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
@@ -2608,7 +2628,7 @@ input.outline-none:focus-visible {
     padding-bottom: calc(7.5rem + env(safe-area-inset-bottom));
   }
 
-  .lesson-audio-player button {
+  .lesson-audio-player button:not([data-compact-control]) {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
@@ -2616,30 +2636,32 @@ input.outline-none:focus-visible {
     justify-content: center;
   }
 
-  .tutor-composer {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-  }
-
-  .curriculum-tree-view input,
+  .curriculum-tree-view input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
   .curriculum-tree-view select,
   .curriculum-tree-view textarea,
-  .study-calendar-view input,
+  .study-calendar-view input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
   .study-calendar-view select,
-  .study-calendar-view textarea {
+  .study-calendar-view textarea,
+  .lesson-reader-panel input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  .lesson-reader-panel select,
+  .lesson-reader-panel textarea,
+  .tutor-drawer-panel input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  .tutor-drawer-panel select,
+  .tutor-drawer-panel textarea,
+  .quiz-arena-shell input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  .quiz-arena-shell select,
+  .quiz-arena-shell textarea {
     min-height: 44px;
     font-size: 16px;
   }
 
-  .curriculum-tree-view button:not(.canvas-connection-port):not([role="switch"]),
-  .study-calendar-view button:not([role="switch"]) {
+  .curriculum-tree-view button:not(.canvas-connection-port):not([role="switch"]):not([data-node-menu-trigger]):not([data-compact-control]),
+  .study-calendar-view button:not([role="switch"]):not([data-compact-control]) {
     min-height: 44px;
   }
 
-  .study-calendar-view button[aria-label="Event category legend"],
   .study-calendar-view button[aria-label="Previous month"],
-  .study-calendar-view button[aria-label="Next month"],
-  .study-calendar-view button[aria-label="Pin or unpin the mini agenda"],
-  .study-calendar-view button[aria-label^="Add event on"] {
+  .study-calendar-view button[aria-label="Next month"] {
     min-width: 44px;
     display: inline-flex;
     align-items: center;
@@ -2663,13 +2685,13 @@ input.outline-none:focus-visible {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  .quiz-arena-shell button:not([role="switch"]) {
+  .quiz-arena-shell button:not([role="switch"]):not([data-compact-control]) {
     min-height: 44px;
   }
 
   .quiz-arena-shell > footer {
     gap: 0.5rem;
-    padding: 0.625rem 0.75rem calc(0.625rem + env(safe-area-inset-bottom));
+    padding: 0.625rem 0.75rem 0.625rem;
   }
 
   .quiz-arena-shell > footer button {
@@ -2688,9 +2710,10 @@ input.outline-none:focus-visible {
 
   .app-toast > * {
     max-width: min(100%, 28rem);
+    overflow-wrap: anywhere;
   }
 
-  [data-canvas-toolbar] button {
+  [data-canvas-toolbar] button:not([data-compact-control]):not([data-canvas-toolbar-toggle]) {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;

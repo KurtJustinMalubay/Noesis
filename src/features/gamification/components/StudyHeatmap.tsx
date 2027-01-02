@@ -61,14 +61,14 @@ export function StudyHeatmap({ days, compact = false }: StudyHeatmapProps) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2 text-[12px] text-ink-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[12px] text-ink-3">
         <span>
           <span className="font-mono font-medium tabular-nums text-ink-1">
             {activeCount}
           </span>{" "}
           active days in last 12 weeks
         </span>
-        <div className="flex items-center gap-1.5" aria-hidden="true">
+        <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
           <span className="text-[11px]">Less</span>
           <span className="h-2.5 w-2.5 rounded-[3px] bg-well" />
           <span className="h-2.5 w-2.5 rounded-[3px] bg-[color-mix(in_srgb,var(--color-streak)_45%,var(--surface-well))]" />
@@ -100,6 +100,7 @@ export function StudyHeatmap({ days, compact = false }: StudyHeatmapProps) {
                     <button
                       key={day.date}
                       type="button"
+                      data-compact-control="true"
                       onClick={() => setSelectedDate(day.date)}
                       title={`${formatShortDate(day.date)} · ${day.xpEarned} XP`}
                       aria-label={`${formatShortDate(day.date)}, ${day.xpEarned} XP earned${day.warmupCompleted ? ", warm-up stamped" : ""}${day.freezeUsed ? ", streak freeze used" : ""}`}

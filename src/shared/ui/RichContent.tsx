@@ -232,9 +232,12 @@ function MermaidBlock({
             onClick={() =>
               onOpenMedia({ kind: "diagram", svg, title: "Lesson diagram" })
             }
-            className="block w-full cursor-zoom-in"
+            className="relative block w-full cursor-zoom-in"
           >
             <div dangerouslySetInnerHTML={{ __html: svg }} />
+            <span className="mt-2 inline-flex rounded-pill border border-hairline bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-3 shell:hidden">
+              Tap to zoom
+            </span>
           </button>
         ) : (
           <div dangerouslySetInnerHTML={{ __html: svg }} />
@@ -287,7 +290,7 @@ export function RichContent({
   const richComponents = useMemo<Components>(
     () => ({
       table: ({ children }) => (
-        <div className="max-w-full overflow-x-auto">
+        <div className="mobile-native-scroll max-w-full overflow-x-auto [&_td]:min-w-[6.5rem] [&_th]:min-w-[6.5rem]">
           <table>{children}</table>
         </div>
       ),
@@ -339,7 +342,9 @@ export function RichContent({
             alt={alt ?? ""}
             title={title}
             loading="lazy"
-            className="max-h-[420px] max-w-full cursor-zoom-in rounded-lg object-contain"
+            className={`max-h-[420px] max-w-full rounded-lg object-contain ${
+              onOpenMedia ? "cursor-zoom-in" : ""
+            }`}
           />
         );
         if (!onOpenMedia) return image;

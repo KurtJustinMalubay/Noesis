@@ -362,12 +362,12 @@ export function NewWorkspaceModal({
                     {isImporting ? "Adding document…" : "Add source document"}
                   </Button>
                   {sourceDocument && (
-                    <div className="truncate text-right text-[12px] text-ink-2">
-                      Using {sourceDocument.name}
+                    <div className="flex min-w-0 items-center justify-end gap-2 text-[12px] text-ink-2">
+                      <span className="min-w-0 truncate">Using {sourceDocument.name}</span>
                       <button
                         type="button"
                         onClick={() => setSourceDocument(null)}
-                        className="ml-2 font-medium text-accent hover:underline"
+                        className="shrink-0 font-medium text-accent hover:underline"
                         aria-label={`Remove ${sourceDocument.name}`}
                       >
                         Remove
@@ -396,11 +396,16 @@ export function NewWorkspaceModal({
             variant="primary"
             disabled={isSubmitDisabled}
           >
-            {isGenerating
-              ? "Generating study space…"
-              : creationMode === "manual"
-                ? "Create study space"
-                : "Generate study space"}
+            {isGenerating ? (
+              <>
+                <span className="shell:hidden">Generating…</span>
+                <span className="hidden shell:inline">Generating study space…</span>
+              </>
+            ) : creationMode === "manual" ? (
+              "Create study space"
+            ) : (
+              "Generate study space"
+            )}
           </Button>
         </footer>
       </form>

@@ -124,8 +124,8 @@ export function ModalShell({
 
   const resolvedPanelClass = `modal-shell-panel flex w-full flex-col overflow-hidden bg-[var(--surface-overlay)] text-[var(--ink-1)] shadow-[var(--shadow-overlay)] outline-none ${
     isSheet
-      ? `max-h-[92dvh] rounded-t-[var(--radius-sheet)] border border-b-0 border-[var(--border-hairline)] pb-[env(safe-area-inset-bottom)] shell:max-h-[88dvh] ${resolvedShellMaxWidth} shell:rounded-[var(--radius-modal)] shell:border-b shell:pb-0`
-      : `h-[100dvh] rounded-none border-0 shell:h-auto shell:max-h-[88dvh] ${resolvedShellMaxWidth} shell:rounded-[var(--radius-modal)] shell:border shell:border-[var(--border-hairline)]`
+      ? `max-h-[92dvh] rounded-t-[var(--radius-sheet)] border border-b-0 border-[var(--border-hairline)] ${footer ? "" : "pb-[env(safe-area-inset-bottom)]"} shell:max-h-[88dvh] ${resolvedShellMaxWidth} shell:rounded-[var(--radius-modal)] shell:border-b shell:pb-0`
+      : `h-[100dvh] rounded-none border-0 pt-[env(safe-area-inset-top)] ${footer ? "" : "pb-[env(safe-area-inset-bottom)]"} shell:h-auto shell:max-h-[88dvh] ${resolvedShellMaxWidth} shell:rounded-[var(--radius-modal)] shell:border shell:border-[var(--border-hairline)] shell:pt-0 shell:pb-0`
   } ${panelClassName}`;
 
   return createPortal(
@@ -135,6 +135,7 @@ export function ModalShell({
         motion="modal"
         exitDuration={180}
         className={resolvedOverlayClass}
+        style={zIndex ? { zIndex } : undefined}
         onBackdropClick={() => {
           if (!preventCloseRef.current) onCloseRef.current();
         }}
@@ -148,7 +149,6 @@ export function ModalShell({
           tabIndex={-1}
           data-testid={dataTestId}
           data-presentation={presentation}
-          style={zIndex ? { zIndex } : undefined}
           className={resolvedPanelClass}
         >
           {isSheet && (
@@ -156,7 +156,7 @@ export function ModalShell({
           )}
 
           {(title || !hideCloseButton || headerActions) && (
-            <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-3.5 shell:px-6 shell:py-4">
+            <header className="flex shrink-0 items-start justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3 shell:gap-3 shell:px-6 shell:py-4">
               <div className="min-w-0 flex-1">
                 {title && (
                   <h2
@@ -197,13 +197,13 @@ export function ModalShell({
           )}
 
           <div
-            className={`min-h-0 flex-1 overflow-y-auto px-5 py-4 shell:px-6 ${bodyClassName}`}
+            className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 shell:px-6 ${bodyClassName}`}
           >
             {children}
           </div>
 
           {footer && (
-            <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--surface-overlay)] px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shell:px-6 shell:py-3.5">
+            <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--surface-overlay)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shell:px-6 shell:py-3.5">
               {footer}
             </footer>
           )}

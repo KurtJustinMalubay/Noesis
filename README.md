@@ -1,4 +1,4 @@
-# Noesis v2.2.0
+# Noesis v2.2.1
 
 Noesis is a local-first learning studio for building prerequisite-based
 curricula, studying AI-generated lessons, practicing with adaptive assessments,

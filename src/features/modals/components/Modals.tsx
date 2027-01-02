@@ -242,7 +242,7 @@ export function Modals({
             ? "settings-modal-overlay"
             : activeModal === "review"
               ? "review-modal-overlay"
-              : ""
+              : "modal-shell-sheet-overlay"
         }`}
       >
         {activeModal === "new_workspace" && (

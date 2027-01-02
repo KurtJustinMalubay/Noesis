@@ -1271,10 +1271,10 @@ export function QuizArena({
     <div
       data-theme={theme}
       onKeyDown={handleArenaKeyDown}
-      className="quiz-arena-shell fixed inset-0 z-40 flex min-w-0 flex-col bg-canvas text-ink-1"
+      className="quiz-arena-shell fixed inset-0 z-[var(--z-drawer)] flex min-w-0 flex-col bg-canvas text-ink-1"
     >
       {/* Clean 4-zone header: Exit · Title · Combo/XP · Actions menu */}
-      <header className="quiz-arena-header relative z-10 flex min-h-14 items-center gap-2.5 border-b border-hairline bg-canvas px-4 sm:gap-3.5 sm:px-5">
+      <header className="quiz-arena-header relative z-10 flex min-h-14 items-center gap-2 border-b border-hairline bg-canvas px-3 shell:gap-3.5 shell:px-5">
         {!isLoading && !isConfiguring && !isComplete && questions.length > 0 && (
           <ProgressBar
             value={answeredCount}
@@ -1311,7 +1311,7 @@ export function QuizArena({
           !calmMode &&
           (comboCount >= 2 || sessionXpGained > 0) && (
             <div
-              className="flex shrink-0 items-center gap-2"
+              className="hidden shrink-0 items-center gap-2 shell:flex"
               aria-live="polite"
             >
               {comboCount >= 2 && (
@@ -1367,7 +1367,7 @@ export function QuizArena({
             aria-expanded={isQuizMoreOpen}
             aria-label="Quiz actions"
             title="Quiz actions"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-hairline text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-hairline text-ink-2 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:cursor-not-allowed disabled:opacity-50 shell:h-9 shell:w-9"
           >
             <MoreHorizontal
               className="h-4 w-4"
@@ -2288,17 +2288,17 @@ export function QuizArena({
 
           {/* Always-visible, non-mutating footer navigation */}
           {!isComplete && (
-            <footer className="relative z-20 border-t border-hairline bg-canvas px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-5">
-              <div className="mx-auto flex w-fit max-w-full items-center gap-1 rounded-card border border-hairline bg-raised p-1 shadow-card">
+            <footer className="relative z-20 border-t border-hairline bg-canvas px-2 py-2 pb-2 shell:px-5 shell:py-2.5 shell:pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+              <div className="mx-auto flex w-full max-w-full items-center justify-between gap-1 rounded-card border border-hairline bg-raised p-1 shadow-card shell:w-fit">
                 <button
                   type="button"
                   disabled={currentIndex <= 0 || isSubmitting}
                   onClick={() => navigateToQuestion(currentIndex - 1)}
-                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-control px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-2 sm:px-3"
+                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-control px-2 text-[13px] font-medium text-ink-2 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-2 shell:min-h-9 shell:min-w-0 shell:px-3"
                   aria-label="Previous question"
                 >
                   <ChevronLeft className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} />
-                  <span className="hidden sm:inline">Previous</span>
+                  <span className="hidden shell:inline">Previous</span>
                 </button>
 
                 <span aria-hidden="true" className="h-5 w-px shrink-0 bg-hairline" />
@@ -2565,7 +2565,7 @@ export function QuizArena({
                   setIsJumpPopoverOpen(false);
                   navigateToQuestion(index);
                 }}
-                className={`relative grid h-9 w-full place-items-center rounded-control border font-mono text-[12px] font-medium tabular-nums transition ${
+                className={`relative grid h-11 w-full place-items-center rounded-control border font-mono text-[12px] font-medium tabular-nums transition shell:h-9 ${
                   isCurrent
                     ? "border-accent bg-accent-btn text-accent-fg"
                     : checked === "incorrect"

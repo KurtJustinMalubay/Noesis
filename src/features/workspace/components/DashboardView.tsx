@@ -406,9 +406,9 @@ export function DashboardView({
       : `${xpToDailyGoal} XP to today's goal`;
 
   return (
-    <div className="dashboard-content view-crossfade h-full min-w-0 w-full overflow-x-hidden overflow-y-auto bg-canvas px-5 pb-16 pt-6 shell:px-8 shell:pb-24 shell:pt-8 select-text">
-      <div className="mx-auto flex w-full min-w-0 max-w-[740px] flex-col gap-7 shell:gap-8">
-        {/* Header: Date, mobile quiet summary, deadline line, underline workspace tabs */}
+    <div className="dashboard-content view-crossfade h-full min-w-0 w-full overflow-x-hidden overflow-y-auto bg-canvas px-4 pb-16 pt-6 shell:px-8 shell:pb-24 shell:pt-8 select-text">
+      <div className="mx-auto flex w-full min-w-0 max-w-[740px] flex-col gap-5 shell:gap-8">
+        {/* Header: Date, desktop quiet summary, deadline line, underline workspace tabs */}
         <header
           className="dashboard-settle flex flex-col gap-3"
           style={{ animationDelay: "0ms" }}
@@ -423,7 +423,7 @@ export function DashboardView({
                 onClick={() => setFolioOpen(true)}
                 aria-label={`Open Scholar's Folio. ${dailyXp} of ${dailyGoal} XP, ${streakCount} day streak, ${inkBalance} Ink`}
                 title={`${momentumCue} · ${inkBalance} Ink`}
-                className="inline-flex min-w-0 items-center gap-2.5 rounded-card px-2 py-1.5 text-left transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+                className="hidden min-w-0 items-center gap-2.5 rounded-card px-2 py-1.5 text-left transition-colors hover:bg-[var(--color-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:inline-flex"
               >
                 <ProgressRing
                   value={dailyXp}
@@ -478,9 +478,9 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={onOpenCalendar}
-                className={`inline-flex min-w-0 items-center gap-1.5 text-left text-ink-2 transition-colors hover:text-ink-1 ${FOCUS_INSET_CLASS}`}
+                className={`inline-flex min-h-11 min-w-0 items-center gap-1.5 text-left text-ink-2 transition-colors hover:text-ink-1 shell:min-h-0 ${FOCUS_INSET_CLASS}`}
               >
-                <span className="max-w-[240px] truncate font-medium text-ink-1">
+                <span className="max-w-[180px] truncate font-medium text-ink-1 shell:max-w-[240px]">
                   {nextDeadline.title}
                 </span>
                 <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3">
@@ -489,7 +489,7 @@ export function DashboardView({
               </button>
               {canStudyForDeadline && (
                 <>
-                  <span className="text-ink-4" aria-hidden="true">
+                  <span className="hidden text-ink-4 shell:inline" aria-hidden="true">
                     ·
                   </span>
                   <button
@@ -504,7 +504,7 @@ export function DashboardView({
                         onOpenWorkspaceView(deadlineWorkspaceId, "graph");
                       }
                     }}
-                    className={`inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-accent transition-opacity hover:opacity-80 ${FOCUS_INSET_CLASS}`}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1 text-[13px] font-medium text-accent transition-opacity hover:opacity-80 shell:min-h-0 ${FOCUS_INSET_CLASS}`}
                   >
                     Study
                     <ArrowRight
@@ -518,11 +518,11 @@ export function DashboardView({
             </div>
           )}
 
-          <div className="-mx-5 overflow-x-auto px-5 pb-px shell:mx-0 shell:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="-mx-4 overflow-x-auto px-4 pb-px shell:mx-0 shell:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div
               role="tablist"
               aria-label="Study spaces"
-              className="flex min-w-full w-max items-center gap-5 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] pr-5 shell:pr-0"
+              className="flex min-w-full w-max items-center gap-4 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] pr-6 shell:gap-5 shell:pr-0"
             >
               <button
                 type="button"
@@ -582,7 +582,7 @@ export function DashboardView({
         >
           {topConcept ? (
             <div className="flex flex-col">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="flex min-w-0 items-center gap-2 text-[12px] text-ink-3">
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
@@ -900,7 +900,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => setFolioOpen(true)}
-              className="text-ink-3 transition-colors hover:text-ink-1"
+              className="inline-flex min-h-11 items-center px-2 text-ink-3 transition-colors hover:text-ink-1 shell:min-h-0 shell:px-0"
             >
               Journal
             </button>
@@ -1191,7 +1191,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => setFolioOpen(true)}
-              className="mt-1 w-full rounded-control px-1 py-1 text-left transition-colors hover:bg-[var(--color-hover)]"
+              className="mt-1 min-h-11 w-full rounded-control px-1 py-1.5 text-left transition-colors hover:bg-[var(--color-hover)]"
               aria-label="Open 12-week study heatmap in Scholar's Folio"
             >
               <WeeklyConsistencyStrip
@@ -1488,7 +1488,7 @@ export function DashboardView({
                       <button
                         type="button"
                         onClick={onNewCurriculumMap}
-                        className={`text-[12px] font-medium text-accent transition-opacity hover:opacity-80 ${FOCUS_INSET_CLASS}`}
+                        className={`inline-flex min-h-11 items-center px-2 text-[12px] font-medium text-accent transition-opacity hover:opacity-80 shell:min-h-0 shell:px-0 ${FOCUS_INSET_CLASS}`}
                       >
                         + New
                       </button>
@@ -1583,7 +1583,7 @@ export function DashboardView({
                           return (
                             <div
                               key={quiz.node_id}
-                              className="group flex items-center justify-between gap-4 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-4 py-3 transition-colors hover:bg-raised"
+                              className="group flex flex-col gap-2 rounded-card bg-[color-mix(in_srgb,var(--surface-raised)_52%,transparent)] px-4 py-3 transition-colors hover:bg-raised shell:flex-row shell:items-center shell:justify-between shell:gap-4"
                             >
                               <button
                                 type="button"
@@ -1620,7 +1620,7 @@ export function DashboardView({
                                   </span>
                                 </p>
                               </button>
-                              <div className="flex shrink-0 items-center gap-4">
+                              <div className="flex shrink-0 items-center justify-between gap-4 border-t border-hairline pt-2 shell:justify-end shell:border-t-0 shell:pt-0">
                                 <span
                                   className={`font-mono text-[13px] font-medium tabular-nums ${
                                     isStrong ? "text-success" : "text-warning"
@@ -1725,7 +1725,7 @@ export function DashboardView({
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+                  <div className="mt-4 grid grid-cols-1 gap-2 shell:grid-cols-3 shell:gap-3">
                     {(
                       [
                         { key: "lessons", label: "Lessons" },
@@ -1802,7 +1802,7 @@ function WeeklyConsistencyStrip({
 }) {
   if (days.length === 0) return null;
   return (
-    <div className={`flex items-center justify-between gap-3 ${className}`}>
+    <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 ${className}`}>
       <div className="flex items-center gap-3" aria-label="Weekly consistency">
         {days.map((day) => {
           const isToday =

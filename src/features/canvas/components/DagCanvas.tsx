@@ -888,7 +888,7 @@ export function DagCanvas({
       graphWidth,
       graphHeight
     );
-    const topOffset = width < SHELL_BREAKPOINT ? 124 : 96;
+    const topOffset = width < SHELL_BREAKPOINT ? 28 : 96;
     const nextPan = {
       x:
         (width - graphWidth * boundedScale) / 2 -
@@ -2739,7 +2739,7 @@ export function DagCanvas({
                   e.stopPropagation();
                   openMenu(node.id);
                 }}
-                className={`touch-reveal pointer-events-auto absolute right-1 top-1 z-30 rounded-[4px] border border-hairline bg-raised p-1 text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus:opacity-100 group-hover:opacity-100 ${
+                className={`pointer-events-auto absolute right-1 top-1 z-30 rounded-[4px] border border-hairline bg-raised p-1 text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 focus:opacity-100 group-hover:opacity-100 ${
                   isSelected ? "opacity-100" : "opacity-0"
                 }`}
               >
@@ -2812,7 +2812,7 @@ export function DagCanvas({
               closeNodeMenu();
               openEditEditor(node);
             }}
-            className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
+            className="flex min-h-11 w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[13px] font-medium text-ink-1 hover:bg-[var(--color-hover)] shell:min-h-0 shell:text-[12px]"
           >
             <Pencil className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
             {editEntityLabel}
@@ -2842,7 +2842,7 @@ export function DagCanvas({
                         onDisconnectNodes(edge.source_id, edge.target_id)
                       );
                     }}
-                    className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[11px] text-ink-1 transition hover:bg-[var(--color-hover)]"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] text-ink-1 transition hover:bg-[var(--color-hover)] shell:min-h-0 shell:text-[11px]"
                   >
                     <X className="h-3 w-3 shrink-0 text-ink-3" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
@@ -2863,7 +2863,7 @@ export function DagCanvas({
               setOpenMenuNodeId(null);
               setConfirmDeleteNode(node);
             }}
-            className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
+            className="flex min-h-11 w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[13px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0 shell:text-[12px]"
           >
             <Archive className="h-3.5 w-3.5" />
             {nodeKind === "subject" ? "Remove subject" : "Archive concept"}
@@ -2874,6 +2874,22 @@ export function DagCanvas({
       {selectedPopupNode && renderSelectedNodeActions && (() => {
         const anchorRect = getNodeScreenRect(selectedPopupNode.id);
         if (!anchorRect) return null;
+        const isMobile = window.innerWidth < SHELL_BREAKPOINT;
+        if (isMobile) {
+          return createPortal(
+            <div
+              data-canvas-toolbar
+              aria-label={`${selectedPopupNode.title} actions`}
+              onPointerDown={(event) => event.stopPropagation()}
+              className="pointer-events-auto fixed inset-x-0 bottom-0 max-h-[65dvh] overflow-y-auto rounded-t-sheet border-t border-hairline bg-overlay p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-overlay"
+              style={{ zIndex: selectedNodeLayer.zIndex }}
+            >
+              <div className="mobile-sheet-handle -mt-2 mb-3" aria-hidden="true" />
+              {renderSelectedNodeActions(selectedPopupNode)}
+            </div>,
+            getPopupRoot()
+          );
+        }
         const popupWidth = 280;
         const viewportPadding = 8;
         const left = Math.min(
@@ -2913,11 +2929,12 @@ export function DagCanvas({
           data-canvas-popover
           onSubmit={(e) => void handleEditorSubmit(e)}
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute z-40 max-h-[calc(100%_-_5rem)] w-[320px] max-w-[calc(100%_-_2rem)] overflow-y-auto rounded-card border border-hairline bg-overlay p-4 text-ink-1 shadow-overlay"
-          style={{ left: editor.left, top: editor.top }}
+          className="fixed inset-x-0 bottom-0 z-[var(--z-modal)] max-h-[85dvh] overflow-y-auto rounded-t-sheet border-t border-hairline bg-overlay p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-ink-1 shadow-overlay shell:absolute shell:inset-auto shell:bottom-auto shell:z-40 shell:max-h-[calc(100%_-_5rem)] shell:w-[320px] shell:max-w-[calc(100%_-_2rem)] shell:rounded-card shell:border shell:pb-4"
+          style={window.innerWidth >= SHELL_BREAKPOINT ? { left: editor.left, top: editor.top } : undefined}
         >
+          <div className="mobile-sheet-handle -mt-2 mb-3 shell:hidden" aria-hidden="true" />
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[13px] font-semibold text-ink-1">
+            <h2 className="text-[15px] font-semibold text-ink-1 shell:text-[13px]">
               {editor.mode === "add"
                 ? `Add ${nodeKind} node`
                 : `Edit ${nodeKind}`}
@@ -2925,10 +2942,10 @@ export function DagCanvas({
             <button
               type="button"
               onClick={() => setEditor(null)}
-              className="rounded-[4px] p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[4px] text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-auto shell:w-auto shell:p-1"
               aria-label={`Close ${nodeKind} editor`}
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4 shell:h-3.5 shell:w-3.5" />
             </button>
           </div>
           {nodeKind === "subject" &&
@@ -2968,13 +2985,13 @@ export function DagCanvas({
             <label className="block text-[12px] font-medium text-ink-2">
               Study space not yet in this map
               <select
-                autoFocus
+                autoFocus={window.innerWidth >= SHELL_BREAKPOINT}
                 required
                 value={existingWorkspaceId}
                 onChange={(event) =>
                   setExistingWorkspaceId(event.target.value)
                 }
-                className="mt-1.5 w-full rounded-control border border-hairline bg-well px-2.5 py-2 text-xs text-ink-1 outline-none focus:border-accent"
+                className="mt-1.5 min-h-11 w-full rounded-control border border-hairline bg-well px-2.5 py-2 text-[16px] text-ink-1 outline-none focus:border-accent shell:min-h-0 shell:text-xs"
               >
                 <option value="" disabled>
                   Select study space
@@ -2991,12 +3008,12 @@ export function DagCanvas({
               <label className="block text-[12px] font-medium text-ink-2">
                 {nodeKind === "subject" ? "Subject title" : "Concept title"}
                 <input
-                  autoFocus
+                  autoFocus={window.innerWidth >= SHELL_BREAKPOINT}
                   value={editorTitle}
                   onChange={(e) => setEditorTitle(e.target.value)}
                   maxLength={120}
                   required
-                  className="mt-1.5 w-full rounded-control border border-hairline bg-well px-2.5 py-2 text-xs text-ink-1 outline-none focus:border-accent"
+                  className="mt-1.5 min-h-11 w-full rounded-control border border-hairline bg-well px-2.5 py-2 text-[16px] text-ink-1 outline-none focus:border-accent shell:min-h-0 shell:text-xs"
                   placeholder={
                     nodeKind === "subject"
                       ? "e.g. Data structures"
@@ -3011,24 +3028,24 @@ export function DagCanvas({
                   onChange={(e) => setEditorSummary(e.target.value)}
                   maxLength={240}
                   rows={3}
-                  className="mt-1.5 w-full resize-none rounded-control border border-hairline bg-well px-2.5 py-2 text-xs text-ink-1 outline-none focus:border-accent"
+                  className="mt-1.5 w-full resize-none rounded-control border border-hairline bg-well px-2.5 py-2 text-[16px] text-ink-1 outline-none focus:border-accent shell:text-xs"
                   placeholder="What will you learn?"
                 />
               </label>
             </>
           )}
-          <div className="mt-3 flex justify-end gap-2">
+          <div className="mt-4 flex justify-end gap-2 shell:mt-3">
             <button
               type="button"
               onClick={() => setEditor(null)}
-              className="rounded-control px-3 py-1.5 text-[12px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1"
+              className="min-h-11 rounded-control px-4 py-1.5 text-[13px] font-medium text-ink-2 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0 shell:px-3 shell:text-[12px]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSavingEditor}
-              className="rounded-control bg-accent-btn px-3 py-1.5 text-[12px] font-medium text-accent-fg hover:brightness-105 disabled:opacity-60"
+              className="min-h-11 rounded-control bg-accent-btn px-4 py-1.5 text-[13px] font-medium text-accent-fg hover:brightness-105 disabled:opacity-60 shell:min-h-0 shell:px-3 shell:text-[12px]"
             >
               {isSavingEditor
                 ? "Saving…"
@@ -3109,12 +3126,13 @@ export function DagCanvas({
                   (rect?.height ?? 650) / 2 - 100
                 );
               }}
-              className="mt-4 rounded-control bg-accent-btn px-4 py-2 text-[13px] font-medium text-accent-fg transition hover:brightness-105"
+              className="mt-4 min-h-11 rounded-control bg-accent-btn px-4 py-2 text-[13px] font-medium text-accent-fg transition hover:brightness-105 shell:min-h-0"
             >
               {nodeKind === "subject" ? "Add first subject" : "Add first concept"}
             </button>
             <p className="mt-2.5 text-[12px] text-ink-3">
-              You can also use {addEntityLabel} in the canvas toolbar.
+              <span className="shell:hidden">You can also use More in the canvas toolbar.</span>
+              <span className="hidden shell:inline">You can also use {addEntityLabel} in the canvas toolbar.</span>
             </p>
           </div>
         </div>
@@ -3490,7 +3508,7 @@ export function DagCanvas({
       {minimap && !minimap.hasVisibleNodes && (
         <div
           data-canvas-toolbar
-          className="absolute right-4 top-[calc(5.5rem+env(safe-area-inset-top)+0.75rem)] z-30 w-[172px] rounded-card border border-hairline bg-overlay p-2 shadow-overlay backdrop-blur-sm shell:top-14"
+          className="absolute right-3 top-3 z-30 w-[172px] rounded-card border border-hairline bg-overlay p-2 shadow-overlay backdrop-blur-sm shell:right-4 shell:top-14"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="truncate text-[11px] font-medium text-ink-1">
@@ -3498,10 +3516,11 @@ export function DagCanvas({
             </span>
             <button
               type="button"
+              data-compact-control="true"
               onClick={fitGraph}
               title="Fit to screen"
               aria-label="Fit to screen"
-              className="flex shrink-0 items-center gap-1 rounded-[4px] border border-hairline bg-well px-2 py-0.5 text-[10px] font-medium text-ink-1 hover:bg-[var(--color-hover)]"
+              className="flex shrink-0 items-center gap-1 rounded-[4px] border border-hairline bg-well px-2 py-1 text-[11px] font-medium text-ink-1 hover:bg-[var(--color-hover)] shell:py-0.5 shell:text-[10px]"
             >
               <Compass
                 className="h-3 w-3 text-accent"

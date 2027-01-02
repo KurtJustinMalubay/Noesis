@@ -5,6 +5,18 @@ All notable changes to Noesis are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2027-01-02
+
+A polish and maintenance patch refining mobile shell responsiveness, layout
+spacing, sidebar/modal interactions, and repository documentation.
+
+### Changed
+
+- Mobile shell detection (`src/hooks/useIsMobileShell.ts`) and responsive layout
+  refinements across workspace sidebar, study path, quiz arena, lesson reader,
+  modals, and shared UI primitives.
+- Removed internal/store-listing Markdown files from version control.
+
 ## [2.2.0] - 2027-01-02
 
 A major feature and optimization release adding Scholar's Folio, Atelier
@@ -171,5 +183,6 @@ hearts, lockouts, or guilt-driven copy.
 - The browser preview dataset is for UI exploration only and never ships
   in production builds.
 
+[2.2.1]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.0.2...v2.1.0

@@ -906,20 +906,21 @@ export function CurriculumTreeDagView({
 
   return (
     <section className="curriculum-tree-view flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-canvas)]">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto shell:overflow-hidden">
           {error && (
             <p
               role="alert"
-              className="mx-5 mt-4 rounded-control border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger)]"
+              className="mx-4 mt-[calc(48px+env(safe-area-inset-top)+0.75rem)] rounded-control border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger)] shell:mx-5 shell:mt-4"
             >
               {error}
             </p>
           )}
 
           {isCreatingTree ? (
+            <div className="flex min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(48px+env(safe-area-inset-top)+1rem)] shell:items-center shell:justify-center shell:p-6">
             <form
               onSubmit={(event) => void createTree(event)}
-              className="m-auto w-full max-w-xl rounded-card border border-hairline bg-raised p-6 shadow-card"
+              className="my-auto w-full max-w-xl rounded-card border border-hairline bg-raised p-5 shadow-card shell:p-6"
             >
               <div className="flex items-start gap-3">
                 <span className="rounded-control border border-hairline bg-well p-2 text-ink-2">
@@ -1016,8 +1017,9 @@ export function CurriculumTreeDagView({
                 </button>
               </div>
             </form>
+            </div>
           ) : !selectedTree ? (
-            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(48px+env(safe-area-inset-top)+1.5rem)] text-center shell:p-8">
               <GitBranch
                 className="h-8 w-8 text-ink-4"
                 strokeWidth={ICON_STROKE_WIDTH}
@@ -1044,7 +1046,7 @@ export function CurriculumTreeDagView({
             </div>
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col overflow-clip">
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3rem+0.5rem)] shell:hidden">
                 <div className="flex min-w-0 items-baseline gap-2">
                   <span className="truncate font-serif text-[16px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
                     {selectedTree.title}
@@ -1083,7 +1085,7 @@ export function CurriculumTreeDagView({
               {learnViewMode === "path" ? (
                 <div
                   onScroll={handleLearnPathScroll}
-                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-10 pt-4 sm:px-4 shell:px-6 shell:pb-10 shell:pt-5 lg:pb-8"
+                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-4 shell:px-6 shell:pb-10 shell:pt-5 lg:pb-8"
                   style={
                     isLearnPathScrolled
                       ? {

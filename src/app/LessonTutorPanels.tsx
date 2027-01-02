@@ -6,6 +6,7 @@ import {
 } from "./lazyViews";
 import { AppErrorBoundary } from "../shared/layout/AppErrorBoundary";
 import { ICON_STROKE_WIDTH } from "../shared/ui/Icon";
+import { useIsMobileShell } from "../hooks/useIsMobileShell";
 import { parseLessonOutline } from "../utils/lessonPages";
 import type { GraphNode, LessonPage } from "../types/domain";
 import type { LessonGenerationStageState } from "../ai/curriculumService";
@@ -140,16 +141,23 @@ export function LessonTutorPanels({
   onOpenVault,
 }: LessonTutorPanelsProps) {
   const tutorShortcut = useMemo(() => getTutorShortcutLabel(), []);
+  const isMobileShell = useIsMobileShell();
+  const isLessonCoveredByTutor = isMobileShell && isTutorOpen;
 
   return (
     <>
       <div
-        className="right-drawer-track pointer-events-none absolute inset-0 z-20 overflow-hidden"
+        className="right-drawer-track pointer-events-none absolute inset-0 z-[var(--z-drawer)] overflow-hidden shell:z-20"
         aria-label="Lesson and tutor panels"
       >
         {lessonNode && (
-          <Suspense fallback={null}>
-            <LessonReader
+          <div
+            inert={isLessonCoveredByTutor}
+            aria-hidden={isLessonCoveredByTutor}
+            className="contents"
+          >
+            <Suspense fallback={null}>
+              <LessonReader
               node={lessonNode}
               theme={theme}
               isOpen={
@@ -193,7 +201,8 @@ export function LessonTutorPanels({
               onOpenTutor={onOpenTutor}
               onToast={(message) => onToast(message)}
             />
-          </Suspense>
+            </Suspense>
+          </div>
         )}
 
         {hasOpenedTutor && (

@@ -392,7 +392,7 @@ export function StudyPathView({
 
   return (
     <div
-      className="study-path-view mx-auto w-full max-w-5xl px-2 pb-4 pt-1 shell:px-4 shell:pb-10 lg:pb-16"
+      className="study-path-view mx-auto w-full max-w-5xl px-0 pb-4 pt-1 shell:px-4 shell:pb-10 lg:pb-16"
       aria-label="Course syllabus"
       role="region"
       onKeyDown={(event) => {
@@ -430,9 +430,9 @@ export function StudyPathView({
       }}
     >
       {/* Inline Syllabus Filter & Progress Bar */}
-      <div className="flex flex-col gap-3 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 border-b border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)] shell:flex-row shell:items-end shell:justify-between shell:gap-3">
         <div
-          className="flex flex-wrap items-center gap-x-5 gap-y-0"
+          className="-mx-2 flex flex-nowrap items-center gap-x-4 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shell:mx-0 shell:flex-wrap shell:gap-x-5 shell:px-0"
           role="group"
           aria-label="Filter syllabus"
         >
@@ -444,7 +444,7 @@ export function StudyPathView({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => setTrailFilter(option.id)}
-                className={`-mb-px inline-flex min-h-11 cursor-pointer items-baseline gap-1.5 border-b-2 px-0.5 py-2 text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-9 ${
+                className={`-mb-px inline-flex min-h-11 shrink-0 cursor-pointer items-baseline gap-1.5 whitespace-nowrap border-b-2 px-0.5 py-2 text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-9 ${
                   isSelected
                     ? "border-accent font-medium text-ink-1"
                     : "border-transparent font-normal text-ink-3 hover:text-ink-1"
@@ -459,21 +459,21 @@ export function StudyPathView({
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-4 pb-2.5 sm:justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-2 shell:flex-nowrap shell:justify-end shell:gap-4 shell:pb-2.5">
           {activeNodeId && (
             <button
               type="button"
               onClick={scrollToNextStep}
-              className="inline-flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-accent transition-opacity hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-0"
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center text-[12px] font-medium text-accent transition-opacity hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-0"
             >
               Jump to next
             </button>
           )}
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2.5">
             <span className="font-mono text-[12px] tabular-nums text-ink-3">
               {stats.mastered}/{stats.total} mastered
             </span>
-            <div className="w-24 shrink-0">
+            <div className="w-20 shrink-0 shell:w-24">
               <ProgressBar
                 value={stats.mastered}
                 max={Math.max(1, stats.total)}
@@ -514,12 +514,12 @@ export function StudyPathView({
                 aria-label={`Section ${section.index + 1}: ${section.label}`}
               >
                 {/* Editorial Numbered Section Header */}
-                <div className="mb-1.5 flex items-baseline justify-between gap-4 pb-1">
+                <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5 pb-1 shell:flex-nowrap">
                   <div className="flex min-w-0 items-baseline gap-2.5">
                     <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3">
                       {sectionNumber}
                     </span>
-                    <h3 className="truncate font-serif text-[19px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
+                    <h3 className="min-w-0 break-words font-serif text-[19px] font-medium leading-tight tracking-[-0.015em] text-ink-1 shell:truncate">
                       {section.label}
                     </h3>
                   </div>
@@ -587,6 +587,7 @@ export function StudyPathView({
                           showTime={showTime}
                           showXp={showXp}
                           showInlinePrereqs={!showDetailPanel}
+                          showDetailButton={showDetailPanel}
                           rowRef={recommended ? activeRef : undefined}
                           animationDelayMs={Math.min(idx * 35, 210)}
                           onSelect={() => onSelectNode(node.id)}
@@ -682,6 +683,7 @@ interface SyllabusRowProps {
   showTime: boolean;
   showXp: boolean;
   showInlinePrereqs: boolean;
+  showDetailButton?: boolean;
   rowRef?: Ref<HTMLDivElement>;
   animationDelayMs: number;
   onSelect: () => void;
@@ -699,6 +701,7 @@ function SyllabusRow({
   showTime,
   showXp,
   showInlinePrereqs,
+  showDetailButton = true,
   rowRef,
   animationDelayMs,
   onSelect,
@@ -770,10 +773,10 @@ function SyllabusRow({
       data-node-state={node.state}
       aria-current={recommended ? "step" : undefined}
       style={{ animationDelay: `${animationDelayMs}ms` }}
-      className={`trail-card-settle syllabus-row-interactive group relative flex items-start gap-3 ${
+      className={`trail-card-settle syllabus-row-interactive group relative flex items-start gap-2.5 shell:gap-3 ${
         recommended
-          ? "mx-1 my-2 rounded-card border border-[color-mix(in_srgb,var(--color-accent)_26%,var(--border-hairline))] bg-raised px-3.5 py-4 shadow-card hover:border-[color-mix(in_srgb,var(--color-accent)_44%,var(--border-hairline))] hover:shadow-card-hover"
-          : `rounded-card px-2.5 py-3 ${
+          ? "my-2 rounded-card border border-[color-mix(in_srgb,var(--color-accent)_26%,var(--border-hairline))] bg-raised px-2.5 py-3.5 shadow-card hover:border-[color-mix(in_srgb,var(--color-accent)_44%,var(--border-hairline))] hover:shadow-card-hover shell:mx-1 shell:px-3.5 shell:py-4"
+          : `rounded-card px-2.5 py-2.5 shell:py-3 ${
               selected
                 ? "bg-[var(--color-selected)]"
                 : isLocked
@@ -793,7 +796,7 @@ function SyllabusRow({
       </span>
 
       {/* Middle Row Trigger + Right-Side Meta */}
-      <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 shell:flex-row shell:items-center shell:justify-between shell:gap-4">
         <button
           type="button"
           onClick={() => {
@@ -880,30 +883,32 @@ function SyllabusRow({
         </button>
 
         {/* Right Column: Quiet Duration + Details + Contextual Action */}
-        <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+        <div className="flex shrink-0 items-center justify-end gap-1.5 shell:gap-2 shell:self-center">
           {!isLocked && showTime && (
             <span className="font-mono text-[12px] tabular-nums text-ink-3">
               {estimatedMinutes(node)}
             </span>
           )}
 
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Details for ${node.title}`}
-            title="View details"
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelect();
-              onOpenDetail();
-            }}
-          >
-            <Info
-              className="h-4 w-4"
-              strokeWidth={ICON_STROKE_WIDTH}
-              aria-hidden="true"
-            />
-          </Button>
+            {showDetailButton && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Details for ${node.title}`}
+                title="View details"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelect();
+                  onOpenDetail();
+                }}
+              >
+                <Info
+                  className="h-4 w-4"
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  aria-hidden="true"
+                />
+              </Button>
+            )}
 
           {hasPrimaryAction ? (
             <Button
@@ -953,7 +958,7 @@ function SyllabusRow({
                 onSelect();
                 onStart();
               }}
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[4px] text-ink-3 transition-all hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
+              className="hidden h-8 w-8 cursor-pointer items-center justify-center rounded-[4px] text-ink-3 transition-all hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] shell:inline-flex lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
             >
               <ArrowRight
                 className="h-3.5 w-3.5"
@@ -1165,7 +1170,7 @@ function DetailPanel({
                     />
                   )}
                   <span
-                    className={`truncate ${
+                    className={`break-words ${
                       missing ? "text-ink-3" : "text-ink-1"
                     }`}
                   >

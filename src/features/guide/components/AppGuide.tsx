@@ -508,9 +508,13 @@ export function AppGuide({
     ? "bottom-[calc(env(safe-area-inset-bottom)+1rem)]"
     : "top-[calc(env(safe-area-inset-top)+1rem)]";
   const cardPositionClass = modalOwnedStepActive
-    ? "left-3 right-3 top-[calc(env(safe-area-inset-top)+0.75rem)] max-h-[min(28dvh,12rem)] sm:left-auto sm:right-4 sm:w-[min(420px,calc(100vw-2rem))]"
+    ? "left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[calc(env(safe-area-inset-top)+0.5rem)] max-h-[min(42dvh,16rem)] shell:left-auto shell:right-4 shell:top-[calc(env(safe-area-inset-top)+0.75rem)] shell:w-[min(420px,calc(100vw-2rem))] shell:max-h-[min(44vh,24rem)]"
     : isMobile
-      ? "left-3 right-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] max-h-[min(52dvh,24rem)]"
+      ? `left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] ${
+          targetRect !== null && targetRect.top + targetRect.height / 2 > window.innerHeight / 2
+            ? "top-[calc(env(safe-area-inset-top)+0.75rem)]"
+            : "bottom-[calc(env(safe-area-inset-bottom)+0.75rem)]"
+        } max-h-[min(52dvh,22rem)]`
       : `left-auto right-4 ${desktopPlacement} w-[min(420px,calc(100vw-2rem))] max-h-[min(44vh,24rem)]`;
   const taskText = isMobile && step.mobileTask ? step.mobileTask : step.task;
 
@@ -525,7 +529,7 @@ export function AppGuide({
 
   return (
     <div
-      className="motion-presence fixed inset-0 z-[70] pointer-events-none"
+      className="motion-presence fixed inset-0 z-[var(--z-guide)] pointer-events-none"
       data-motion="coachmark"
       data-presence={visible ? "visible" : "hidden"}
       aria-hidden={!isOpen}
@@ -535,10 +539,10 @@ export function AppGuide({
         <div
           className="app-guide-spotlight motion-spotlight fixed rounded-card border-2 border-[var(--color-accent)]"
           style={{
-            left: targetRect.left - 6,
-            top: targetRect.top - 6,
-            width: targetRect.width + 12,
-            height: targetRect.height + 12,
+            left: Math.max(2, targetRect.left - 6),
+            top: Math.max(2, targetRect.top - 6),
+            width: Math.min(window.innerWidth - Math.max(2, targetRect.left - 6) - 2, targetRect.width + 12),
+            height: Math.min(window.innerHeight - Math.max(2, targetRect.top - 6) - 2, targetRect.height + 12),
           }}
           aria-hidden="true"
         />
@@ -552,7 +556,7 @@ export function AppGuide({
         aria-describedby="app-guide-task"
         data-motion="popover"
         tabIndex={-1}
-        className={`motion-popover pointer-events-auto fixed ${cardPositionClass} overflow-y-auto rounded-modal border border-hairline bg-overlay p-4 font-sans text-ink-1 shadow-overlay sm:p-5`}
+        className={`motion-popover pointer-events-auto fixed ${cardPositionClass} overflow-y-auto rounded-modal border border-hairline bg-overlay p-3.5 font-sans text-ink-1 shadow-overlay shell:p-5`}
       >
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -574,7 +578,7 @@ export function AppGuide({
           </Button>
         </header>
 
-        <div className="mt-2 flex gap-1" aria-label="Guide progress">
+        <div className="mt-2 hidden gap-1 shell:flex" aria-label="Guide progress">
           {steps.map((item, index) => (
             <button
               key={item.id}
@@ -582,7 +586,7 @@ export function AppGuide({
               onClick={() => navigateToStep(index)}
               aria-label={`Go to step ${index + 1}: ${item.title}`}
               aria-current={index === safeIndex ? "step" : undefined}
-              className="group flex min-h-11 min-w-0 flex-1 items-center shell:min-h-6"
+              className="group flex min-h-6 min-w-0 flex-1 items-center"
             >
               <span
                 className={`h-[2px] w-full rounded-xs transition-colors ${
@@ -595,6 +599,12 @@ export function AppGuide({
               />
             </button>
           ))}
+        </div>
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-hairline shell:hidden" aria-hidden="true">
+          <div
+            className="h-full rounded-full bg-accent transition-[width] duration-200"
+            style={{ width: `${Math.round(((safeIndex + 1) / Math.max(1, steps.length)) * 100)}%` }}
+          />
         </div>
 
         <h2

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   getMotionDuration,
   shouldReduceMotion,
@@ -54,6 +54,7 @@ interface AnimatedPresenceProps {
   present: boolean;
   motion: "modal" | "side-panel" | "toast" | "popover";
   className?: string;
+  style?: CSSProperties;
   exitDuration?: number;
   onBackdropClick?: () => void;
   children: ReactNode;
@@ -63,6 +64,7 @@ export function AnimatedPresence({
   present,
   motion,
   className,
+  style,
   exitDuration,
   onBackdropClick,
   children,
@@ -84,6 +86,7 @@ export function AnimatedPresence({
   return (
     <div
       className={`motion-presence ${className ?? ""}`}
+      style={style}
       data-motion={motion}
       data-presence={visible ? "visible" : "hidden"}
       aria-hidden={!present}

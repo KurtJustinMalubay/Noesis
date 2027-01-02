@@ -111,13 +111,13 @@ const INLINE_INPUT_CLASS =
   "min-h-11 w-full min-w-0 rounded-control border border-hairline bg-well px-2.5 text-[13px] text-ink-1 outline-none transition-colors focus:border-[var(--color-accent)] shell:min-h-8 shell:text-[12px]";
 
 const INLINE_SELECT_CLASS =
-  "min-h-11 w-full min-w-0 appearance-none rounded-control border border-hairline bg-well pl-2.5 pr-8 text-[13px] text-ink-1 outline-none transition-colors focus:border-[var(--color-accent)] shell:min-h-8 shell:text-[12px]";
+  "settings-dropdown min-h-11 w-full min-w-0 rounded-control border border-hairline bg-well pl-2.5 pr-8 text-[16px] text-ink-1 outline-none transition-colors focus:border-[var(--color-accent)] shell:min-h-8 shell:text-[12px]";
 
 const DIALOG_INPUT_CLASS =
-  "min-h-11 w-full rounded-control border border-hairline bg-well px-3 text-[14px] text-ink-1 outline-none transition-colors placeholder:text-ink-3 focus:border-[var(--color-accent)] shell:h-10 shell:min-h-0";
+  "min-h-11 w-full rounded-control border border-hairline bg-well px-3 text-[16px] text-ink-1 outline-none transition-colors placeholder:text-ink-3 focus:border-[var(--color-accent)] shell:h-10 shell:min-h-0 shell:text-[14px]";
 
 const DIALOG_SELECT_CLASS =
-  "min-h-11 w-full appearance-none rounded-control border border-hairline bg-well pl-3 pr-8 text-[14px] text-ink-1 outline-none focus:border-[var(--color-accent)] shell:h-10 shell:min-h-0";
+  "settings-dropdown min-h-11 w-full rounded-control border border-hairline bg-well pl-3 pr-8 text-[16px] text-ink-1 outline-none focus:border-[var(--color-accent)] shell:h-10 shell:min-h-0 shell:text-[14px]";
 
 export default function StudyCalendarView({
   activeWorkspaces,
@@ -627,10 +627,10 @@ export default function StudyCalendarView({
         <header className="flex flex-col gap-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="font-serif text-[26px] font-medium leading-tight tracking-[-0.025em] text-ink-1">
+              <h1 className="hidden font-serif text-[26px] font-medium leading-tight tracking-[-0.025em] text-ink-1 shell:block">
                 Study calendar
               </h1>
-              <p className="mt-1 text-[13px] text-ink-3">
+              <p className="text-[13px] text-ink-3 shell:mt-1">
                 {formatShortToday()} ·{" "}
                 <span className="font-mono tabular-nums text-ink-2">
                   {todayScheduledCount}
@@ -640,18 +640,21 @@ export default function StudyCalendarView({
             </div>
             <div className="flex items-center gap-2">
               {!isAndroidApp() && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void pinMiniAgenda()}
-                  title={isMiniAgendaOpen ? "Close mini agenda" : "Pin mini agenda"}
-                  aria-pressed={isMiniAgendaOpen}
-                >
-                  <Pin className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-                  <span className="hidden sm:inline">
-                    {isMiniAgendaOpen ? "Unpin mini agenda" : "Pin mini agenda"}
-                  </span>
-                </Button>
+                <div className="hidden shell:block">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void pinMiniAgenda()}
+                    title={isMiniAgendaOpen ? "Close mini agenda" : "Pin mini agenda"}
+                    aria-label={isMiniAgendaOpen ? "Unpin mini agenda" : "Pin mini agenda"}
+                    aria-pressed={isMiniAgendaOpen}
+                  >
+                    <Pin className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                    <span>
+                      {isMiniAgendaOpen ? "Unpin mini agenda" : "Pin mini agenda"}
+                    </span>
+                  </Button>
+                </div>
               )}
               <Button
                 variant="primary"
@@ -994,7 +997,7 @@ export default function StudyCalendarView({
                               aria-label="Event title"
                               className="min-h-11 w-full rounded-control border border-strong-line bg-well px-2.5 text-[14px] text-ink-1 outline-none focus:border-[var(--color-accent)] shell:min-h-9"
                             />
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 gap-2 shell:grid-cols-2">
                               <input
                                 type="date"
                                 value={dateInputValue(draftDate)}
@@ -1010,7 +1013,7 @@ export default function StudyCalendarView({
                                 className={`${INLINE_INPUT_CLASS} font-mono`}
                               />
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 gap-2 shell:grid-cols-2">
                               <span className="relative block">
                                 <select
                                   value={draftType}
@@ -1026,11 +1029,6 @@ export default function StudyCalendarView({
                                     </option>
                                   ))}
                                 </select>
-                                <ChevronDown
-                                  className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-                                  strokeWidth={ICON_STROKE_WIDTH}
-                                  aria-hidden="true"
-                                />
                               </span>
                               <span className="relative block">
                                 <select
@@ -1053,11 +1051,6 @@ export default function StudyCalendarView({
                                     </option>
                                   ))}
                                 </select>
-                                <ChevronDown
-                                  className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-                                  strokeWidth={ICON_STROKE_WIDTH}
-                                  aria-hidden="true"
-                                />
                               </span>
                             </div>
                             <span className="relative block">
@@ -1085,11 +1078,6 @@ export default function StudyCalendarView({
                                     </option>
                                   ))}
                               </select>
-                              <ChevronDown
-                                className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-                                strokeWidth={ICON_STROKE_WIDTH}
-                                aria-hidden="true"
-                              />
                             </span>
                             <textarea
                               value={draftNotes}
@@ -1238,7 +1226,7 @@ export default function StudyCalendarView({
                                 type="button"
                                 onClick={() => beginEdit(event)}
                                 aria-label="Edit event"
-                                className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 opacity-100 transition-opacity duration-[120ms] hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0 shell:w-7 shell:min-w-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                                className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 opacity-100 transition-opacity duration-[120ms] hover:bg-[var(--color-hover)] hover:text-ink-1 shell:h-7 shell:min-h-0 shell:w-7 shell:min-w-0 shell:opacity-0 shell:group-hover:opacity-100 shell:group-focus-within:opacity-100"
                               >
                                 <Pencil
                                   className="h-3.5 w-3.5"
@@ -1250,7 +1238,7 @@ export default function StudyCalendarView({
                                 type="button"
                                 onClick={() => setPendingDeleteEvent(event)}
                                 aria-label="Delete event"
-                                className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 opacity-100 transition-opacity duration-[120ms] hover:bg-[var(--color-danger-soft)] hover:text-danger shell:h-7 shell:min-h-0 shell:w-7 shell:min-w-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                                className="grid min-h-11 min-w-11 place-items-center rounded-control text-ink-3 opacity-100 transition-opacity duration-[120ms] hover:bg-[var(--color-danger-soft)] hover:text-danger shell:h-7 shell:min-h-0 shell:w-7 shell:min-w-0 shell:opacity-0 shell:group-hover:opacity-100 shell:group-focus-within:opacity-100"
                               >
                                 <Trash2
                                   className="h-3.5 w-3.5"
@@ -1290,16 +1278,16 @@ export default function StudyCalendarView({
                     value={formTitle}
                     onChange={(event) => setFormTitle(event.target.value)}
                     maxLength={160}
-                    placeholder="Add a task, study block, or deadline…"
+                    placeholder="Add task or study block…"
                     aria-label="Quick-add event title"
-                    className="h-10 min-w-0 flex-1 bg-transparent px-2 text-[13px] text-ink-1 outline-none placeholder:text-ink-3 shell:h-7"
+                    className="h-11 min-w-0 flex-1 bg-transparent px-2 text-[16px] text-ink-1 outline-none placeholder:text-ink-3 shell:h-7 shell:text-[13px]"
                   />
                   <button
                     type="submit"
                     disabled={isSaving || !formTitle.trim()}
                     aria-label="Add calendar event"
                     title="Add event (Enter)"
-                    className="btn-tactile btn-tactile-primary grid h-10 w-10 shrink-0 place-items-center rounded-control disabled:opacity-40 shell:h-7 shell:w-7"
+                    className="btn-tactile btn-tactile-primary grid h-11 w-11 shrink-0 place-items-center rounded-control disabled:opacity-40 shell:h-7 shell:w-7"
                   >
                     {isSaving ? (
                       <LoaderCircle
@@ -1716,8 +1704,9 @@ export default function StudyCalendarView({
         }}
         titleId="new-event-title"
         preventClose={isSaving}
+        mobilePresentation="sheet"
         backdropClassName="bg-[var(--color-scrim)] backdrop-blur-[2px]"
-        panelClassName="max-h-[90dvh] w-full max-w-[460px] overflow-y-auto rounded-t-sheet border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay shell:rounded-modal"
+        panelClassName="max-h-[92dvh] w-full max-w-[460px] overflow-y-auto rounded-t-sheet border border-b-0 border-hairline bg-overlay p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink-1 shadow-overlay shell:rounded-modal shell:border-b shell:pb-5"
       >
         <form onSubmit={(event) => void saveNewEvent(event)}>
           <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3">
@@ -1772,7 +1761,7 @@ export default function StudyCalendarView({
             />
           </label>
 
-          <div className="mb-3 grid grid-cols-2 gap-3">
+          <div className="mb-3 grid grid-cols-1 gap-3 shell:grid-cols-2">
             <label>
               <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
                 Type
@@ -1791,11 +1780,6 @@ export default function StudyCalendarView({
                     </option>
                   ))}
                 </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-                  strokeWidth={ICON_STROKE_WIDTH}
-                  aria-hidden="true"
-                />
               </span>
             </label>
             <label>
@@ -1806,12 +1790,12 @@ export default function StudyCalendarView({
                 type="date"
                 value={dateInputValue(formDate)}
                 onChange={(event) => setFormDate(event.target.value)}
-                className={`${DIALOG_INPUT_CLASS} font-mono text-[13px]`}
+                className={`${DIALOG_INPUT_CLASS} font-mono text-[16px] shell:text-[13px]`}
               />
             </label>
           </div>
 
-          <div className="mb-3 grid grid-cols-2 gap-3">
+          <div className="mb-3 grid grid-cols-1 gap-3 shell:grid-cols-2">
             <label>
               <span className="mb-1.5 block text-[13px] font-medium text-ink-1">
                 Time <span className="font-normal text-ink-3">(optional)</span>
@@ -1820,7 +1804,7 @@ export default function StudyCalendarView({
                 type="time"
                 value={formTime}
                 onChange={(event) => setFormTime(event.target.value)}
-                className={`${DIALOG_INPUT_CLASS} font-mono text-[13px]`}
+                className={`${DIALOG_INPUT_CLASS} font-mono text-[16px] shell:text-[13px]`}
               />
             </label>
             <label>
@@ -1840,11 +1824,6 @@ export default function StudyCalendarView({
                     </option>
                   ))}
                 </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-                  strokeWidth={ICON_STROKE_WIDTH}
-                  aria-hidden="true"
-                />
               </span>
             </label>
           </div>
@@ -1876,11 +1855,6 @@ export default function StudyCalendarView({
                     </option>
                   ))}
               </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-                strokeWidth={ICON_STROKE_WIDTH}
-                aria-hidden="true"
-              />
             </span>
           </label>
 

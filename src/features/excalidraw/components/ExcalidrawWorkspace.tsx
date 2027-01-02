@@ -694,7 +694,7 @@ export function ExcalidrawWorkspace({
         )}
 
       <div
-        className="excalidraw-workspace flex h-full min-h-0 min-w-0 flex-1 flex-col bg-raised"
+        className="excalidraw-workspace flex h-full min-h-0 min-w-0 flex-1 flex-col bg-raised pt-[calc(48px+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] shell:pt-0 shell:pb-0"
       >
         {(activeBoard || workspaceBoards.length > 0) && (
           <div
@@ -910,8 +910,9 @@ export function ExcalidrawWorkspace({
         }}
         titleId="new-excalidraw-board-title"
         preventClose={isCreatingBoard}
+        mobilePresentation="sheet"
         backdropClassName="bg-[var(--color-scrim)] backdrop-blur-[2px]"
-        panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-t-sheet border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay shell:rounded-modal"
+        panelClassName="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-t-sheet border border-b-0 border-hairline bg-overlay p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink-1 shadow-overlay shell:rounded-modal shell:border-b shell:pb-5"
       >
         <div className="flex items-center justify-between">
           <h2
@@ -1037,8 +1038,9 @@ export function ExcalidrawWorkspace({
         }}
         titleId="rename-excalidraw-board-title"
         preventClose={isRenamingBoard}
+        mobilePresentation="sheet"
         backdropClassName="bg-[var(--color-scrim)] backdrop-blur-[2px]"
-        panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-t-sheet border border-hairline bg-overlay p-5 text-ink-1 shadow-overlay shell:rounded-modal"
+        panelClassName="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-t-sheet border border-b-0 border-hairline bg-overlay p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink-1 shadow-overlay shell:rounded-modal shell:border-b shell:pb-5"
       >
         <form onSubmit={(event) => void handleConfirmRenameBoard(event)}>
           <div className="flex items-center justify-between">
@@ -1064,7 +1066,6 @@ export function ExcalidrawWorkspace({
           <label className="mt-4 block text-[13px] font-medium text-ink-1">
             Board name
             <input
-              autoFocus
               type="text"
               maxLength={100}
               value={renameTitle}
@@ -1072,7 +1073,7 @@ export function ExcalidrawWorkspace({
                 setRenameTitle(event.target.value);
                 if (renameError) setRenameError("");
               }}
-              className="mt-1.5 w-full select-text rounded-control border border-hairline bg-well px-3 py-2 text-[14px] font-normal text-ink-1 outline-none placeholder:text-ink-3 focus:border-[var(--color-accent)]"
+              className="mt-1.5 min-h-11 w-full select-text rounded-control border border-hairline bg-well px-3 py-2 text-[16px] font-normal text-ink-1 outline-none placeholder:text-ink-3 focus:border-[var(--color-accent)] shell:min-h-0 shell:text-[14px]"
             />
           </label>
           {renameError && (

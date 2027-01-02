@@ -192,16 +192,16 @@ export function ScholarsFolioModal({
             aria-label="Share study card"
           >
             <Share2 className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-            <span className="hidden sm:inline">Share</span>
+            <span className="hidden shell:inline">Share</span>
           </Button>
         }
         maxWidthClassName="max-w-2xl"
         presentation="sheet"
       >
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-4 shell:gap-5">
           {/* Header stats strip + tab switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-control bg-well p-1">
+          <div className="flex flex-col gap-2.5 shell:flex-row shell:flex-wrap shell:items-center shell:justify-between shell:gap-3">
+            <div className="flex w-full rounded-control bg-well p-1 shell:inline-flex shell:w-auto">
               {(
                 calmMode
                   ? ([{ id: "journal", label: "Journal" }] as const)
@@ -215,7 +215,7 @@ export function ScholarsFolioModal({
                   key={entry.id}
                   type="button"
                   onClick={() => setTab(entry.id)}
-                  className={`min-h-9 rounded-[5px] px-3 text-[13px] font-medium transition-colors ${
+                  className={`min-h-11 flex-1 whitespace-nowrap rounded-[5px] px-2.5 text-[13px] font-medium transition-colors shell:min-h-9 shell:flex-none shell:px-3 ${
                     tab === entry.id
                       ? "bg-raised text-ink-1 shadow-card"
                       : "text-ink-3 hover:text-ink-1"
@@ -401,7 +401,7 @@ export function ScholarsFolioModal({
                             onClick={() => previewSoundPack(item.soundPackId!)}
                             title="Preview sound"
                             aria-label={`Preview ${item.name}`}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-hairline bg-raised text-ink-2 hover:text-ink-1"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-hairline bg-raised text-ink-2 hover:text-ink-1 shell:h-8 shell:w-8"
                           >
                             <Volume2 className="h-3.5 w-3.5" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
                           </button>

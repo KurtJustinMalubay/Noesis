@@ -547,7 +547,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
               className="view-crossfade relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip"
             >
               {/* Mobile in-flow sub-header (prevents floating controls from overlapping syllabus header) */}
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3.25rem)] shell:hidden">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-3 pb-2 pt-[calc(env(safe-area-inset-top)+3rem+0.5rem)] shell:hidden">
                 <div className="flex min-w-0 items-baseline gap-2">
                   <span className="truncate font-serif text-[16px] font-medium leading-tight tracking-[-0.015em] text-ink-1">
                     {activeWorkspace.title}
@@ -595,7 +595,7 @@ export function MainWorkspaceContent(props: MainWorkspaceContentProps) {
               ) : studyViewMode === "path" ? (
                 <div
                   onScroll={handleStudyPathScroll}
-                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-10 pt-4 shell:px-6 shell:pb-16 shell:pt-5"
+                  className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-4 shell:px-6 shell:pb-16 shell:pt-5"
                   style={
                     isStudyPathScrolled
                       ? {

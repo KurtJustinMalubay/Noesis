@@ -120,6 +120,62 @@ export function DailyWarmupModal({
       }
       maxWidthClassName="max-w-lg"
       presentation="sheet"
+      footer={
+        !loading && items.length > 0 && !finished && current ? (
+          current.kind === "quiz" ? (
+            revealed ? (
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() =>
+                  void advance(selectedOption === current.correctOptionIndex)
+                }
+                className="w-full"
+              >
+                {index + 1 < items.length ? "Next beat" : "Finish & Stamp"}
+                <ArrowRight className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              </Button>
+            ) : undefined
+          ) : !revealed ? (
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => {
+                playTapCue();
+                setRevealed(true);
+              }}
+              className="w-full"
+            >
+              Reveal answer
+            </Button>
+          ) : (
+            <div className="grid w-full grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                size="lg"
+                onClick={() => {
+                  playMissCue();
+                  void advance(false);
+                }}
+              >
+                <RotateCcw className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                Still fuzzy
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => {
+                  playCorrectCue();
+                  void advance(true);
+                }}
+              >
+                <Check className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+                Got it
+              </Button>
+            </div>
+          )
+        ) : undefined
+      }
     >
       {loading ? (
         <div className="py-12 text-center text-[13px] text-ink-3">
@@ -171,7 +227,7 @@ export function DailyWarmupModal({
             ariaLabel="Daily review progress"
           />
 
-          <div className="flex items-center justify-between text-[11.5px] text-ink-3">
+          <div className="flex items-center justify-between gap-2 text-[11.5px] text-ink-3">
             <span className="truncate">
               {current.workspaceTitle} · {current.nodeTitle}
             </span>
@@ -180,8 +236,8 @@ export function DailyWarmupModal({
             </span>
           </div>
 
-          <div className="rounded-card border border-hairline bg-canvas p-5 shadow-card">
-            <p className="font-serif text-[19px] leading-[1.38] text-ink-1">
+          <div className="rounded-card border border-hairline bg-canvas p-4 shadow-card shell:p-5">
+            <p className="break-words font-serif text-[19px] leading-[1.38] text-ink-1">
               {current.prompt}
             </p>
 
@@ -224,65 +280,12 @@ export function DailyWarmupModal({
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-3">
                   Answer
                 </p>
-                <p className="mt-1.5 text-[14px] leading-relaxed text-ink-1">
+                <p className="mt-1.5 break-words text-[14px] leading-relaxed text-ink-1">
                   {current.answer}
                 </p>
               </div>
             ) : null}
           </div>
-
-          {current.kind === "quiz" ? (
-            revealed ? (
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() =>
-                  void advance(selectedOption === current.correctOptionIndex)
-                }
-                className="w-full"
-              >
-                {index + 1 < items.length ? "Next beat" : "Finish & Stamp"}
-                <ArrowRight className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-              </Button>
-            ) : null
-          ) : !revealed ? (
-            <Button
-              variant="primary"
-              size="lg"
-              onClick={() => {
-                playTapCue();
-                setRevealed(true);
-              }}
-              className="w-full"
-            >
-              Reveal answer
-            </Button>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="secondary"
-                size="lg"
-                onClick={() => {
-                  playMissCue();
-                  void advance(false);
-                }}
-              >
-                <RotateCcw className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-                Still fuzzy
-              </Button>
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => {
-                  playCorrectCue();
-                  void advance(true);
-                }}
-              >
-                <Check className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
-                Got it
-              </Button>
-            </div>
-          )}
         </div>
       ) : null}
     </ModalShell>

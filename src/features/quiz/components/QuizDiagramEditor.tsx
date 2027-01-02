@@ -148,7 +148,7 @@ function MermaidPreview({ code, theme }: { code: string; theme: AppTheme }) {
 
   return (
     <div className="flex min-h-40 flex-1 flex-col gap-2 text-[12px] font-medium text-ink-1">
-      <div className="flex h-7 items-center justify-between">
+      <div className="flex min-h-11 items-center justify-between shell:h-7 shell:min-h-0">
         <span>Live preview</span>
         <div
           role="group"
@@ -159,7 +159,7 @@ function MermaidPreview({ code, theme }: { code: string; theme: AppTheme }) {
             type="button"
             onClick={() => setZoom((current) => clampMermaidZoom(current - 0.1))}
             disabled={zoom <= 0.5}
-            className="grid h-7 w-7 place-items-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-40"
+            className="grid h-11 w-11 place-items-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-40 shell:h-7 shell:w-7"
             title="Zoom out"
             aria-label="Zoom out"
           >
@@ -168,7 +168,7 @@ function MermaidPreview({ code, theme }: { code: string; theme: AppTheme }) {
           <button
             type="button"
             onClick={() => setZoom(1)}
-            className="min-w-10 rounded-control px-1 py-1 text-center font-mono text-[11px] font-medium tabular-nums text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1"
+            className="min-h-11 min-w-11 rounded-control px-1.5 py-1 text-center font-mono text-[11px] font-medium tabular-nums text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 shell:min-h-0 shell:min-w-10 shell:px-1"
             title="Reset zoom"
             aria-label={`Reset preview zoom, currently ${Math.round(zoom * 100)} percent`}
           >
@@ -178,7 +178,7 @@ function MermaidPreview({ code, theme }: { code: string; theme: AppTheme }) {
             type="button"
             onClick={() => setZoom((current) => clampMermaidZoom(current + 0.1))}
             disabled={zoom >= 2}
-            className="grid h-7 w-7 place-items-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-40"
+            className="grid h-11 w-11 place-items-center rounded-control text-ink-3 transition hover:bg-[var(--color-hover)] hover:text-ink-1 disabled:opacity-40 shell:h-7 shell:w-7"
             title="Zoom in"
             aria-label="Zoom in"
           >

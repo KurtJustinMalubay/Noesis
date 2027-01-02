@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   MessageSquareText,
   Moon,
+  MoreHorizontal,
   Pin,
   PanelLeftClose,
   Pencil,
@@ -30,7 +31,8 @@ import {
 } from "lucide-react";
 import { ExcalidrawIcon } from "../../../shared/ui/ExcalidrawIcon";
 import { ICON_STROKE_WIDTH } from "../../../shared/ui/Icon";
-import { SHELL_BREAKPOINT } from "../../../utils/platform";
+import { ScreenSpacePopover } from "../../../shared/ui/ScreenSpacePopover";
+import { MOBILE_SHELL_MEDIA_QUERY } from "../../../utils/platform";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { SidebarRecentList } from "./SidebarRecentList";
 import { SidebarRecentRow } from "./SidebarRecentRow";
@@ -179,7 +181,7 @@ export function WorkspaceSidebar({
   onToast,
 }: WorkspaceSidebarProps) {
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
-    window.matchMedia(`(max-width: ${SHELL_BREAKPOINT}px)`).matches
+    window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches
   );
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [visibleRecentLimit, setVisibleRecentLimit] = useState(RECENT_PAGE_SIZE);
@@ -384,14 +386,14 @@ export function WorkspaceSidebar({
   );
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia(`(max-width: ${SHELL_BREAKPOINT}px)`);
+    const mediaQuery = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
     const updateViewport = () => setIsCompactViewport(mediaQuery.matches);
     mediaQuery.addEventListener("change", updateViewport);
     return () => mediaQuery.removeEventListener("change", updateViewport);
   }, []);
 
   useEffect(() => {
-    if (isCompactViewport && !collapsed) onToggle();
+    if (isCompactViewport && !collapsed && !mobileOpen) onToggle();
   }, [isCompactViewport]);
 
   useEffect(() => {
@@ -797,11 +799,19 @@ export function WorkspaceSidebar({
               tabIndex={collapsed ? -1 : 0}
               aria-hidden={collapsed}
             >
-              <PanelLeftClose
-                strokeWidth={ICON_STROKE_WIDTH}
-                className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/collapse:-translate-x-px motion-reduce:transform-none motion-reduce:transition-none"
-                aria-hidden="true"
-              />
+              {mobileOpen ? (
+                <X
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                />
+              ) : (
+                <PanelLeftClose
+                  strokeWidth={ICON_STROKE_WIDTH}
+                  className="h-4 w-4 motion-safe:transition-transform motion-safe:duration-150 group-hover/collapse:-translate-x-px motion-reduce:transform-none motion-reduce:transition-none"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           </div>
         )}
@@ -1009,7 +1019,7 @@ export function WorkspaceSidebar({
 
         {isSearchOpen && !collapsed && (
           <div className="px-2 pt-2">
-            <div className="flex h-9 items-center gap-2 rounded-control border border-hairline bg-well px-2.5 text-ink-3 outline-none transition-colors focus-within:border-accent">
+            <div className="flex min-h-11 items-center gap-2 rounded-control border border-hairline bg-well px-2.5 text-ink-3 outline-none transition-colors focus-within:border-accent shell:h-9 shell:min-h-0">
               <Search className="h-3.5 w-3.5 shrink-0" />
               <input
                 ref={searchInputRef}
@@ -1049,14 +1059,14 @@ export function WorkspaceSidebar({
                         ? "Search archive"
                         : "Search study spaces"
                 }
-                className="min-w-0 flex-1 select-text bg-transparent text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
+                className="min-w-0 flex-1 select-text bg-transparent text-[16px] text-ink-1 outline-none placeholder:text-ink-3 shell:text-[13px]"
               />
               <button
                 type="button"
                 onClick={toggleSidebarSearch}
                 aria-label="Close search"
                 title="Close search"
-                className="rounded-xs p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1"
+                className="-mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xs text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1 shell:mr-0 shell:h-auto shell:w-auto shell:p-1"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -1074,7 +1084,7 @@ export function WorkspaceSidebar({
                     type="button"
                     onClick={() => setIsPinnedCollapsed((prev) => !prev)}
                     aria-expanded={!isPinnedCollapsed}
-                    className="flex w-full shrink-0 items-center gap-1 rounded-control px-2.5 py-1.5 text-left text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
+                    className="flex min-h-11 w-full shrink-0 items-center gap-1 rounded-control px-2.5 py-1.5 text-left text-[12px] font-medium text-ink-3 transition-colors hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)] shell:min-h-0"
                   >
                     <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>Pinned</span>
@@ -1222,7 +1232,7 @@ export function WorkspaceSidebar({
                             }}
                             maxLength={120}
                             aria-label="Curriculum map title"
-                            className="min-w-0 flex-1 rounded-control border border-hairline bg-well px-2 py-1 text-[12px] font-medium text-ink-1 outline-none focus:border-accent"
+                            className="min-h-11 min-w-0 flex-1 rounded-control border border-hairline bg-well px-2.5 py-1.5 text-[16px] font-medium text-ink-1 outline-none focus:border-accent shell:min-h-0 shell:px-2 shell:py-1 shell:text-[12px]"
                           />
                           <button
                             type="submit"
@@ -1230,7 +1240,7 @@ export function WorkspaceSidebar({
                               isSavingCurriculumAction ||
                               !curriculumTitleDraft.trim()
                             }
-                            className="shrink-0 rounded-control bg-accent-btn px-2 py-1 text-[12px] font-medium text-accent-fg disabled:opacity-50"
+                            className="min-h-11 shrink-0 rounded-control bg-accent-btn px-3 py-1 text-[13px] font-medium text-accent-fg disabled:opacity-50 shell:min-h-0 shell:px-2 shell:text-[12px]"
                           >
                             Save
                           </button>
@@ -1256,48 +1266,75 @@ export function WorkspaceSidebar({
                       onSelect={() => onSelectCurriculumTree(tree.id)}
                       actions={
                         <>
-                          <button
-                            type="button"
-                            disabled={updatingPinnedCurriculumTreeId !== null}
-                            onClick={() =>
-                              void toggleCurriculumTreePin(tree, !isPinned)
-                            }
-                            title={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
-                            aria-label={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
-                            className={`mobile-action-control rounded-control p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
-                              isPinned
-                                ? "text-accent"
-                                : "text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                            }`}
-                          >
-                            {updatingPinnedCurriculumTreeId === tree.id ? (
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Pin className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSelectCurriculumTree(tree.id);
-                              setCurriculumTitleDraft(tree.title);
-                              setEditingCurriculumTreeId(tree.id);
-                            }}
-                            title={`Edit curriculum map ${tree.title}`}
-                            aria-label={`Edit curriculum map ${tree.title}`}
-                            className="mobile-action-control rounded-control p-1 text-ink-3 opacity-0 hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setCurriculumTreeToArchive(tree)}
-                            title={`Archive curriculum map ${tree.title}`}
-                            aria-label={`Archive curriculum map ${tree.title}`}
-                            className="mobile-action-control rounded-control p-1 text-ink-3 opacity-0 hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100"
-                          >
-                            <Archive className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="hidden items-center gap-0.5 shell:flex">
+                            <button
+                              type="button"
+                              disabled={updatingPinnedCurriculumTreeId !== null}
+                              onClick={() =>
+                                void toggleCurriculumTreePin(tree, !isPinned)
+                              }
+                              title={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
+                              aria-label={`${isPinned ? "Unpin map" : "Pin map"} ${tree.title}`}
+                              className={`rounded-control p-1 transition hover:bg-[var(--color-selected)] disabled:cursor-wait disabled:opacity-60 ${
+                                isPinned
+                                  ? "text-accent"
+                                  : "text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                              }`}
+                            >
+                              {updatingPinnedCurriculumTreeId === tree.id ? (
+                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Pin className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectCurriculumTree(tree.id);
+                                setCurriculumTitleDraft(tree.title);
+                                setEditingCurriculumTreeId(tree.id);
+                              }}
+                              title={`Edit curriculum map ${tree.title}`}
+                              aria-label={`Edit curriculum map ${tree.title}`}
+                              className="rounded-control p-1 text-ink-3 opacity-0 hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCurriculumTreeToArchive(tree)}
+                              title={`Archive curriculum map ${tree.title}`}
+                              aria-label={`Archive curriculum map ${tree.title}`}
+                              className="rounded-control p-1 text-ink-3 opacity-0 hover:bg-[var(--color-hover)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100"
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <MobileSidebarRowMenu
+                            label={`Actions for ${tree.title}`}
+                            items={[
+                              {
+                                label: isPinned ? "Unpin map" : "Pin map",
+                                icon: Pin,
+                                disabled: updatingPinnedCurriculumTreeId !== null,
+                                onSelect: () => void toggleCurriculumTreePin(tree, !isPinned),
+                              },
+                              {
+                                label: "Rename",
+                                icon: Pencil,
+                                onSelect: () => {
+                                  onSelectCurriculumTree(tree.id);
+                                  setCurriculumTitleDraft(tree.title);
+                                  setEditingCurriculumTreeId(tree.id);
+                                },
+                              },
+                              {
+                                label: "Archive",
+                                icon: Archive,
+                                onSelect: () => setCurriculumTreeToArchive(tree),
+                              },
+                            ]}
+                          />
                         </>
                       }
                     />
@@ -1329,13 +1366,13 @@ export function WorkspaceSidebar({
                     </span>
                   )}
                   {!collapsed && (
-                    <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                    <span className="ml-auto flex shrink-0 items-center gap-1.5 shell:gap-0.5">
                       <button
                         type="button"
                         onClick={() => void restoreArchivedCurriculumTree(tree)}
                         title={`Restore curriculum map ${tree.title}`}
                         aria-label={`Restore curriculum map ${tree.title}`}
-                        className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-selected)] hover:text-ink-1"
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-selected)] hover:text-ink-1 shell:min-h-0 shell:min-w-0 shell:p-1"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                       </button>
@@ -1344,7 +1381,7 @@ export function WorkspaceSidebar({
                         onClick={() => setCurriculumTreeToDelete(tree)}
                         title={`Delete curriculum map "${tree.title}" permanently`}
                         aria-label={`Delete curriculum map "${tree.title}" permanently`}
-                        className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-danger"
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-hover)] hover:text-danger shell:min-h-0 shell:min-w-0 shell:p-1"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1415,12 +1452,12 @@ export function WorkspaceSidebar({
                   )}
                 </div>
                 {!collapsed && (
-                  <div className="mr-1 flex shrink-0 items-center gap-0.5">
+                  <div className="mr-1 flex shrink-0 items-center gap-1.5 shell:gap-0.5">
                     <button
                       type="button"
                       disabled={loadingWorkspaceAction !== null}
                       onClick={() => void restoreArchivedWorkspace(workspace)}
-                      className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-selected)] hover:text-ink-1 disabled:opacity-50"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-selected)] hover:text-ink-1 disabled:opacity-50 shell:min-h-0 shell:min-w-0 shell:p-1"
                       title={`Restore study space ${workspace.title}`}
                       aria-label={`Restore study space ${workspace.title}`}
                     >
@@ -1437,7 +1474,7 @@ export function WorkspaceSidebar({
                       onClick={() =>
                         void requestWorkspaceAction(workspace, "delete")
                       }
-                      className="rounded-control p-1 text-ink-3 hover:bg-[var(--color-hover)] hover:text-danger disabled:opacity-50"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-hover)] hover:text-danger disabled:opacity-50 shell:min-h-0 shell:min-w-0 shell:p-1"
                       title={`Delete study space "${workspace.title}" permanently`}
                       aria-label={`Delete study space "${workspace.title}" permanently`}
                     >
@@ -1559,46 +1596,65 @@ export function WorkspaceSidebar({
                         onSelect={() => void selectWorkspace(workspace.id)}
                         actions={
                           <>
-                            <button
-                              type="button"
-                              disabled={updatingPinnedWorkspaceId !== null}
-                              onClick={() =>
-                                void toggleWorkspacePin(workspace, !isPinned)
-                              }
-                              className={`mobile-action-control rounded-control p-1 opacity-0 transition hover:bg-[var(--color-selected)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
-                                isPinned
-                                  ? "opacity-100 text-accent"
-                                  : "text-ink-3 hover:text-ink-1"
-                              }`}
-                              title={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
-                              aria-label={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
-                            >
-                              {updatingPinnedWorkspaceId === workspace.id ? (
-                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Pin className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={loadingWorkspaceAction !== null}
-                              onClick={() =>
-                                void requestWorkspaceAction(
-                                  workspace,
-                                  "archive"
-                                )
-                              }
-                              className="mobile-action-control rounded-control p-1 text-ink-3 opacity-0 transition hover:bg-[var(--color-selected)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
-                              title={`Archive study space ${workspace.title}`}
-                              aria-label={`Archive study space ${workspace.title}`}
-                            >
-                              {loadingWorkspaceAction?.id === workspace.id &&
-                              loadingWorkspaceAction.action === "archive" ? (
-                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Archive className="h-3.5 w-3.5" />
-                              )}
-                            </button>
+                            <div className="hidden items-center gap-0.5 shell:flex">
+                              <button
+                                type="button"
+                                disabled={updatingPinnedWorkspaceId !== null}
+                                onClick={() =>
+                                  void toggleWorkspacePin(workspace, !isPinned)
+                                }
+                                className={`rounded-control p-1 opacity-0 transition hover:bg-[var(--color-selected)] group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 ${
+                                  isPinned
+                                    ? "opacity-100 text-accent"
+                                    : "text-ink-3 hover:text-ink-1"
+                                }`}
+                                title={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
+                                aria-label={`${isPinned ? "Unpin study space" : "Pin study space"} ${workspace.title}`}
+                              >
+                                {updatingPinnedWorkspaceId === workspace.id ? (
+                                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Pin className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={loadingWorkspaceAction !== null}
+                                onClick={() =>
+                                  void requestWorkspaceAction(
+                                    workspace,
+                                    "archive"
+                                  )
+                                }
+                                className="rounded-control p-1 text-ink-3 opacity-0 transition hover:bg-[var(--color-selected)] hover:text-ink-1 group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50"
+                                title={`Archive study space ${workspace.title}`}
+                                aria-label={`Archive study space ${workspace.title}`}
+                              >
+                                {loadingWorkspaceAction?.id === workspace.id &&
+                                loadingWorkspaceAction.action === "archive" ? (
+                                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Archive className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                            <MobileSidebarRowMenu
+                              label={`Actions for ${workspace.title}`}
+                              items={[
+                                {
+                                  label: isPinned ? "Unpin study space" : "Pin study space",
+                                  icon: Pin,
+                                  disabled: updatingPinnedWorkspaceId !== null,
+                                  onSelect: () => void toggleWorkspacePin(workspace, !isPinned),
+                                },
+                                {
+                                  label: "Archive",
+                                  icon: Archive,
+                                  disabled: loadingWorkspaceAction !== null,
+                                  onSelect: () => void requestWorkspaceAction(workspace, "archive"),
+                                },
+                              ]}
+                            />
                           </>
                         }
                       />
@@ -1614,10 +1670,12 @@ export function WorkspaceSidebar({
       )}
 
       <div className="mt-auto shrink-0 border-t border-[color-mix(in_srgb,var(--border-hairline)_55%,transparent)]">
-        <SidebarMomentumCard
-          collapsed={collapsed}
-          onNavigateHome={() => onNavigate("dashboard")}
-        />
+        <div className="hidden shell:block">
+          <SidebarMomentumCard
+            collapsed={collapsed}
+            onNavigateHome={() => onNavigate("dashboard")}
+          />
+        </div>
 
         <div
           role="group"
@@ -1656,9 +1714,11 @@ export function WorkspaceSidebar({
               <span className="block truncate text-[13px] font-medium leading-tight text-ink-1">
                 {profileName.trim() || "Your profile"}
               </span>
-              <span className="mt-0.5 block truncate text-[12px] leading-tight text-ink-3">
-                {profileFocus.trim() || "Profile"}
-              </span>
+              {profileFocus.trim() ? (
+                <span className="mt-0.5 block truncate text-[12px] leading-tight text-ink-3">
+                  {profileFocus.trim()}
+                </span>
+              ) : null}
             </span>
           )}
         </button>
@@ -1836,6 +1896,78 @@ function SidebarAction({
         </span>
       )}
     </button>
+  );
+}
+
+function MobileSidebarRowMenu({
+  label,
+  items,
+}: {
+  label: string;
+  items: Array<{
+    label: string;
+    icon: LucideIcon;
+    disabled?: boolean;
+    onSelect: () => void;
+  }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div className="shrink-0 shell:hidden">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          if (open) {
+            setOpen(false);
+          } else {
+            setAnchorRect(triggerRef.current?.getBoundingClientRect() ?? null);
+            setOpen(true);
+          }
+        }}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-control text-ink-3 hover:bg-[var(--color-hover)] hover:text-ink-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-focus-ring)]"
+      >
+        <MoreHorizontal className="h-4 w-4" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+      </button>
+      <ScreenSpacePopover
+        open={open}
+        anchorRect={anchorRect}
+        onClose={() => setOpen(false)}
+        zIndex={90}
+        width={184}
+        offset={4}
+        excludeRefs={[triggerRef]}
+        className="rounded-card border border-hairline bg-overlay p-1 shadow-overlay"
+      >
+        {items.map((item) => {
+          const ItemIcon = item.icon;
+          return (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              disabled={item.disabled}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen(false);
+                item.onSelect();
+              }}
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-left text-[13px] font-medium text-ink-1 transition-colors hover:bg-[var(--color-hover)] disabled:opacity-50"
+            >
+              <ItemIcon className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={ICON_STROKE_WIDTH} aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </ScreenSpacePopover>
+    </div>
   );
 }
 

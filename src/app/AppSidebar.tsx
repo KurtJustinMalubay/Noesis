@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { MobileAppHeader } from "../shared/layout/MobileAppHeader";
 import { WorkspaceSidebar } from "../features/workspace/components/WorkspaceSidebar";
+import { useIsMobileShell } from "../hooks/useIsMobileShell";
 import type { CurriculumTree, GraphNode, Workspace } from "../types/domain";
 import type { TutorThread } from "../db/repositories/tutorRepo";
 import type {
@@ -154,6 +155,7 @@ export function AppSidebar({
   profileAvatar,
   onToast,
 }: AppSidebarProps) {
+  const isMobileShell = useIsMobileShell();
   const mobileHeaderCenterContent: ReactNode = undefined;
 
   return (
@@ -182,7 +184,7 @@ export function AppSidebar({
         centerContent={mobileHeaderCenterContent}
       />
       <WorkspaceSidebar
-        collapsed={isMobileMenuOpen ? false : sidebarCollapsed}
+        collapsed={isMobileShell ? false : sidebarCollapsed}
         mobileOpen={isMobileMenuOpen}
         isLockedView={isLockedView}
         isExcalidrawActive={isExcalidrawActive}
@@ -248,7 +250,7 @@ export function AppSidebar({
         type="button"
         className="mobile-sidebar-backdrop"
         aria-hidden="true"
-        tabIndex={isMobileMenuOpen ? undefined : -1}
+        tabIndex={-1}
         onClick={onCloseMobileMenu}
       />
     </>

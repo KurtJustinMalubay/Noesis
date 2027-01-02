@@ -43,9 +43,16 @@ export function ScreenSpacePopover({
   closeOnOutsidePointerDown = true,
 }: ScreenSpacePopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [style, setStyle] = useState<{ top: number; left: number; maxHeight: number; placement: "above" | "below" }>({
+  const [style, setStyle] = useState<{
+    top: number;
+    left: number;
+    maxWidth: number;
+    maxHeight: number;
+    placement: "above" | "below";
+  }>({
     top: 0,
     left: 0,
+    maxWidth: Math.min(width, 344),
     maxHeight: 320,
     placement: "below",
   });
@@ -53,33 +60,58 @@ export function ScreenSpacePopover({
   useLayoutEffect(() => {
     if (!open || !anchorRect) return;
     const update = () => {
+      const visualViewport = window.visualViewport;
+      const vpTop = visualViewport?.offsetTop ?? 0;
+      const vpLeft = visualViewport?.offsetLeft ?? 0;
+      const vpWidth = visualViewport?.width ?? window.innerWidth;
+      const vpHeight = visualViewport?.height ?? window.innerHeight;
       const viewportPadding = 8;
+      const mobileHeader = document.querySelector<HTMLElement>(".mobile-app-header");
+      const mobileHeaderBottom = mobileHeader ? mobileHeader.getBoundingClientRect().bottom : 0;
+      const minTop = Math.max(vpTop + viewportPadding, mobileHeaderBottom > 0 ? mobileHeaderBottom + 4 : 0);
+      const maxBottom = vpTop + vpHeight - viewportPadding;
+      const effectiveWidth = Math.min(width, Math.max(160, vpWidth - viewportPadding * 2));
       const popoverHeight = popoverRef.current?.offsetHeight ?? 220;
-      const spaceBelow = window.innerHeight - anchorRect.bottom - viewportPadding;
-      const spaceAbove = anchorRect.top - viewportPadding;
+      const spaceBelow = maxBottom - anchorRect.bottom;
+      const spaceAbove = anchorRect.top - minTop;
       const placeAbove = spaceBelow < Math.min(popoverHeight, 220) && spaceAbove > spaceBelow;
       const maxHeight = Math.max(120, (placeAbove ? spaceAbove : spaceBelow) - offset);
       const left = Math.min(
-        Math.max(viewportPadding, anchorRect.left),
-        Math.max(viewportPadding, window.innerWidth - width - viewportPadding),
+        Math.max(vpLeft + viewportPadding, anchorRect.left),
+        Math.max(vpLeft + viewportPadding, vpLeft + vpWidth - effectiveWidth - viewportPadding),
       );
-      const top = placeAbove
-        ? Math.max(viewportPadding, anchorRect.top - popoverHeight - offset)
-        : Math.min(window.innerHeight - viewportPadding - popoverHeight, anchorRect.bottom + offset);
-      setStyle({ top, left, maxHeight, placement: placeAbove ? "above" : "below" });
+      const rawTop = placeAbove
+        ? anchorRect.top - Math.min(popoverHeight, maxHeight) - offset
+        : anchorRect.bottom + offset;
+      const top = Math.max(
+        minTop,
+        Math.min(maxBottom - Math.min(popoverHeight, maxHeight), rawTop),
+      );
+      setStyle({
+        top,
+        left,
+        maxWidth: effectiveWidth,
+        maxHeight,
+        placement: placeAbove ? "above" : "below",
+      });
     };
     update();
+    const visualViewport = window.visualViewport;
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    visualViewport?.addEventListener("resize", update);
+    visualViewport?.addEventListener("scroll", update);
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
+      visualViewport?.removeEventListener("resize", update);
+      visualViewport?.removeEventListener("scroll", update);
     };
   }, [open, anchorRect, width, offset]);
 
   useEffect(() => {
     if (!open || !closeOnOutsidePointerDown) return;
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent | MouseEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
@@ -93,8 +125,8 @@ export function ScreenSpacePopover({
       }
       onClose();
     };
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [open, onClose, excludeRefs, excludeSelector, closeOnOutsidePointerDown]);
 
   useEffect(() => {
@@ -112,7 +144,8 @@ export function ScreenSpacePopover({
       style={{
         top: style.top,
         left: style.left,
-        width,
+        width: style.maxWidth,
+        maxWidth: "calc(100vw - 16px)",
         maxHeight: style.maxHeight,
         zIndex,
         pointerEvents: "auto",
