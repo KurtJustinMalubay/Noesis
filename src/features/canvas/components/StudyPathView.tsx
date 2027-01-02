@@ -799,6 +799,7 @@ function SyllabusRow({
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 shell:flex-row shell:items-center shell:justify-between shell:gap-4">
         <button
           type="button"
+          data-guide-action={!isLocked ? "lesson-open" : undefined}
           onClick={() => {
             onSelect();
             if (isLocked) {

@@ -38,6 +38,7 @@ export function SidebarMomentumCard({
         <div className="shrink-0 px-2 pt-2">
           <button
             type="button"
+            data-guide="folio-trigger"
             onClick={() => setFolioOpen(true)}
             title={`Scholar's Folio · Lv ${levelInfo.level} ${rank} · ${streakCount}d streak · ${inkBalance} Ink`}
             aria-label={`Open Scholar's Folio. Level ${levelInfo.level}, ${streakCount} day streak, ${dailyXp} of ${dailyGoal} daily XP`}
@@ -67,6 +68,7 @@ export function SidebarMomentumCard({
       <div className="shrink-0 px-2 pt-1.5">
         <button
           type="button"
+          data-guide="folio-trigger"
           onClick={() => setFolioOpen(true)}
           title={`${streakCount}d streak · ${dailyXp}/${dailyGoal} XP · ${inkBalance} Ink · ${streakFreezes} freeze${streakFreezes === 1 ? "" : "s"} · ${levelInfo.percent}% to Lv ${levelInfo.level + 1}`}
           aria-label={`Open Scholar's Folio. Level ${levelInfo.level} ${rank}, ${totalXp} total XP, ${inkBalance} Ink, ${streakCount} day streak`}
@@ -145,6 +147,7 @@ export function MobileMomentumChip() {
       <button
         ref={triggerRef}
         type="button"
+        data-guide="folio-trigger"
         onClick={() => {
           if (open) {
             setOpen(false);

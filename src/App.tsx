@@ -1430,6 +1430,7 @@ function MainApp() {
               onCloseSettings={closeSettingsFromGuide}
               studyCalendarEnabled={studyCalendarEnabled}
               excalidrawEnabled={excalidrawEnabled}
+              flashcardsEnabled={flashcardsEnabled}
               activeWorkspaceId={store.activeWorkspaceId}
               activeModal={store.activeModal}
               isMobileMenuOpen={isMobileMenuOpen}

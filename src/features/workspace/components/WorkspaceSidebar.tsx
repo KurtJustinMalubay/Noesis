@@ -37,7 +37,7 @@ import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { SidebarRecentList } from "./SidebarRecentList";
 import { SidebarRecentRow } from "./SidebarRecentRow";
 import type { CurriculumTree, GraphNode, Workspace } from "../../../types/domain";
-import noesisLogo from "../../../assets/noesis-plain.png";
+import noesisLogo from "../../../assets/noesis-nobg.svg";
 import { useDebouncedValue } from "../../../hooks/useDebouncedValue";
 import { ConfirmDeleteModal } from "../../../shared/layout/ConfirmDeleteModal";
 import { SidebarMomentumCard } from "../../../shared/layout/MomentumStrip";
@@ -720,14 +720,14 @@ export function WorkspaceSidebar({
               <img
                 src={noesisLogo}
                 alt=""
-                className="h-7 w-7 rounded-control object-cover motion-safe:transition-transform motion-safe:duration-150 group-hover/expand:scale-105 motion-reduce:transform-none"
+                className="h-7 w-7 object-contain motion-safe:transition-transform motion-safe:duration-150 group-hover/expand:scale-105 motion-reduce:transform-none"
               />
             </button>
           ) : (
             <img
               src={noesisLogo}
               alt=""
-              className="h-7 w-7 shrink-0 rounded-control object-cover"
+              className="h-7 w-7 shrink-0 object-contain"
             />
           )}
           <span
@@ -893,6 +893,7 @@ export function WorkspaceSidebar({
                 collapsed={collapsed}
                 icon={Layers}
                 label="Review"
+                guide="review-tab"
                 onClick={onReview}
               />
             )}

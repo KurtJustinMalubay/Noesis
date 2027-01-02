@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type TransitionEvent } from "react";
-import noesisLogo from "../../assets/noesis-plain.png";
+import noesisLogo from "../../assets/noesis-nobg.svg";
 import {
   getMotionDuration,
   shouldReduceMotion,
 } from "../../utils/motionProfile";
 
 const MINIMUM_DISPLAY_MS = 250;
+const READY_HOLD_MS = 1200;
 const EXIT_FALLBACK_MS = 320;
 
 interface BootSplashProps {
@@ -22,7 +23,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
   useEffect(() => {
     if (!ready) return;
     const remaining = Math.max(
-      0,
+      READY_HOLD_MS,
       MINIMUM_DISPLAY_MS - (performance.now() - mountedAtRef.current)
     );
     const timer = window.setTimeout(() => setIsExiting(true), remaining);
@@ -68,7 +69,7 @@ export function BootSplash({ ready, status }: BootSplashProps) {
         <img
           src={noesisLogo}
           alt="Noesis"
-          className="h-32 w-32 rounded-2xl object-cover"
+          className="h-28 w-28 object-contain"
         />
         <div
           className="boot-splash-progress-track mt-7 rounded-full"

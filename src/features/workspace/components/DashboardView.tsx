@@ -420,6 +420,7 @@ export function DashboardView({
             {!calmMode && progress !== null && (
               <button
                 type="button"
+                data-guide="folio-trigger"
                 onClick={() => setFolioOpen(true)}
                 aria-label={`Open Scholar's Folio. ${dailyXp} of ${dailyGoal} XP, ${streakCount} day streak, ${inkBalance} Ink`}
                 title={`${momentumCue} · ${inkBalance} Ink`}

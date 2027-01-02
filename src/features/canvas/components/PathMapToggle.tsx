@@ -17,6 +17,7 @@ export function PathMapToggle({
 }: PathMapToggleProps) {
   return (
     <div
+      data-guide="path-map-toggle"
       className={`inline-flex shrink-0 items-center rounded-control border border-hairline bg-well p-0.5 ${className}`}
       role="radiogroup"
       aria-label="Study view mode"

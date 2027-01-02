@@ -69,6 +69,7 @@ export function useGuideController(args: {
   };
 
   const completeGuide = () => {
+    showToast("Guide finished — reopen anytime from Settings.");
     void setPreferences({
       ...preferences,
       guideCompleted: true,

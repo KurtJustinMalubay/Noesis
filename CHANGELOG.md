@@ -5,6 +5,28 @@ All notable changes to Noesis are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.2] - 2027-01-02
+
+A brand identity, icon pipeline, boot splash, and interactive App Guide update.
+
+### Added
+
+- **New Noesis vector brand mark & icon pipeline (`scripts/sync-icons.ps1`)**
+  - Pure SVG web/in-app assets (`src/assets/noesis-logo.svg`, `src/assets/noesis-nobg.svg`).
+  - Zero-ringing 4× supersampled desktop/MSIX PNGs, 11-frame DPI-exact Windows `icon.ico` (`16`–`256` px), `64x64.png`, Android adaptive/round launchers (`#F4EEE3` background), and `play-store-512.png`.
+- **Upgraded App Guide (`src/features/guide/components/AppGuide.tsx`)**
+  - In-card **Topics** jump menu (`Core Loop`, `Tools`, `Customize`), workspace recovery prompt, and coverage for v2.1–v2.2.1 features (Syllabus/Graph toggle, Review Queue, Document Vault, Scholar's Folio, Calm Mode, Grounded Web Research).
+  - Guide spotlight anchor regression test (`tests/verify_app_guide.ts`).
+
+### Changed
+
+- **BootSplash (`src/shared/layout/BootSplash.tsx`):** Added `READY_HOLD_MS = 1200` so the splash remains visible briefly after startup readiness before fading out.
+- **Tauri build tracking (`src-tauri/build.rs`):** Added `cargo:rerun-if-changed` directives for icon assets and `tauri.conf.json`.
+
+### Fixed
+
+- Fixed broken `"lesson-open"` guide spotlight in default Syllabus (`StudyPathView.tsx`) view and missing spotlight anchors on `PathMapToggle.tsx`, `WorkspaceSidebar.tsx`, `MomentumStrip.tsx`, and `DashboardView.tsx`.
+
 ## [2.2.1] - 2027-01-02
 
 A polish and maintenance patch refining mobile shell responsiveness, layout
@@ -183,6 +205,7 @@ hearts, lockouts, or guilt-driven copy.
 - The browser preview dataset is for UI exploration only and never ships
   in production builds.
 
+[2.2.2]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/KurtJustinMalubay/Noesis/compare/v2.0.2...v2.1.0
